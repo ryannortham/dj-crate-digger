@@ -266,23 +266,25 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
         app_page.get_by_role("button", name="Both", exact=True).focus()
     expect(app_page.locator(".person-row")).to_be_visible()
     app_page.get_by_role("button", name="Both", exact=True).click()
-    expect(app_page.get_by_role("status", name="Loading artist profile")).to_be_visible()
+    expect(app_page.get_by_role("status", name="Loading artist sections")).to_be_visible()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
     toolbar = app_page.locator(".workspace-header .artist-toolbar")
     expect(toolbar.get_by_role("button", name="Go to Tracks")).to_be_disabled()
     toolbar_box = toolbar.bounding_box()
     assert len(profiles) == 1
-    portrait = app_page.locator(".profile-loading .person-card-image")
+    portrait = app_page.locator(".mobile-profile-heading .person-card-image")
     expect(portrait).to_have_attribute("data-artwork", "missing")
     expect(portrait).to_be_visible()
-    expect(app_page.locator(".profile-loading .portrait-card h1")).to_have_text("Both")
-    expect(app_page.locator(".profile-loading .profile-details")).to_be_visible()
-    expect(app_page.locator(".profile-loading .portrait-card button")).to_have_count(0)
+    expect(app_page.locator(".mobile-profile-heading .portrait-card h1")).to_have_text("Both")
+    expect(app_page.locator(".mobile-profile-heading .profile-details")).to_be_visible()
+    expect(app_page.locator(".mobile-profile-heading .profile-controls")).to_be_visible()
     skeleton_columns = {
-        section: app_page.locator(f".profile-loading .{section}").bounding_box()
+        section: app_page.locator(f".mobile-profile-heading .{section}").bounding_box()
         for section in ("portrait-card", "profile-details", "profile-facts", "profile-controls")
     }
-    expect(app_page.locator(".profile-loading .profile-section")).to_have_count(3)
+    expect(
+        app_page.get_by_role("status", name="Loading artist sections").locator(".profile-section")
+    ).to_have_count(3)
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     # Navigation remains available while a slow profile request is in flight.
     app_page.get_by_role("button", name="Back", exact=True).click()
@@ -300,7 +302,7 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     expect(app_page.locator(".person-profile")).to_have_count(0)
     app_page.get_by_role("button", name="Both", exact=True).click()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
-    expect(app_page.get_by_role("status", name="Loading artist profile")).to_have_count(0)
+    expect(app_page.get_by_role("status", name="Loading artist sections")).to_have_count(0)
     expect(toolbar.get_by_role("button", name="Go to Tracks")).to_be_enabled()
     assert toolbar.bounding_box() == pytest.approx(toolbar_box, abs=1)
 

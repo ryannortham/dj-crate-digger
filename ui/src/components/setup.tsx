@@ -15,15 +15,19 @@ interface Setup {
   }[];
 }
 
+const setupQuery = {
+  queryKey: ["status"] as const,
+  queryFn: () =>
+    api<{ setup?: Setup }>("/api/status", {
+      headers: { Prefer: "return=minimal" },
+    }),
+  staleTime: 5 * 60_000,
+};
+
 export function useSetup(enabled = true) {
   return useQuery({
-    queryKey: ["status"],
-    queryFn: () =>
-      api<{ setup?: Setup }>("/api/status", {
-        headers: { Prefer: "return=minimal" },
-      }),
+    ...setupQuery,
     enabled,
-    staleTime: 0,
   });
 }
 

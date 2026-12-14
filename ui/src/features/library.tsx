@@ -93,6 +93,7 @@ function sessionId() {
 }
 const presentationSession = sessionId();
 const initialQueueSize = 12;
+const initialReviewedSize = 15;
 type LibraryPage = Queue & { scanned: number; exhausted: boolean };
 function libraryQuery(view: View, search = "", genreId: number | null = null) {
   const queryKey = search ? ["library", view, search] : ["library", view];
@@ -105,7 +106,7 @@ function libraryQuery(view: View, search = "", genreId: number | null = null) {
         0,
         search,
         genreId,
-        view === "queue" ? initialQueueSize : 50,
+        view === "queue" ? initialQueueSize : initialReviewedSize,
       );
       return {
         ...data,
@@ -127,7 +128,7 @@ function readLibraryPage(
     (view === "queue" && genreId != null ? `&genre_id=${genreId}` : "");
   return api<Queue>(
     view === "reviewed"
-      ? `/api/tracks/reviewed?limit=50&offset=${offset}${filter}`
+      ? `/api/tracks/reviewed?limit=${limit}&offset=${offset}${filter}`
       : `/api/queue?limit=${limit}&offset=${offset}${filter}`,
     view === "queue"
       ? { headers: { "X-Presentation-Session": presentationSession } }
@@ -740,12 +741,13 @@ export function TrackList({
   const more = useRef<HTMLDivElement>(null);
   const { hasMore, loading, error, load } = library;
   const loadMore = useCallback(() => load(true), [load]);
+  const initialSize = reviewed ? initialReviewedSize : initialQueueSize;
   useInfiniteScroll(more, {
     hasNextPage: hasMore,
     isFetching: loading,
     isError: !!error,
     onLoad: loadMore,
-    rootMargin: library.tracks.length <= initialQueueSize ? "0px" : undefined,
+    rootMargin: library.tracks.length <= initialSize ? "0px" : undefined,
   });
   const scope = `${library.listView}:${library.search}`;
   const restoration = useRef<{

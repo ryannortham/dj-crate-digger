@@ -26,7 +26,7 @@ import {
   type InfiniteData,
   type UseInfiniteQueryResult,
 } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, queryClient } from "@/lib/api";
 import type { Track } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -68,14 +68,24 @@ interface DownloadPage {
   total: number;
   unavailable?: string;
 }
-function downloadQuery(tab: string, params: string) {
+const initialDownloadSize = 15;
+const continuationDownloadSize = 50;
+
+function downloadRootMargin(data?: { items: unknown[] }) {
+  return (data?.items.length ?? 0) <= initialDownloadSize ? "0px" : undefined;
+}
+
+export function downloadQuery(tab: string, params: string) {
   return infiniteQueryOptions({
     queryKey: ["downloads", tab, params],
     initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      api<DownloadPage>(
-        `/api/downloads?tab=${tab}&limit=50&offset=${pageParam}&${params}`,
-      ),
+    queryFn: ({ pageParam }) => {
+      const limit =
+        pageParam === 0 ? initialDownloadSize : continuationDownloadSize;
+      return api<DownloadPage>(
+        `/api/downloads?tab=${tab}&limit=${limit}&offset=${pageParam}&${params}`,
+      );
+    },
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce(
         (total, page) => total + page.items.length,
@@ -84,6 +94,10 @@ function downloadQuery(tab: string, params: string) {
       return last.items.length && loaded < last.total ? loaded : undefined;
     },
   });
+}
+
+export function prefetchDownloads(tab = "on-deck") {
+  return queryClient.prefetchInfiniteQuery(downloadQuery(tab, ""));
 }
 function flattenPages(data: InfiniteData<DownloadPage> | undefined) {
   if (!data) return undefined;
@@ -221,6 +235,7 @@ export function Downloads({
     isFetching,
     isError,
     onLoad: fetchNextPage,
+    rootMargin: downloadRootMargin(data),
   });
   const [submitting, setSubmitting] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);

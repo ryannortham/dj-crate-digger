@@ -77,8 +77,6 @@ const pageLoaders = {
     import("@/features/discovery").then((module) => ({
       default: module.Discovery,
     })),
-  dig: () =>
-    import("@/features/dig").then((module) => ({ default: module.Dig })),
   grouping: () =>
     import("@/features/grouping").then((module) => ({
       default: module.Grouping,
@@ -87,12 +85,6 @@ const pageLoaders = {
     import("@/features/activity").then((module) => ({
       default: module.Activity,
     })),
-  people: () =>
-    import("@/features/people").then((module) => ({ default: module.People })),
-  downloads: () =>
-    import("@/features/downloads").then((module) => ({
-      default: module.Downloads,
-    })),
   security: () =>
     import("@/features/security").then((module) => ({
       default: module.Security,
@@ -100,13 +92,25 @@ const pageLoaders = {
 };
 const Connections = lazy(pageLoaders.connections);
 const Discovery = lazy(pageLoaders.discovery);
-const Dig = lazy(pageLoaders.dig);
 const Grouping = lazy(pageLoaders.grouping);
 const Activity = lazy(pageLoaders.activity);
-const People = lazy(pageLoaders.people);
-const Downloads = lazy(pageLoaders.downloads);
 const Security = lazy(pageLoaders.security);
+import { Dig, prefetchDig } from "@/features/dig";
+import { People, prefetchPeopleDirectory } from "@/features/people";
+import { Downloads, prefetchDownloads } from "@/features/downloads";
 function preloadView(view: View) {
+  if (view === "dig") {
+    void prefetchDig().catch(() => {});
+    return;
+  }
+  if (view === "people") {
+    void prefetchPeopleDirectory().catch(() => {});
+    return;
+  }
+  if (view === "downloads") {
+    void prefetchDownloads().catch(() => {});
+    return;
+  }
   if (
     view === "queue" ||
     view === "reviewed" ||
@@ -293,6 +297,7 @@ function NavigationButton({
   active,
   collapsed,
   onClick,
+  onPreload,
   id,
 }: {
   view: View;
@@ -302,8 +307,13 @@ function NavigationButton({
   active: boolean;
   collapsed: boolean;
   onClick: () => void;
+  onPreload?: () => void;
   id?: string;
 }) {
+  const preload = () => {
+    preloadView(view);
+    onPreload?.();
+  };
   const button = (
     <Button
       id={id}
@@ -313,8 +323,8 @@ function NavigationButton({
       variant={active ? "outline" : "ghost"}
       className={`nav-button ${active ? "active bg-control-selected not-disabled:not-aria-disabled:hover:bg-control-selected-hover dark:bg-control-selected dark:not-disabled:not-aria-disabled:hover:bg-control-selected-hover dark:focus-visible:border-ring" : ""}`}
       onClick={onClick}
-      onPointerEnter={() => preloadView(view)}
-      onFocus={() => preloadView(view)}
+      onPointerEnter={preload}
+      onFocus={preload}
     >
       {badge ? (
         <span className="relative" aria-hidden="true">
@@ -434,12 +444,15 @@ function Workspace({
   const listening = ["queue", "reviewed"].includes(view);
   const settings = [...settingsViews, "settings"].includes(view);
   const downloads = useDownloads();
-  const setup = useSetup(view === "dig" || view === "connections");
+  const setup = useSetup(true);
   const [setupSkipped, setSetupSkipped] = useState(
     () => readStorage("setup-skipped") === "true",
   );
   const library = useLibrary(view),
     runs = useRuns();
+  useEffect(() => {
+    if (view === "dig") void prefetchDig().catch(() => {});
+  }, [view]);
   useEffect(() => {
     if (view === "downloads" && downloads.loaded && !downloads.enabled)
       navigateRoute("connections");
@@ -459,6 +472,7 @@ function Workspace({
     );
   const navigate = useCallback(
     (target: View, person?: number, restoreTab = false) => {
+      preloadView(target);
       prefetch(target);
       navigateRoute(target, person, restoreTab);
     },
@@ -860,6 +874,12 @@ function Workspace({
                 view === target || (target === "queue" && view === "reviewed")
               }
               collapsed={navCollapsed && !mobile}
+              onPreload={() => {
+                const destination =
+                  mobile && target === "queue" ? library.listView : target;
+                if (destination === "queue" || destination === "reviewed")
+                  library.prefetch(destination);
+              }}
               onClick={() => {
                 const destination =
                   mobile && target === "queue" ? library.listView : target;

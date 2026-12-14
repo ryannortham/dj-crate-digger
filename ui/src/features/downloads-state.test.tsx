@@ -6,7 +6,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   api: vi.fn(),
 }));
-import { api } from "@/lib/api";
+import { api, queryClient } from "@/lib/api";
+import { downloadQuery, prefetchDownloads } from "./downloads";
 import {
   downloadRun,
   submitDownloads,
@@ -87,4 +88,34 @@ it("uses recorded download receipts to explain each trace stage", () => {
     .progress!.stages;
   expect(waiting[0].detail).toBe("Receiving audio from Tidal.");
   expect(waiting[3].detail).not.toContain("verified");
+});
+
+it("prefetches 15 downloads initially and requests 50 on continuation", async () => {
+  queryClient.clear();
+  const firstPage = Array.from({ length: 15 }, (_, index) => ({
+    track_id: index + 1,
+    artist: "Artist",
+    title: `Track ${index + 1}`,
+    downloadable: true,
+  }));
+  vi.mocked(api).mockResolvedValueOnce({ items: firstPage, total: 35 });
+
+  await prefetchDownloads();
+  expect(vi.mocked(api)).toHaveBeenCalledWith(
+    "/api/downloads?tab=on-deck&limit=15&offset=0&",
+  );
+  vi.mocked(api).mockReset();
+  const options = downloadQuery("on-deck", "");
+  vi.mocked(api)
+    .mockResolvedValueOnce({ items: firstPage, total: 35 })
+    .mockResolvedValueOnce({ items: [], total: 35 });
+  await queryClient.fetchInfiniteQuery({
+    ...options,
+    staleTime: 0,
+    pages: 2,
+    getNextPageParam: options.getNextPageParam,
+  });
+  expect(vi.mocked(api)).toHaveBeenCalledWith(
+    "/api/downloads?tab=on-deck&limit=50&offset=15&",
+  );
 });

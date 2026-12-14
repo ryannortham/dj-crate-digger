@@ -679,40 +679,82 @@ function DownloadConnections({
 }
 
 const kinds = ["collection", "judge", "provider"];
+
+function withJudgeEnabled(
+  integration: Integration,
+  settings: Settings | undefined,
+): Integration {
+  if (integration.kind !== "judge" || !integration.fields) return integration;
+  const fields = integration.fields.filter((field) => field.key !== "enabled");
+  const enabled =
+    integration.enabled &&
+    Boolean(
+      settings?.judge_enabled ??
+      fields.some((field) => field.type === "password" && field.configured),
+    );
+  return {
+    ...integration,
+    enabled,
+    fields: [
+      {
+        key: "enabled",
+        label: "Use this connection",
+        type: "boolean",
+        value: enabled,
+      },
+      ...fields,
+    ],
+  };
+}
+
+function ConnectionSkeleton({
+  kind,
+  className = "",
+}: {
+  kind: string;
+  className?: string;
+}) {
+  return (
+    <div className={`${className} space-y-7`.trim()} aria-hidden="true">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Skeleton className="size-6" />
+          <Skeleton className="h-7 w-32" />
+        </div>
+        <Skeleton className="h-5 w-8 rounded-full" />
+      </div>
+      {Array.from({ length: kind === "downloads" ? 2 : 1 }, (_, index) => (
+        <div className="space-y-3" key={index}>
+          <Skeleton className="h-5 w-32" />
+          {kind === "downloads" && index === 0 ? (
+            <div className="grid grid-cols-4">
+              {[0, 1, 2, 3].map((choice) => (
+                <Skeleton key={choice} className="h-12 sm:h-10" />
+              ))}
+            </div>
+          ) : (
+            <Skeleton className="h-9 w-full" />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function Connections() {
-  const query = useQuery({
+  const integrationsQuery = useQuery({
     queryKey: ["integrations"],
     queryFn: async () => {
       await flushDrafts("connection/");
-      const [integrations, settings] = await Promise.all([
-        api<Integration[]>("/api/integrations"),
-        api<Settings>("/api/settings"),
-      ]);
-      return integrations.map((integration): Integration => {
-        if (integration.kind !== "judge" || !integration.fields)
-          return integration;
-        const enabled =
-          integration.enabled &&
-          Boolean(
-            settings.judge_enabled ??
-            integration.fields.some(
-              (field) => field.type === "password" && field.configured,
-            ),
-          );
-        return {
-          ...integration,
-          enabled,
-          fields: [
-            {
-              key: "enabled",
-              label: "Use this connection",
-              type: "boolean",
-              value: enabled,
-            },
-            ...integration.fields,
-          ],
-        };
-      });
+      return api<Integration[]>("/api/integrations");
+    },
+    staleTime: 0,
+  });
+  const settingsQuery = useQuery({
+    queryKey: ["settings"],
+    queryFn: async () => {
+      await flushDrafts("setting/");
+      return api<Settings>("/api/settings");
     },
     staleTime: 0,
   });
@@ -721,52 +763,30 @@ export function Connections() {
       <SetupChecklist />
       <CollectionHosts />
       <MobilePanel variant="list" className="connection-section">
-        {query.isPending ? (
+        {integrationsQuery.isPending ? (
           <Loading text="Loading connections…">
             {[...kinds, "downloads"].map((kind) => (
-              <div
+              <ConnectionSkeleton
                 key={kind}
-                className="connection-section space-y-7"
-                aria-hidden="true"
-              >
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <Skeleton className="size-6" />
-                    <Skeleton className="h-7 w-32" />
-                  </div>
-                  <Skeleton className="h-5 w-8 rounded-full" />
-                </div>
-                {Array.from(
-                  { length: kind === "downloads" ? 2 : 1 },
-                  (_, index) => (
-                    <div className="space-y-3" key={index}>
-                      <Skeleton className="h-5 w-32" />
-                      {kind === "downloads" && index === 0 ? (
-                        <div className="grid grid-cols-4">
-                          {[0, 1, 2, 3].map((choice) => (
-                            <Skeleton key={choice} className="h-12 sm:h-10" />
-                          ))}
-                        </div>
-                      ) : (
-                        <Skeleton className="h-9 w-full" />
-                      )}
-                    </div>
-                  ),
-                )}
-              </div>
+                kind={kind}
+                className="connection-section"
+              />
             ))}
           </Loading>
-        ) : query.error ? (
-          <Failure error={query.error} retry={() => void query.refetch()} />
+        ) : integrationsQuery.error ? (
+          <Failure
+            error={integrationsQuery.error}
+            retry={() => void integrationsQuery.refetch()}
+          />
         ) : (
           <>
-            {query.data.some(
+            {integrationsQuery.data.some(
               (item) => item.kind !== "source" && !item.fields,
             ) && (
               <Failure error="Connection settings are unavailable. Restart the Crate Digger server, then refresh this page." />
             )}
             {kinds.flatMap((kind) =>
-              query.data
+              integrationsQuery.data
                 .filter(
                   (item) =>
                     !item.managed_by_host &&
@@ -774,11 +794,31 @@ export function Connections() {
                 )
                 .map((item) => (
                   <div className="connection-section" key={keyOf(item)}>
-                    <Connection integration={item} />
+                    {item.kind === "judge" && item.fields ? (
+                      settingsQuery.isPending ? (
+                        <Loading text={`Loading ${item.label} settings…`}>
+                          <ConnectionSkeleton kind="judge" />
+                        </Loading>
+                      ) : settingsQuery.error ? (
+                        <Failure
+                          error={settingsQuery.error}
+                          retry={() => void settingsQuery.refetch()}
+                        />
+                      ) : (
+                        <Connection
+                          integration={withJudgeEnabled(
+                            item,
+                            settingsQuery.data,
+                          )}
+                        />
+                      )
+                    ) : (
+                      <Connection integration={item} />
+                    )}
                   </div>
                 )),
             )}
-            <DownloadConnections integrations={query.data} />
+            <DownloadConnections integrations={integrationsQuery.data} />
           </>
         )}
         <McpConnection />

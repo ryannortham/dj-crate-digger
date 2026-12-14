@@ -108,6 +108,20 @@ import {
 import { requestArtwork } from "./artwork-loader";
 import { TrackPlaybackButton } from "./playback";
 
+function digQuery(source = "") {
+  return {
+    queryKey: ["dig", source] as const,
+    queryFn: () =>
+      api<PreparedDig>(
+        `/api/digs?${new URLSearchParams(source ? { source } : {})}`,
+      ),
+  };
+}
+
+export function prefetchDig(source?: string) {
+  return queryClient.prefetchQuery(digQuery(source ?? ""));
+}
+
 function isDigging(run: Run | null, source?: string) {
   return (
     run?.status === "running" &&
@@ -1296,13 +1310,10 @@ export function Dig({
     if (!resetting) resetPending.current = false;
   }, [finished, resetting, tab]);
   const foregroundBusy = busy && run?.kind !== "digs-prepare";
-  const key = ["dig", source];
+  const { queryKey: key, queryFn } = digQuery(source);
   const query = useQuery({
     queryKey: key,
-    queryFn: () =>
-      api<PreparedDig>(
-        `/api/digs?${new URLSearchParams(source ? { source } : {})}`,
-      ),
+    queryFn,
     refetchInterval: (query) =>
       pending.size || adding
         ? false
@@ -1738,45 +1749,47 @@ export function Dig({
   if (query.isPending) return renderLoading();
   function renderLoading() {
     return (
-      <Loading text="Loading your next dig…">
-        <div className="dig-editor dig-tabs">
-          {!inlineControls &&
-            sidebarTarget &&
-            createPortal(
-              <DigSidebarSkeleton history={tab === "history"} />,
-              sidebarTarget,
+      <Tabs value={tab} onValueChange={setTab} className="dig-editor dig-tabs">
+        {!inlineControls &&
+          sidebarTarget &&
+          createPortal(
+            <DigSidebarSkeleton history={tab === "history"} />,
+            sidebarTarget,
+          )}
+        <WorkspaceHeader>
+          <header
+            className={`dig-page-header ${inlineControls && tab === "history" ? "artist-directory-header" : ""}`}
+          >
+            {heading}
+            {inlineControls && tab === "next" ? (
+              <>
+                <Skeleton className="dig-search size-11" />
+                <Skeleton className="dig-batch-summary" />
+              </>
+            ) : (
+              <Skeleton
+                className={
+                  inlineControls
+                    ? "library-search-controls h-11 w-full"
+                    : "dig-add h-9 w-full"
+                }
+              />
             )}
-          <WorkspaceHeader>
-            <header
-              className={`dig-page-header ${inlineControls && tab === "history" ? "artist-directory-header" : ""}`}
-            >
-              {heading}
-              {inlineControls && tab === "next" ? (
-                <>
-                  <Skeleton className="dig-search size-11" />
-                  <Skeleton className="dig-batch-summary" />
-                </>
-              ) : (
-                <Skeleton
-                  className={
-                    inlineControls
-                      ? "library-search-controls h-11 w-full"
-                      : "dig-add h-9 w-full"
-                  }
-                />
-              )}
-              <div data-slot="tabs-list" className="flex gap-2">
-                <Skeleton className="h-9 w-20" />
-                <Skeleton className="h-9 w-20" />
-              </div>
-            </header>
-          </WorkspaceHeader>
-          <DigCardsSkeleton
-            history={tab === "history"}
-            compact={inlineControls}
-          />
-        </div>
-      </Loading>
+            <ScreenTabs aria-label="Dig views">
+              <TabsTrigger value="next">On Deck</TabsTrigger>
+              <TabsTrigger value="history">History</TabsTrigger>
+            </ScreenTabs>
+          </header>
+        </WorkspaceHeader>
+        <TabsContent value={tab}>
+          <Loading text="Loading your next dig…">
+            <DigCardsSkeleton
+              history={tab === "history"}
+              compact={inlineControls}
+            />
+          </Loading>
+        </TabsContent>
+      </Tabs>
     );
   }
   function renderUnavailable(summary?: ReactNode) {

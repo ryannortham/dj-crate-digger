@@ -139,6 +139,24 @@ function SettingDescription({
     </div>
   );
 }
+function SettingSkeleton({ spec }: { spec: SettingSpec }) {
+  return (
+    <Field className="discovery-group">
+      <h2 className="text-lg font-semibold">{spec.label}</h2>
+      <ButtonGroup className="setting-choices setting-choices-loading">
+        {spec.options.map(([value, label]) => (
+          <Skeleton
+            key={value}
+            className="setting-choice inline-flex items-center justify-center border border-transparent font-medium"
+          >
+            <span className="invisible">{label}</span>
+          </Skeleton>
+        ))}
+      </ButtonGroup>
+      <SettingDescription spec={spec} />
+    </Field>
+  );
+}
 export function Discovery() {
   const settings = useQuery({
     queryKey: ["settings"],
@@ -165,42 +183,20 @@ export function Discovery() {
         : undefined;
     return field ? [{ integration, field }] : [];
   });
-  if (settings.isPending || integrations.isPending)
+  if (settings.isPending && integrations.isPending)
     return (
       <Loading text="Loading settings…">
         <FieldGroup className="discovery-settings">
-          {[
-            ...(integrations.isPending
-              ? [setsPerSearchSetting]
-              : searchSettings.map(({ integration }) => ({
-                  ...setsPerSearchSetting,
-                  key: `${integration.name}-${setsPerSearchSetting.key}`,
-                }))),
-            ...settingFields,
-          ].map((spec) => (
-            <Field className="discovery-group" key={spec.key}>
-              <h2 className="text-lg font-semibold">{spec.label}</h2>
-              <ButtonGroup className="setting-choices setting-choices-loading">
-                {spec.options.map(([value, label]) => (
-                  <Skeleton
-                    key={value}
-                    className="setting-choice inline-flex items-center justify-center border border-transparent font-medium"
-                  >
-                    <span className="invisible">{label}</span>
-                  </Skeleton>
-                ))}
-              </ButtonGroup>
-              <SettingDescription spec={spec} />
-            </Field>
+          {[setsPerSearchSetting, ...settingFields].map((spec) => (
+            <SettingSkeleton key={spec.key} spec={spec} />
           ))}
         </FieldGroup>
       </Loading>
     );
-  const error = settings.error || integrations.error;
-  if (error)
+  if (settings.error && integrations.error)
     return (
       <Failure
-        error={error}
+        error={settings.error}
         retry={() => {
           void settings.refetch();
           void integrations.refetch();
@@ -209,26 +205,51 @@ export function Discovery() {
     );
   return (
     <FieldGroup className="discovery-settings">
-      {searchSettings.map(({ integration, field }) => (
-        <PreferenceSetting
-          key={`${integration.name}/${field.key}`}
-          spec={{
-            ...setsPerSearchSetting,
-            key: `${integration.name}-${field.key}`,
-          }}
-          value={field.value}
-          draftKey={`connection/${integration.kind}/${integration.name}/${field.key}`}
-          saveValue={(value) => saveConnectionField(integration, field, value)}
+      {integrations.isPending ? (
+        <Loading text="Loading source settings…">
+          <SettingSkeleton spec={setsPerSearchSetting} />
+        </Loading>
+      ) : integrations.error ? (
+        <Failure
+          error={integrations.error}
+          retry={() => void integrations.refetch()}
         />
-      ))}
-      {settingFields.map((spec) => (
-        <PreferenceSetting
-          key={spec.key}
-          spec={spec}
-          value={settings.data?.[spec.key] ?? spec.default}
-          saveValue={(value) => save(spec.key, value)}
-        />
-      ))}
+      ) : (
+        searchSettings.map(({ integration, field }) => (
+          <PreferenceSetting
+            key={`${integration.name}/${field.key}`}
+            spec={{
+              ...setsPerSearchSetting,
+              key: `${integration.name}-${field.key}`,
+            }}
+            value={field.value}
+            draftKey={`connection/${integration.kind}/${integration.name}/${field.key}`}
+            saveValue={(value) =>
+              saveConnectionField(integration, field, value)
+            }
+          />
+        ))
+      )}
+      {settings.isPending ? (
+        <Loading text="Loading settings…">
+          <div className="flex flex-col gap-7">
+            {settingFields.map((spec) => (
+              <SettingSkeleton key={spec.key} spec={spec} />
+            ))}
+          </div>
+        </Loading>
+      ) : settings.error ? (
+        <Failure error={settings.error} retry={() => void settings.refetch()} />
+      ) : (
+        settingFields.map((spec) => (
+          <PreferenceSetting
+            key={spec.key}
+            spec={spec}
+            value={settings.data?.[spec.key] ?? spec.default}
+            saveValue={(value) => save(spec.key, value)}
+          />
+        ))
+      )}
     </FieldGroup>
   );
 }

@@ -221,6 +221,79 @@ function PeopleSkeleton() {
     </div>
   );
 }
+function ProfileSectionsSkeleton({
+  compact,
+  alignCards,
+  label = "Loading artist sections",
+}: {
+  compact: boolean;
+  alignCards?: (container: HTMLDivElement | null) => void;
+  label?: string;
+}) {
+  if (compact)
+    return (
+      <MobilePanel
+        variant="stack"
+        role="status"
+        aria-label={label}
+        className="profile-sections"
+      >
+        <span className="sr-only">{label}…</span>
+        {profileSections.map(([section]) => (
+          <MobilePanel
+            key={section}
+            className="profile-section"
+            aria-hidden="true"
+          >
+            <Skeleton className="h-5 w-32" />
+            <MobileListRowSkeleton variant="cover" />
+          </MobilePanel>
+        ))}
+      </MobilePanel>
+    );
+  return (
+    <div
+      role="status"
+      aria-label={label}
+      ref={alignCards}
+      className="profile-sections"
+    >
+      <span className="sr-only">{label}…</span>
+      {profileSections.map(([section]) => (
+        <div
+          key={section}
+          className={`profile-section profile-section-${section}`}
+          aria-hidden="true"
+        >
+          <div className="px-1 py-4">
+            <Skeleton className="h-6 w-40" />
+          </div>
+          <div className="profile-rows">
+            {[0, 1].map((row) =>
+              section === "tracklists" ? (
+                <Card key={row} className="profile-item-card">
+                  <Skeleton className="h-4 w-2/3" />
+                  <Skeleton className="h-3 w-1/3" />
+                </Card>
+              ) : (
+                <MediaCard
+                  key={row}
+                  loading
+                  layout={
+                    section === "recommendations"
+                      ? "recommendation"
+                      : "collection"
+                  }
+                  {...profileTrackFacts(section)}
+                />
+              ),
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 function ProfileSkeleton({
   onBack,
   person,
@@ -345,48 +418,52 @@ function ProfileSkeleton({
           <ArtistAffinitiesSkeleton />
         </div>
       </header>
-      <div
-        role="status"
-        aria-label="Loading artist profile"
-        ref={alignCards}
-        className="profile-sections"
-      >
-        <span className="sr-only">Loading artist profile…</span>
-        {profileSections.map(([section]) => (
-          <div
-            key={section}
-            className={`profile-section profile-section-${section}`}
-            aria-hidden="true"
-          >
-            <div className="px-1 py-4">
-              <Skeleton className="h-6 w-40" />
-            </div>
-            <div className="profile-rows">
-              {[0, 1].map((row) =>
-                section === "tracklists" ? (
-                  <Card key={row} className="profile-item-card">
-                    <Skeleton className="h-4 w-2/3" />
-                    <Skeleton className="h-3 w-1/3" />
-                  </Card>
-                ) : (
-                  <MediaCard
-                    key={row}
-                    loading
-                    layout={
-                      section === "recommendations"
-                        ? "recommendation"
-                        : "collection"
-                    }
-                    {...profileTrackFacts(section)}
-                  />
-                ),
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
+      <ProfileSectionsSkeleton
+        compact={false}
+        alignCards={alignCards}
+        label="Loading artist profile"
+      />
     </>
   );
+}
+function BiographySkeleton({ compact }: { compact: boolean }) {
+  return (
+    <div
+      className={
+        compact
+          ? "profile-biography space-y-2"
+          : "profile-biography space-y-2 max-w-prose"
+      }
+      aria-hidden="true"
+    >
+      {compact ? (
+        <>
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-3/4" />
+        </>
+      ) : (
+        <>
+          <Skeleton className="my-1 h-3 w-8" />
+          <div className="space-y-3 py-1">
+            {[0, 1, 2, 3].map((row) => (
+              <Skeleton className="h-3 w-full" key={row} />
+            ))}
+          </div>
+          <Skeleton className="h-5 w-20" />
+        </>
+      )}
+    </div>
+  );
+}
+
+export function prefetchPeopleDirectory() {
+  return queryClient.prefetchInfiniteQuery({
+    queryKey: ["people", "dj", "[]"],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      api<Page<Person>>(`/api/people?${artistFilterParams([], pageParam)}`),
+  });
 }
 function getProfile(id: number, role?: Role, offset = 0) {
   return api<PersonProfile>(
@@ -752,6 +829,8 @@ function Profile({
     };
   }, [id]);
   const person = query.data;
+  const headerPerson = person ?? summary;
+  const pendingDetails = query.isPending && !person;
   useEffect(() => {
     if (person?.biography_pending)
       void requestArtwork(
@@ -766,9 +845,9 @@ function Profile({
         ],
       );
   }, [person]);
-  const biography = person?.artwork?.find((image) => image.biography);
+  const biography = headerPerson?.artwork?.find((image) => image.biography);
   const profileLinks =
-    person?.artwork?.filter((image) => safeUrl(image.profile_url)) ?? [];
+    headerPerson?.artwork?.filter((image) => safeUrl(image.profile_url)) ?? [];
   const profiles = profileLinks.length ? (
     <div className="profile-links" aria-label="Profiles">
       {profileLinks.map((image) => {
@@ -783,7 +862,7 @@ function Profile({
           >
             <ExternalLink
               href={image.profile_url}
-              aria-label={`Open ${person?.name} in ${label}`}
+              aria-label={`Open ${headerPerson?.name} in ${label}`}
             >
               <ProviderIcon provider={image.provider ?? ""} />
             </ExternalLink>
@@ -794,28 +873,40 @@ function Profile({
   ) : null;
   const [bioOpen, setBioOpen] = useScreenDialog("biography");
   const renderProfileFacts = () =>
-    person && (
+    headerPerson && (
       <div className="profile-facts" data-mobile-panel="content">
         <h2 className="text-sm font-semibold">Reviews</h2>
         <dl className="profile-metadata profile-person-metadata">
-          {[
-            ["Liked", person.liked_tracks ?? 0],
-            [compact ? "Passed" : "Skipped", person.skipped_tracks ?? 0],
-            ["Disliked", person.disliked_tracks ?? 0],
-          ].map(([label, value]) => (
+          {(
+            [
+              ["Liked", headerPerson.liked_tracks],
+              [compact ? "Passed" : "Skipped", headerPerson.skipped_tracks],
+              ["Disliked", headerPerson.disliked_tracks],
+            ] as const
+          ).map(([label, value]) => (
             <div key={label}>
               <dt>
                 {label}
                 <span className={compact ? "sr-only" : undefined}>:</span>
               </dt>
-              <dd>{value}</dd>
+              <dd>
+                {value != null ? (
+                  value
+                ) : pendingDetails ? (
+                  <Skeleton className="my-1 h-3 w-8" aria-hidden="true" />
+                ) : (
+                  0
+                )}
+              </dd>
             </div>
           ))}
-          {person.search_waits?.map((wait) => (
+          {headerPerson.search_waits?.map((wait) => (
             <div key={wait.source}>
               <dt>
                 Cooldown until
-                {(person.search_waits?.length ?? 0) > 1 && ` (${wait.source})`}:
+                {(headerPerson.search_waits?.length ?? 0) > 1 &&
+                  ` (${wait.source})`}
+                :
               </dt>
               <dd>
                 <Hint
@@ -835,11 +926,12 @@ function Profile({
       </div>
     );
   const renderProfileDetails = () =>
-    person &&
+    headerPerson &&
     (biography?.biography ||
-      (compact ? profiles : !!person.genre_tags?.length)) && (
+      pendingDetails ||
+      (compact ? profiles : !!headerPerson.genre_tags?.length)) && (
       <div className="profile-details" data-mobile-panel="content">
-        {biography?.biography && (
+        {biography?.biography ? (
           <div className="profile-biography space-y-2 max-w-prose">
             <h2 className="text-sm font-semibold">Bio</h2>
             <p className="line-clamp-3 min-[851px]:line-clamp-4 text-sm text-muted-foreground leading-relaxed">
@@ -852,7 +944,7 @@ function Profile({
                     Read more
                   </Button>
                 </DialogTrigger>
-                <ScreenDialogContent title={`Bio of ${person.name}`}>
+                <ScreenDialogContent title={`Bio of ${headerPerson.name}`}>
                   <div
                     className={
                       compact
@@ -871,41 +963,53 @@ function Profile({
               {compact && profiles}
             </div>
           </div>
+        ) : (
+          pendingDetails && <BiographySkeleton compact={compact} />
         )}
         {compact && !biography?.biography && profiles}
-        {!compact && !!person.genre_tags?.length && (
+        {!compact && !!headerPerson.genre_tags?.length && (
           <section className="profile-genres" aria-label="Genres">
             <h2 className="text-sm font-semibold">Genres</h2>
             <ul className="profile-genre-tags">
-              <GenreTagItems genres={person.genre_tags} />
+              <GenreTagItems genres={headerPerson.genre_tags} />
             </ul>
           </section>
         )}
       </div>
     );
   const renderTrust = () =>
-    person && (
+    headerPerson && (
       <div className="profile-controls" data-mobile-panel="content">
         <h2 className="text-sm font-semibold">Trust Settings</h2>
-        <ArtistAffinities personId={id} initial={person.affinities} />
+        <ArtistAffinities personId={id} initial={headerPerson.affinities} />
       </div>
     );
   function renderProfileHeader() {
-    if (!person) return null;
+    if (!headerPerson) return null;
+    const cardPerson: Person =
+      "collection" in headerPerson
+        ? { ...headerPerson, tracklists: headerPerson.tracklists.total }
+        : headerPerson;
+    const collectionTotal = person
+      ? person.collection.total
+      : headerPerson.collection_tracks;
     return compact ? (
       <MobilePanel variant="stack" className="mobile-profile-heading">
         <MediaCard
           layout="portrait"
-          person={{ ...person, tracklists: person.tracklists.total }}
-          identity={<h1 id="person-heading">{person.name}</h1>}
-          summary={<CollectionCount total={person.collection.total} />}
+          person={cardPerson}
+          identity={<h1 id="person-heading">{headerPerson.name}</h1>}
+          summary={
+            collectionTotal != null ? (
+              <CollectionCount total={collectionTotal} />
+            ) : (
+              <Skeleton className="h-4 w-16" aria-hidden="true" />
+            )
+          }
           actions={(tile) => (
             <DigToggle
               iconOnly
-              person={{
-                ...person,
-                tracklists: person.tracklists.total,
-              }}
+              person={cardPerson}
               selection={digSelection}
               className={tile}
             />
@@ -917,20 +1021,20 @@ function Profile({
       </MobilePanel>
     ) : (
       <header
-        className={`profile-heading${biography?.biography || person.genre_tags?.length ? "" : " profile-heading-no-bio"}`}
+        className={`profile-heading${biography?.biography || headerPerson.genre_tags?.length || pendingDetails ? "" : " profile-heading-no-bio"}`}
       >
         <DigToggle
           person={{
-            name: person.name,
-            person_id: person.person_id,
-            artwork: person.artwork,
-            profile_url: person.profile_url,
+            name: headerPerson.name,
+            person_id: headerPerson.person_id,
+            artwork: headerPerson.artwork,
+            profile_url: headerPerson.profile_url,
           }}
           selection={digSelection}
           className="profile-dig-toggle"
         />
         <div className="profile-portrait">
-          <Portrait person={person} className="profile-hero-image" />
+          <Portrait person={headerPerson} className="profile-hero-image" />
           <Button
             variant="ghost"
             size="icon"
@@ -944,7 +1048,7 @@ function Profile({
           <div className="profile-hero-identity">
             {profiles}
             <h1 id="person-heading" className="min-w-0 break-words">
-              {person.name}
+              {headerPerson.name}
             </h1>
           </div>
         </div>
@@ -1002,67 +1106,44 @@ function Profile({
           Back
         </Button>
       )}
-      {query.isPending ? (
-        <ProfileSkeleton onBack={onBack} person={summary} />
+      {query.isPending && !summary ? (
+        <ProfileSkeleton onBack={onBack} />
       ) : query.error && !person ? (
         <RetryState retry={() => void query.refetch()} />
       ) : (
-        person && (
+        headerPerson && (
           <>
             {query.error && (
               <Failure error={query.error} retry={() => void query.refetch()} />
             )}
             {renderProfileHeader()}
             <DigSelectionError selection={digSelection} />
-            <Accordion
-              ref={alignCards}
-              className="profile-sections"
-              data-mobile-panel="stack"
-              type="multiple"
-              value={expanded}
-              onValueChange={(sections) => {
-                setExpanded(sections);
-                saveLibraryLocation(`artist-${id}`, { sections });
-              }}
-            >
-              {profileSections.map(([section, title]) =>
-                compact ? (
-                  <InspectorSection
-                    key={section}
-                    panel
-                    value={section}
-                    title={section === "recommendations" ? "Tracks" : title}
-                    count={person[section].total}
-                    className={`profile-section profile-section-${section}`}
-                    triggerRef={(node) => {
-                      if (node) triggers.current.set(section, node);
-                      else triggers.current.delete(section);
-                    }}
-                  >
-                    <ProfileRows
-                      id={id}
-                      role={person.role}
-                      section={section}
-                      initial={person}
-                      play={play}
-                      library={library}
-                    />
-                  </InspectorSection>
-                ) : (
-                  <AccordionItem
-                    value={section}
-                    key={section}
-                    className={`profile-section profile-section-${section}`}
-                  >
-                    <AccordionTrigger className="px-1 text-base font-semibold">
-                      <span className="flex items-baseline gap-3">
-                        {title}
-                        <span className="text-sm font-normal text-muted-foreground">
-                          {person[section].total}
-                        </span>
-                      </span>
-                    </AccordionTrigger>
-                    <AccordionContent className="pb-0">
+            {person ? (
+              <Accordion
+                ref={alignCards}
+                className="profile-sections"
+                data-mobile-panel="stack"
+                type="multiple"
+                value={expanded}
+                onValueChange={(sections) => {
+                  setExpanded(sections);
+                  saveLibraryLocation(`artist-${id}`, { sections });
+                }}
+              >
+                {profileSections.map(([section, title]) =>
+                  compact ? (
+                    <InspectorSection
+                      key={section}
+                      panel
+                      value={section}
+                      title={section === "recommendations" ? "Tracks" : title}
+                      count={person[section].total}
+                      className={`profile-section profile-section-${section}`}
+                      triggerRef={(node) => {
+                        if (node) triggers.current.set(section, node);
+                        else triggers.current.delete(section);
+                      }}
+                    >
                       <ProfileRows
                         id={id}
                         role={person.role}
@@ -1071,11 +1152,41 @@ function Profile({
                         play={play}
                         library={library}
                       />
-                    </AccordionContent>
-                  </AccordionItem>
-                ),
-              )}
-            </Accordion>
+                    </InspectorSection>
+                  ) : (
+                    <AccordionItem
+                      value={section}
+                      key={section}
+                      className={`profile-section profile-section-${section}`}
+                    >
+                      <AccordionTrigger className="px-1 text-base font-semibold">
+                        <span className="flex items-baseline gap-3">
+                          {title}
+                          <span className="text-sm font-normal text-muted-foreground">
+                            {person[section].total}
+                          </span>
+                        </span>
+                      </AccordionTrigger>
+                      <AccordionContent className="pb-0">
+                        <ProfileRows
+                          id={id}
+                          role={person.role}
+                          section={section}
+                          initial={person}
+                          play={play}
+                          library={library}
+                        />
+                      </AccordionContent>
+                    </AccordionItem>
+                  ),
+                )}
+              </Accordion>
+            ) : (
+              <ProfileSectionsSkeleton
+                compact={compact}
+                alignCards={alignCards}
+              />
+            )}
           </>
         )
       )}
@@ -1253,6 +1364,7 @@ export function People({
                     <button
                       type="button"
                       aria-label={person.name}
+                      onPointerEnter={() => prefetchProfile(person.person_id)}
                       onFocus={() => prefetchProfile(person.person_id)}
                       onClick={() => onProfile(person.person_id)}
                     />
@@ -1266,6 +1378,7 @@ export function People({
                     <Button
                       variant="link"
                       className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
+                      onPointerEnter={() => prefetchProfile(person.person_id)}
                       onFocus={() => prefetchProfile(person.person_id)}
                       onClick={() => onProfile(person.person_id)}
                     >

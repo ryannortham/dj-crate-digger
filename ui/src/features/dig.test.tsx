@@ -15,7 +15,7 @@ import { WorkspacePanel } from "@/components/workspace-panel";
 import { useDigVisit } from "@/hooks/use-dig-visit";
 import { queryClient } from "@/lib/api";
 import { RunsProvider } from "./runs";
-import { Dig } from "./dig";
+import { Dig, prefetchDig } from "./dig";
 
 vi.mock("./artwork-loader", () => ({ requestArtwork: vi.fn() }));
 
@@ -697,4 +697,66 @@ it("keeps a pending manual selector outside the automatic batch and shows its co
   expect(
     fetch.mock.calls.some(([, options]) => options?.method === "POST"),
   ).toBe(false);
+});
+
+it("renders the heading and On Deck / History tabs while /api/digs is pending", () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof window.fetch>(() => new Promise<Response>(() => {})),
+  );
+  const { container } = render(
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <Toaster />
+        <RunsProvider onComplete={vi.fn()}>
+          <WorkspacePanel>
+            <main id="workspace" data-view="dig">
+              <TestDig inlineControls={false} />
+            </main>
+          </WorkspacePanel>
+        </RunsProvider>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByRole("heading", { name: "On Deck" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "On Deck" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute(
+    "aria-selected",
+    "false",
+  );
+  expect(
+    screen.getByRole("status", { name: "Loading your next dig…" }),
+  ).toBeVisible();
+  expect(container.querySelector(".dig-selectors.dig-grid")).not.toBeNull();
+
+  fireEvent.keyDown(screen.getByRole("tab", { name: "History" }), {
+    key: "Enter",
+  });
+  expect(screen.getByRole("heading", { name: "History" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(container.querySelector(".dig-history-list")).not.toBeNull();
+});
+
+it("prefetches the dig query under the same key used by Dig", async () => {
+  const state = draft([selector(1, "Odd Mob")]);
+  const fetch = vi.fn<typeof window.fetch>(async () => Response.json(state));
+  vi.stubGlobal("fetch", fetch);
+
+  await prefetchDig();
+  expect(fetch).toHaveBeenCalledWith("/api/digs?", expect.any(Object));
+  expect(queryClient.getQueryData(["dig", ""])).toEqual(state);
+
+  await prefetchDig("test");
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/digs?source=test",
+    expect.any(Object),
+  );
+  expect(queryClient.getQueryData(["dig", "test"])).toEqual(state);
 });

@@ -4,7 +4,7 @@ import { conciseErrorMessage } from "@/lib/format";
 import { SettingsDisclosure } from "./compact-settings";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, apiResponse, json } from "@/lib/api";
+import { api, apiResponse, json, queryClient } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -462,6 +462,10 @@ export function CollectionHosts() {
             locals={query.data.local_collections}
             refresh={() => {
               void query.refetch();
+              void queryClient.invalidateQueries({ queryKey: ["status"] });
+              void queryClient.invalidateQueries({
+                queryKey: ["integrations"],
+              });
             }}
           />
         ))}

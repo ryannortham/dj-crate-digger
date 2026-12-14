@@ -514,3 +514,107 @@ it("disables the judge check until assessment is enabled again", async () => {
     ]),
   );
 });
+
+it("renders non-judge connection forms immediately while settings are still pending", async () => {
+  let resolveSettings!: (response: Response) => void;
+  const rows = [
+    {
+      kind: "collection",
+      name: "rekordbox",
+      label: "rekordbox",
+      enabled: true,
+      capabilities: [],
+      hints: [],
+      fields: [
+        {
+          key: "enabled",
+          type: "boolean",
+          value: true,
+          label: "Use this connection",
+        },
+        {
+          key: "db_dir",
+          label: "Database folder",
+          directory: true,
+          value: "/initial",
+          type: "text",
+        },
+      ],
+    },
+    {
+      ...judge,
+      capabilities: [],
+      hints: [],
+    },
+    {
+      kind: "provider",
+      name: "tidal",
+      label: "Tidal",
+      enabled: false,
+      capabilities: ["login"],
+      hints: [],
+      fields: [
+        {
+          key: "enabled",
+          type: "boolean",
+          value: false,
+          label: "Use this connection",
+        },
+      ],
+    },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/state")
+        return Promise.resolve(
+          Response.json({ authenticated: true, username: "owner" }),
+        );
+      if (path === "/api/integrations")
+        return Promise.resolve(Response.json(rows));
+      if (path === "/api/settings")
+        return new Promise<Response>((resolve) => {
+          resolveSettings = resolve;
+        });
+      throw new Error(`Unexpected fetch: ${path}`);
+    }),
+  );
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <Connections />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByLabelText("Database folder")).toHaveValue(
+    "/initial",
+  );
+  expect(
+    screen.getByRole("button", { name: "Sign in to Tidal" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("switch", { name: "Enable OpenAI Decisions" }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("status", { name: "Loading OpenAI Decisions settings…" }),
+  ).toBeInTheDocument();
+
+  await act(async () =>
+    resolveSettings(Response.json({ judge_enabled: false })),
+  );
+
+  const toggle = await screen.findByRole("switch", {
+    name: "Enable OpenAI Decisions",
+  });
+  expect(toggle).not.toBeChecked();
+  expect(
+    screen.getByRole("button", { name: "Test OpenAI Decisions connection" }),
+  ).toBeDisabled();
+  expect(
+    screen.queryByRole("status", {
+      name: "Loading OpenAI Decisions settings…",
+    }),
+  ).toBeNull();
+});

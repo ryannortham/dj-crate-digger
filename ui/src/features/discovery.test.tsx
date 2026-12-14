@@ -164,3 +164,100 @@ it("flushes an edit made in flight even if the field unmounts", async () => {
   await mount();
   expect(choice("Strongly prefer")).toBeChecked();
 });
+
+it("renders settings controls immediately while integrations are still pending", async () => {
+  let resolveIntegrations!: (response: Response) => void;
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+    if (url === "/api/integrations")
+      return new Promise<Response>((resolve) => {
+        resolveIntegrations = resolve;
+      });
+    expect(url).toBe("/api/settings");
+    expect(init.method).not.toBe("PATCH");
+    return Promise.resolve(new Response(JSON.stringify(settings)));
+  });
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <Discovery />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByText("Prefer", { selector: "button" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Explore", level: 2 }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Popularity", level: 2 }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("status", { name: "Loading source settings…" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: "Sets per artist", level: 2 }),
+  ).toBeNull();
+
+  await act(async () =>
+    resolveIntegrations(
+      Response.json([
+        {
+          kind: "source",
+          name: "1001tracklists",
+          label: "1001Tracklists",
+          enabled: true,
+          capabilities: [],
+          hints: [],
+          fields: [
+            {
+              key: "max_tracklists_per_search",
+              label: "Sets per artist",
+              type: "integer",
+              value: 3,
+            },
+          ],
+        },
+      ]),
+    ),
+  );
+
+  expect(
+    await screen.findByRole("heading", { name: "Sets per artist", level: 2 }),
+  ).toBeVisible();
+  expect(choice("3")).toBeChecked();
+  expect(
+    screen.queryByRole("status", { name: "Loading source settings…" }),
+  ).toBeNull();
+});
+
+it("keeps settings controls visible when integrations fail to load", async () => {
+  vi.stubGlobal("fetch", (url: string) => {
+    if (url === "/api/integrations")
+      return Promise.resolve(
+        Response.json({ detail: "Sources unavailable" }, { status: 500 }),
+      );
+    return Promise.resolve(new Response(JSON.stringify(settings)));
+  });
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <Discovery />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByText("Prefer", { selector: "button" }),
+  ).toBeVisible();
+  await waitFor(() =>
+    expect(toast.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "error",
+        actionProps: expect.objectContaining({ children: "Reload" }) as unknown,
+      }),
+    ),
+  );
+  expect(
+    screen.getByRole("heading", { name: "Explore", level: 2 }),
+  ).toBeVisible();
+});
