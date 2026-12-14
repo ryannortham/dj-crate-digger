@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { LoaderCircle, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -22,25 +21,22 @@ export function PlaybackIcon({
 }
 
 export function Transport({
-  queue,
-  volume,
+  preview,
   loading,
   playing,
   previous,
   play,
   next,
 }: {
-  queue?: ReactNode;
-  volume?: ReactNode;
   loading: boolean;
   playing: boolean;
+  preview?: boolean;
   previous?: () => void;
   play?: () => void;
   next?: () => void;
 }) {
   return (
     <div className="transport flex flex-wrap items-center justify-center gap-2">
-      {queue}
       <Button
         variant="ghost"
         size="icon-sm"
@@ -58,6 +54,8 @@ export function Transport({
         aria-busy={loading}
         data-playback-toggle
         aria-keyshortcuts="Space"
+        // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- ARIA 1.3 global description.
+        aria-description={preview ? "Preview" : undefined}
         tooltip="Play/pause (Space)"
         aria-label={loading ? "Loading…" : playing ? "Pause" : "Play"}
         disabled={loading || !play}
@@ -75,7 +73,6 @@ export function Transport({
       >
         <SkipForward />
       </Button>
-      {volume}
     </div>
   );
 }

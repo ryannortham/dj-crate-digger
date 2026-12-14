@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import * as device from "@/hooks/use-mobile";
 import type { Track } from "@/lib/types";
 import { Inspector, type LibraryState } from "./library";
 import { PlaybackProvider } from "./playback";
@@ -17,6 +18,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -69,13 +71,14 @@ const track: Track = {
   ],
 };
 
-function showInspector() {
+function showInspector(selected = track) {
   const onPerson = vi.fn();
   const play = vi.fn();
   const library = {
-    selected: track,
-    playbackTrack: track,
-    detail: { data: track, isPending: false },
+    contextView: "queue",
+    selected,
+    playbackTrack: selected,
+    detail: { data: selected, isPending: false },
   } as LibraryState;
   const result = render(
     <TooltipProvider>
@@ -120,6 +123,125 @@ it("keeps source titles and related tracks intact and groups people by ID", () =
   expect(within(artist).getByText("artist")).toBeVisible();
   expect(within(artist).getByText("selector")).toBeVisible();
   expect(within(credits).getByText("remix")).toBeVisible();
+});
+
+it("groups neighbouring tour stops on phones and keeps each source link and date", () => {
+  vi.spyOn(device, "useMobile").mockReturnValue(true);
+  const stops = [
+    {
+      kind: "set",
+      title:
+        "John Summit @ CTRL ESCAPE Tour, TD Garden Boston, United States 2026-10-29",
+      recorded_at: "2026-10-29",
+      url: "https://example.com/boston",
+    },
+    {
+      kind: "set",
+      title:
+        "John Summit @ CTRL ESCAPE Tour, Scotiabank Arena Toronto, Canada 2026-10-25",
+      recorded_at: "2026-10-25",
+      url: "https://example.com/toronto",
+    },
+  ];
+  showInspector({
+    ...track,
+    appearances: [...stops, { kind: "chart", title: "Chart" }],
+  });
+  const toggle = screen.getByRole("button", { name: /^Related sets/ });
+  expect(toggle).toHaveTextContent("Related sets · 2");
+  expect(toggle).toHaveTextContent("49 plays on 1001Tracklists");
+  expect(screen.getByRole("heading", { name: "John Summit" })).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "CTRL ESCAPE Tour" }),
+  ).toBeVisible();
+  const links = stops.map(({ title, url }) => {
+    const link = screen.getByRole("link", { name: title });
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link).not.toHaveTextContent("CTRL ESCAPE Tour");
+    return link;
+  });
+  expect(links[0]).toHaveTextContent(
+    /TD Garden Boston.*29 Oct 2026.*United States/,
+  );
+  expect(links[1]).toHaveTextContent(
+    /Scotiabank Arena Toronto.*25 Oct 2026.*Canada/,
+  );
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(toggle).toHaveTextContent("49 plays on 1001Tracklists");
+  expect(screen.queryByRole("link", { name: stops[0].title })).toBeNull();
+});
+
+it("keeps festival names in the row when adjacent titles have different parts", () => {
+  vi.spyOn(device, "useMobile").mockReturnValue(true);
+  const titles = [
+    "Warehouse, Portola Music Festival, United States",
+    "Portola Music Festival, United States",
+  ];
+  showInspector({
+    ...track,
+    appearances: titles.map((event) => ({
+      kind: "set",
+      title: `Max Styler @ ${event} 2026-09-26`,
+      recorded_at: "2026-09-26",
+    })),
+  });
+  expect(screen.getByRole("heading", { name: "Max Styler" })).toBeVisible();
+  expect(screen.getByText("Warehouse, Portola Music Festival")).toBeVisible();
+  expect(
+    screen.getByText("Portola Music Festival, United States"),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("heading", { name: /Portola|Warehouse/ }),
+  ).toBeNull();
+});
+
+it("keeps unlinked sets readable and separates selectors across unrelated entries", () => {
+  vi.spyOn(device, "useMobile").mockReturnValue(true);
+  const { container } = showInspector({
+    ...track,
+    appearances: [
+      { kind: "set", title: "DJ One @ Club Night" },
+      { kind: "set", title: "DJ One @ Festival" },
+      {
+        kind: "set",
+        title: "An untitled recording",
+        url: "http://example.com/set",
+      },
+      { kind: "set", title: "DJ One @ Encore" },
+    ],
+    facts: {
+      signals: [
+        { label: "1001tracklists plays", value: 0 },
+        { label: "Unavailable", value: null },
+        { label: "Mentions", value: 5 },
+      ],
+    },
+  });
+  const sets = container.querySelector<HTMLElement>(".fact-section")!;
+  expect(sets).toHaveTextContent("Related sets · 4");
+  expect(sets).toHaveTextContent("0 plays on 1001Tracklists");
+  expect(sets).toHaveTextContent("5 Mentions");
+  expect(sets).not.toHaveTextContent("Unavailable");
+  expect(sets).toHaveTextContent(
+    /DJ One.*Club Night.*Festival.*An untitled recording.*DJ One.*Encore/,
+  );
+  expect(within(sets).queryByRole("link")).toBeNull();
+  expect(sets.querySelector(".mobile-row-status")).toBeNull();
+});
+
+it("does not infer global plays from a single local set", () => {
+  vi.spyOn(device, "useMobile").mockReturnValue(true);
+  showInspector({
+    ...track,
+    facts: { sets: 1 },
+    appearances: [{ kind: "set", title: "Late Night Radio" }],
+  });
+  const toggle = screen.getByRole("button", { name: "Related set" });
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText("Late Night Radio")).toBeVisible();
+  expect(screen.queryByText(/plays on/i)).toBeNull();
 });
 
 it("plays related recordings through the shared player", () => {

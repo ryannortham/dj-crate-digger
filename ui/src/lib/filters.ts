@@ -9,7 +9,7 @@ export interface FilterValue<Kind extends string = string> {
 export interface FilterOption<Kind extends string = string> {
   filter: FilterValue<Kind>;
   icon?: ReactNode;
-  presentation?: "badge" | "badge-plain";
+  presentation?: "badge" | "badge-plain" | "genre";
   keywords?: string[];
 }
 

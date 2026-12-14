@@ -80,7 +80,7 @@ export async function apiResponse(
                     .filter(Boolean)
                     .join("; ")
                 : "") || "Check the values and try again."
-          : "The request could not be completed. Try again or check Settings → Activity.",
+          : "The request could not be completed. Try again or check Settings → Logs.",
       response.status,
     );
   }

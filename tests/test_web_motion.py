@@ -68,7 +68,7 @@ def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_p
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '240ms')")
     for target in [
         page.get_by_role("button", name="Settings", exact=True),
-        page.get_by_role("tab", name="Activity", exact=True),
+        page.get_by_role("tab", name="Logs", exact=True),
     ]:
         page.wait_for_function("!document.activeViewTransition")
         frames = target.evaluate("""async button => {
@@ -112,7 +112,7 @@ def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_p
 @pytest.mark.parametrize(
     ("width", "reduced", "navigation", "group", "destination", "origin"),
     [
-        (1440, False, "Settings", "Settings", "Activity", "General"),
+        (1440, False, "Settings", "Settings", "Logs", "Account"),
         (390, True, "New Dig", "Dig views", "History", "On Deck"),
     ],
 )
@@ -154,8 +154,8 @@ def test_settings_or_dig_tab_group_uses_shared_motion_and_handles_interrupted_sw
         "aria-selected", "true"
     )
     if group == "Settings":
-        # General loads in its own chunk. Start measuring once the origin has mounted.
-        expect(page.get_by_role("radiogroup", name="Explore", exact=True)).to_be_visible()
+        # Start measuring once Account has mounted.
+        expect(page.get_by_role("button", name="Change username", exact=True)).to_be_visible()
     page.wait_for_function("!document.activeViewTransition")
     page.evaluate("""() => {
         window.originalAudio = document.querySelector('audio');

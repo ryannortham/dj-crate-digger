@@ -63,7 +63,7 @@ def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.emulate_media(reduced_motion="reduce")
-    page.get_by_role("tab", name="General", exact=True).click()
+    page.get_by_role("tab", name="Discovery", exact=True).click()
     open_grouping(page, *titles)
     expect(page.get_by_label("Artist name", exact=True)).to_have_value("Chase & Status")
     expect(page.get_by_label("Artist", exact=True)).to_have_value("Display name draft")

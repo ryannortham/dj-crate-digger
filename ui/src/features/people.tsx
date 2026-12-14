@@ -1,4 +1,4 @@
-import { ArtistGenreTags } from "@/components/artist-genre-tags";
+import { ArtistGenreTags, GenreTagItems } from "@/components/artist-genre-tags";
 import { MobileListRowSkeleton } from "@/components/mobile-list-row";
 import { PhoneTrackRow } from "@/components/library-track-row";
 import { useOpenTrack, WorkspaceHeader } from "@/components/workspace-panel";
@@ -9,7 +9,7 @@ import {
   readLibraryLocation,
   saveLibraryLocation,
 } from "@/lib/library-location";
-import { Badge } from "@/components/ui/badge";
+import { GenreTag } from "@/components/genre-tag";
 import { Hint } from "@/components/ui/tooltip";
 import {
   ArtistAffinities,
@@ -75,11 +75,11 @@ function GenreTagsSkeleton() {
   return (
     <ul className="profile-genre-tags" aria-hidden="true">
       {["w-10", "w-16", "w-8", "w-16"].map((width, index) => (
-        <Badge key={index} variant="secondary" asChild>
+        <GenreTag key={index} asChild>
           <li>
             <Skeleton className={`h-4 ${width}`} />
           </li>
-        </Badge>
+        </GenreTag>
       ))}
     </ul>
   );
@@ -179,9 +179,9 @@ function profileTrackFacts(
       label: "Genre",
       value: item?.genre && (
         <ul className="profile-genre-tags" aria-label="Genre">
-          <Badge variant="secondary" asChild>
+          <GenreTag asChild>
             <li>{item.genre}</li>
-          </Badge>
+          </GenreTag>
         </ul>
       ),
     },
@@ -877,11 +877,7 @@ function Profile({
           <section className="profile-genres" aria-label="Genres">
             <h2 className="text-sm font-semibold">Genres</h2>
             <ul className="profile-genre-tags">
-              {person.genre_tags.map((genre) => (
-                <Badge key={genre} variant="secondary" asChild>
-                  <li>{genre}</li>
-                </Badge>
-              ))}
+              <GenreTagItems genres={person.genre_tags} />
             </ul>
           </section>
         )}

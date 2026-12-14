@@ -2,7 +2,7 @@
 
 from playwright.sync_api import expect
 from test_web_browser import open_app
-from test_web_playback import item, local_audio
+from test_web_playback import check_phone_transport, item, local_audio
 from web_helpers import check_phone_brand
 
 
@@ -125,13 +125,20 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     for width, height in [(320, 568), (390, 844), (932, 430), (430, 932)]:
         page.set_viewport_size({"width": width, "height": height})
         expect(player).to_be_visible()
-        check_phone_brand(player, centre=22 if width > height else 30)
+        check_phone_brand(player, centre=22 if height <= 760 else 30)
         expect(page.locator("#nav")).to_have_count(0)
         expect(page.get_by_role("tooltip")).to_have_count(0)
-        assert page.locator("#sheet-embed .transport").evaluate("""row =>
-            row.scrollWidth <= row.clientWidth &&
-            [...row.querySelectorAll('button')].every(button =>
-                button.offsetWidth >= 44 && button.offsetHeight >= 44)""")
+        check_phone_transport(page)
+        expect(player.get_by_role("button", name="Enable sound")).to_have_count(0)
+        navigation = []
+        for name in ("Track details", "Play queue"):
+            button = player.get_by_role("button", name=name, exact=True)
+            expect(button).to_be_in_viewport(ratio=1)
+            navigation.append(button.bounding_box())
+        details, queue = navigation
+        assert details["height"] == queue["height"] >= 44
+        assert abs(details["width"] - queue["width"]) < 1
+        assert abs(details["y"] - queue["y"]) < 1
         assert audio.evaluate("node => node === document.querySelector('audio') && node.paused")
     page.get_by_role("button", name="Play queue", exact=True).tap()
     drawer = page.get_by_role("dialog", name="Play queue", exact=True)
@@ -141,6 +148,14 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(drawer).to_be_focused()
     expect(page.locator("#sheet-embed")).to_be_hidden()
     check_phone_brand(drawer)
+    page.get_by_role("button", name="Settings", exact=True).tap()
+    expect(page.get_by_role("navigation", name="Settings sections")).to_be_visible()
+    expect(drawer).to_be_hidden()
+    expect(player).to_be_hidden()
+    page.go_back()
+    expect(drawer).to_be_visible()
+    expect(player).to_be_hidden()
+    assert audio.evaluate("node => node === document.querySelector('audio') && node.paused")
     page.go_back()
     expect(drawer).to_be_hidden()
     expect(player).to_be_visible()

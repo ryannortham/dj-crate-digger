@@ -9,6 +9,7 @@ const track = {
   track_id: 5,
   title: "Example track",
   artist: "Producer",
+  links: [{ provider: "beatport", playback_mode: "preview" as const }],
   primary_genre: { id: 1, label: "Garage", basis: "personal" },
 };
 
@@ -27,7 +28,7 @@ it("keeps preview, pause, open and dismiss actions independent", () => {
         onOpen={open}
         onDismiss={dismiss}
       >
-        <Transport playing={playing} loading={false} play={play} />
+        <Transport preview playing={playing} loading={false} play={play} />
       </MiniPlayer>
     </TooltipProvider>
   );
@@ -35,7 +36,9 @@ it("keeps preview, pause, open and dismiss actions independent", () => {
   const identity = screen.getByRole("button", {
     name: "Now playing: Example track",
   });
-  expect(identity).toHaveTextContent("Preview · Producer");
+  expect(identity).toHaveTextContent("Producer");
+  expect(identity).toHaveAttribute("aria-description", "Preview");
+  expect(identity).not.toHaveTextContent(/Preview|·/);
   expect(screen.getByRole("progressbar")).toHaveValue(13);
   expect(screen.queryByRole("button", { name: "Dismiss player" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Pause" }));

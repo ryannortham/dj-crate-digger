@@ -73,9 +73,9 @@ def test_fresh_library_empty_screens(fresh_app):
     expect(page.get_by_text("Sync your collection to see your artists.")).to_be_visible()
     check_surface(page, "artists", filters=("Search artists", "Toggle artist filters"))
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Activity").click()
-    expect(page.get_by_text("Your activity will appear here.")).to_be_visible()
-    check_surface(page, "activity", filters=("Search activity", "Toggle activity filters"))
+    page.get_by_role("tab", name="Logs").click()
+    expect(page.get_by_text("No logs yet.")).to_be_visible()
+    check_surface(page, "activity", filters=("Search logs", "Toggle log filters"))
     assert not any(method == "POST" for method, _ in calls)
 
 
@@ -170,13 +170,13 @@ def test_directory_and_activity_recover_in_place(fresh_app):
     expect(page.get_by_text("Sync your collection to see your artists.")).to_be_visible()
     page.get_by_role("button", name="Settings", exact=True).click()
     page.route("**/api/runs", fail)
-    page.get_by_role("tab", name="Activity").click()
+    page.get_by_role("tab", name="Logs").click()
     expect(retry).to_be_visible()
     check_watermark(page.locator("main"))
     expect(page.locator("body")).not_to_contain_text("local.sqlite")
     page.unroute("**/api/runs", fail)
     retry.click()
-    expect(page.get_by_text("Your activity will appear here.")).to_be_visible()
+    expect(page.get_by_text("No logs yet.")).to_be_visible()
 
 
 @pytest.mark.parametrize(("width", "theme"), [(390, "light"), (1440, "dark")])

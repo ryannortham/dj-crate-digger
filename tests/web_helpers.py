@@ -19,19 +19,54 @@ def resize_and_settle(page, width, height):
     )
 
 
-def check_phone_brand(screen, *, centre=30):
+def check_phone_navigation(page, *, downloads=False):
+    """The bottom bar has three or four evenly spaced library destinations."""
+    nav = page.get_by_role("navigation", name="Library")
+    labels = ["New Dig", "Listen", "Artists"]
+    if downloads:
+        labels.append("Downloads")
+    expect(nav.get_by_role("button")).to_have_count(len(labels))
+    expect(nav.locator(".nav-label")).to_have_text(labels)
+    assert nav.evaluate("""nav => {
+        const buttons = [...nav.querySelectorAll('button')];
+        const bar = nav.getBoundingClientRect();
+        const width = bar.width / buttons.length;
+        return buttons.every((button, index) => {
+            const box = button.getBoundingClientRect();
+            const centre = bar.left + (index + 0.5) * width;
+            return box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= innerWidth &&
+                Math.abs(box.width - width) < 1 &&
+                [...button.querySelectorAll('.nav-label, .nav-status, svg')].every(item => {
+                    const r = item.getBoundingClientRect();
+                    return r.left >= box.left && r.right <= box.right &&
+                        r.top >= box.top && r.bottom <= box.bottom &&
+                        (item.matches('.nav-status') || Math.abs(r.left + r.width / 2 - centre) < 1);
+                });
+        });
+    }""")
+
+
+def check_phone_brand(screen, *, centre=30, interactive=True):
     """Check the foreground page or sheet, even when its parent remains mounted."""
     mark = screen.locator(".mobile-brand-mark:visible")
     expect(mark).to_have_count(1)
     # A failed SVG reference still gives the parent a box.
     expect(mark.locator("use")).to_be_visible()
+    settings = screen.get_by_role("button", name="Settings", exact=True)
+    if interactive:
+        expect(settings).to_be_enabled()
+        expect(settings.locator(".mobile-brand-mark")).to_be_visible()
+    else:
+        expect(settings).to_have_count(0)
     metrics = mark.evaluate("""mark => {
         const scope = mark.closest('.workspace-header, [role=dialog]') || document;
+        const button = mark.closest('button');
         const box = mark.getBoundingClientRect();
-        const overlaps = r => r.left < box.right && r.right > box.left
-            && r.top < box.bottom && r.bottom > box.top;
+        const hit = button?.getBoundingClientRect() || box;
+        const overlaps = r => r.left < hit.right && r.right > hit.left
+            && r.top < hit.bottom && r.bottom > hit.top;
         const blocked = [...scope.querySelectorAll('button, input, [role=tablist]')]
-            .filter(el => overlaps(el.getBoundingClientRect()));
+            .filter(el => el !== button && overlaps(el.getBoundingClientRect()));
         // Sheet titles span the header. Only the text should clear the logo.
         const range = document.createRange();
         for (const title of scope.querySelectorAll("h1, h2")) {
@@ -44,10 +79,14 @@ def check_phone_brand(screen, *, centre=30):
         return {
             inset: innerWidth - box.right, centre: box.y + box.height / 2,
             size: [box.width, box.height],
+            target: button && [hit.width, hit.height],
+            inBounds: hit.top >= 0 && hit.right <= innerWidth,
             blocked: blocked.map(el => el.ariaLabel || el.textContent || el.tagName),
         };
     }""")
     assert metrics["size"] == [20, 20], metrics
+    assert metrics["target"] == ([44, 44] if interactive else None), metrics
+    assert metrics["inBounds"], metrics
     assert abs(metrics["inset"] - 16) < 1, metrics
     assert abs(metrics["centre"] - centre) < 1, metrics
     assert not metrics["blocked"], metrics

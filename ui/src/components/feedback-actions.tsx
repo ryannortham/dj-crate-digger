@@ -80,12 +80,7 @@ export function FeedbackActions({
               }}
             >
               <Icon className="size-4" />
-              {labelled && (
-                <span>
-                  {verdict === value ? "Undo " : ""}
-                  {label}
-                </span>
-              )}
+              {labelled && <span>{label}</span>}
             </Button>
           );
         })}

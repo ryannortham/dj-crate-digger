@@ -100,7 +100,7 @@ function genreOptions(
 ): FilterOption<FilterKind>[] {
   return (options?.genres ?? []).map((genre) => ({
     filter: { kind: "genres", value: genre, label: genre },
-    presentation: "badge",
+    presentation: "genre",
   }));
 }
 function useArtistFiltersDisabled(

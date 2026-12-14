@@ -57,10 +57,9 @@ tracks using saved provider matches. No artist, album or playlist downloads in t
 
 The durable record means **successfully acquired at that time**, not **currently present on disk**.
 
-Downloads also appear in the shared Activity timeline. Activity summaries follow each durable job
-through retries and completion; expanding a download uses its saved acquisition receipts for the
-same trace shown in Downloads. Activity reads never start or resume a download through the dig
-Runner. Existing jobs receive activity entries on migration; pagination uses start time and run ID
+Downloads also appear in **Settings → Logs**. Each entry tracks retries and completion.
+Expand a download to see the same saved progress as in Downloads. Reading logs never starts
+or resumes a download through the dig Runner. Existing jobs receive activity entries on migration; pagination uses start time and run ID
 so backfilled history stays in chronological order.
 
 ## Architecture

@@ -64,7 +64,9 @@ function PreferenceSetting({
       data-setting={spec.key}
       aria-busy={draft.saving}
     >
-      <h3 id={`label-${spec.key}`}>{spec.label}</h3>
+      <h2 className="text-lg font-semibold" id={`label-${spec.key}`}>
+        {spec.label}
+      </h2>
       {compact && spec.key === "popularity_preference" ? (
         <Select
           value={String(nearest[0])}
@@ -166,40 +168,32 @@ export function Discovery() {
   if (settings.isPending || integrations.isPending)
     return (
       <Loading text="Loading settings…">
-        <section
-          className="discovery-settings space-y-7"
-          aria-labelledby="discovery-heading"
-        >
-          <h2 id="discovery-heading" className="text-lg font-semibold">
-            Discovery
-          </h2>
-          <FieldGroup>
-            {[
-              ...(integrations.isPending
-                ? [setsPerSearchSetting]
-                : searchSettings.map(({ integration }) => ({
-                    ...setsPerSearchSetting,
-                    key: `${integration.name}-${setsPerSearchSetting.key}`,
-                  }))),
-              ...settingFields,
-            ].map((spec) => (
-              <Field className="discovery-group" key={spec.key}>
-                <h3>{spec.label}</h3>
-                <ButtonGroup className="setting-choices setting-choices-loading">
-                  {spec.options.map(([value, label]) => (
-                    <Skeleton
-                      key={value}
-                      className="setting-choice inline-flex items-center justify-center border border-transparent font-medium"
-                    >
-                      <span className="invisible">{label}</span>
-                    </Skeleton>
-                  ))}
-                </ButtonGroup>
-                <SettingDescription spec={spec} />
-              </Field>
-            ))}
-          </FieldGroup>
-        </section>
+        <FieldGroup className="discovery-settings">
+          {[
+            ...(integrations.isPending
+              ? [setsPerSearchSetting]
+              : searchSettings.map(({ integration }) => ({
+                  ...setsPerSearchSetting,
+                  key: `${integration.name}-${setsPerSearchSetting.key}`,
+                }))),
+            ...settingFields,
+          ].map((spec) => (
+            <Field className="discovery-group" key={spec.key}>
+              <h2 className="text-lg font-semibold">{spec.label}</h2>
+              <ButtonGroup className="setting-choices setting-choices-loading">
+                {spec.options.map(([value, label]) => (
+                  <Skeleton
+                    key={value}
+                    className="setting-choice inline-flex items-center justify-center border border-transparent font-medium"
+                  >
+                    <span className="invisible">{label}</span>
+                  </Skeleton>
+                ))}
+              </ButtonGroup>
+              <SettingDescription spec={spec} />
+            </Field>
+          ))}
+        </FieldGroup>
       </Loading>
     );
   const error = settings.error || integrations.error;
@@ -214,37 +208,27 @@ export function Discovery() {
       />
     );
   return (
-    <section
-      className="discovery-settings space-y-7"
-      aria-labelledby="discovery-heading"
-    >
-      <h2 id="discovery-heading" className="text-lg font-semibold">
-        Discovery
-      </h2>
-      <FieldGroup>
-        {searchSettings.map(({ integration, field }) => (
-          <PreferenceSetting
-            key={`${integration.name}/${field.key}`}
-            spec={{
-              ...setsPerSearchSetting,
-              key: `${integration.name}-${field.key}`,
-            }}
-            value={field.value}
-            draftKey={`connection/${integration.kind}/${integration.name}/${field.key}`}
-            saveValue={(value) =>
-              saveConnectionField(integration, field, value)
-            }
-          />
-        ))}
-        {settingFields.map((spec) => (
-          <PreferenceSetting
-            key={spec.key}
-            spec={spec}
-            value={settings.data?.[spec.key] ?? spec.default}
-            saveValue={(value) => save(spec.key, value)}
-          />
-        ))}
-      </FieldGroup>
-    </section>
+    <FieldGroup className="discovery-settings">
+      {searchSettings.map(({ integration, field }) => (
+        <PreferenceSetting
+          key={`${integration.name}/${field.key}`}
+          spec={{
+            ...setsPerSearchSetting,
+            key: `${integration.name}-${field.key}`,
+          }}
+          value={field.value}
+          draftKey={`connection/${integration.kind}/${integration.name}/${field.key}`}
+          saveValue={(value) => saveConnectionField(integration, field, value)}
+        />
+      ))}
+      {settingFields.map((spec) => (
+        <PreferenceSetting
+          key={spec.key}
+          spec={spec}
+          value={settings.data?.[spec.key] ?? spec.default}
+          saveValue={(value) => save(spec.key, value)}
+        />
+      ))}
+    </FieldGroup>
   );
 }

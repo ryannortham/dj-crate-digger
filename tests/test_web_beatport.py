@@ -68,21 +68,52 @@ def test_prepared_fallback_updates_brand_without_a_source_selector(browser_page)
         )
 
     page.route("https://geo-media.beatport.com/**", image)
+    page.route("**/api/tracks/1", lambda route: route.fulfill(json=track))
     page.reload()
     expect(page.locator(".row-cover img")).to_be_visible()
 
     expect(page.locator(".mini-identity")).to_have_count(0)
     page.locator(".track-select").first.click()
     calls = local_audio(page, "beatport")
+    providers = page.get_by_role("navigation", name="Listen on providers")
+    expect(providers.get_by_role("link")).to_have_count(2)
+    for source in track["links"]:
+        link = providers.get_by_role(
+            "link", name=f"Open Preview 1 in {source['label']}", exact=True
+        )
+        expect(link).to_have_attribute("href", source["url"])
+        expect(link).to_have_attribute("rel", "noopener noreferrer")
+        expect(link).to_have_accessible_description(
+            "Preview" if source["playback_mode"] == "preview" else ""
+        )
+        expect(link.locator(f'[data-provider-icon="{source["provider"]}"]')).to_be_visible()
+        bounds = link.bounding_box()
+        assert bounds["width"] >= 44 and bounds["height"] >= 44
+    expect(page.locator("#sheet-embed").get_by_text("Preview", exact=True)).to_have_count(0)
     assert not calls
     page.get_by_role("button", name="Play this track", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
+    player = page.get_by_role("dialog", name="Now playing", exact=True)
+    active = player.get_by_role("link", name="Open in Beatport", exact=True)
+    expect(active).to_have_attribute("href", track["links"][1]["url"])
+    expect(active).to_have_accessible_description("Preview")
+    expect(player.get_by_role("button", name="Pause", exact=True)).to_have_accessible_description(
+        "Preview"
+    )
+    expect(player.get_by_text("Preview", exact=True)).to_have_count(0)
     expect(page.locator(".audio-player")).not_to_contain_text("Beatport preview")
     expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_be_visible()
     expect(
         page.locator("#player-link").get_by_role("link", name="Open in Tidal", exact=True)
     ).to_have_count(0)
-    expect(page.get_by_role("link", name="Open in Beatport", exact=True)).to_be_visible()
+    player.get_by_role("button", name="Track details", exact=True).click()
+    details = page.get_by_role("dialog", name="Track details", exact=True)
+    expect(details.get_by_text("Preview", exact=True)).to_have_count(0)
+    expect(
+        details.get_by_role("link", name="Open in Beatport", exact=True)
+    ).to_have_accessible_description("Preview")
+    details.get_by_role("button", name="Now playing", exact=True).click()
+    expect(active).to_be_visible()
     expect(
         page.locator("#playing").get_by_role("link", name="Producer", exact=True)
     ).to_have_attribute("href", "?view=people&person=7")
@@ -103,6 +134,9 @@ def test_prepared_fallback_updates_brand_without_a_source_selector(browser_page)
         page.locator("#playing").get_by_role("button", name=track["title"], exact=True)
     ).to_be_visible()
     expect(page.locator("#player-link a")).to_have_attribute("href", track["links"][1]["url"])
+    expect(page.locator("#player-link a")).to_have_accessible_name("Open in Beatport")
+    expect(page.locator("#player-link a")).to_have_accessible_description("Preview")
+    expect(page.locator("#playing")).to_have_text("Preview 1Producer")
     expect(page.locator(".audio-player").get_by_text("Beatport preview", exact=True)).to_have_count(
         0
     )
@@ -185,6 +219,14 @@ def test_track_end_advances_from_full_source_to_a_preview_source(browser_page):
     open_app(page, queue={"items": [first, preview(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=preview(2)))
     local_audio(page)
+    expect(
+        page.get_by_role("button", name="Play Preview 2", exact=True)
+    ).to_have_accessible_description("Preview")
+    page.get_by_role("button", name="Play queue", exact=True).click()
+    queue = page.get_by_role("dialog", name="Play queue", exact=True)
+    expect(queue.locator(".play-queue-track").first).to_have_accessible_description("")
+    expect(queue.locator(".play-queue-track").last).to_have_accessible_description("Preview")
+    page.keyboard.press("Escape")
     page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
     page.locator("audio").evaluate("node => node.currentTime = node.duration - 0.1")
@@ -261,7 +303,7 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
         card.get_by_label("Beatport password", exact=True).press("Tab")
     expect(card.get_by_label("Beatport password", exact=True)).to_have_value("")
     page.set_viewport_size({"width": 1440, "height": 900})
-    page.get_by_role("tab", name="Activity", exact=True).click()
+    page.get_by_role("tab", name="Logs", exact=True).click()
     page.get_by_role("tab", name="Connections", exact=True).click()
     expect(card.get_by_label("Prefer other playback sources", exact=True)).to_have_count(0)
     expect(card.get_by_text("Couldn’t save.", exact=False)).to_have_count(0)

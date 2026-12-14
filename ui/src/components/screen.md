@@ -30,11 +30,13 @@ export function DigViewTabs() {
 
 ## Adopting the layout
 
-- `WorkspacePanel` places the phone logo at the top right independently of the
-  route, including while the title is replaced by search. The tab list already
-  reserves its space. For a different trailing control in the same row, allow
-  `var(--mobile-brand-space)` at its inline end. `SelectionScreen` and the player
-  sheet supply their own `ScreenBrandMark` when they cover the workspace.
+- `WorkspacePanel` places the phone logo at the top right, including during search.
+  In the signed-in workspace, `SettingsNavigation` gives `ScreenBrandMark` a 44px
+  Settings button around the 20px mark. The tab list already reserves its space.
+  For a different trailing control in the same row, allow `var(--mobile-brand-space)`
+  at its inline end. `SelectionScreen` and the player sheet use the same mark
+  and action through their portals. Back restores the previous screen or sheet.
+  Outside the signed-in workspace the mark is decorative.
 - Use `SearchField` around the input. Listen and Downloads share `TrackFilterSearch`.
   New Dig adds its own open and close behaviour for artist search.
 - Keep Back and section links in the same `WorkspaceHeader` through loading,
@@ -61,11 +63,15 @@ same variant. Desktop keeps its grid and sidebar layout.
 | Artists and profile                                        | Portrait cards, then content panels and section lists on the profile | Show collection count and the next-dig toggle. Keep trust controls and reviews in the profile. |
 | Listen, Reviewed and Downloads                             | Cover cards in a stack                                               | Tap artwork to play and the title to inspect. Download progress expands below the row.         |
 | Last dig, recommendations, profile tracks and player queue | Compact rows inside lists                                            | Keep play and details separate. Queue rows start playback directly.                            |
-| Settings, folders and Activity                             | Icon rows, grouped lists and disclosures                             | Keep the existing navigation, disclosure or selection semantics.                               |
+| Settings, folders and Logs                                 | Icon rows, grouped lists and disclosures                             | Keep the existing navigation, disclosure or selection semantics.                               |
 | Artist search                                              | Search field and command list                                        | Keep cmdk’s option roles, filtering and keyboard navigation.                                   |
 
 ## Composing cards and rows
 
+- Render genre names with [`GenreTag`](genre-tag.tsx), including picker options.
+  Keep the whole option clickable and place selection indicators outside the
+  tag. For a row of genres, [`ArtistGenreTags`](artist-genre-tags.tsx) measures
+  the same tags it displays and reserves space for the overflow count.
 - Pass `person` to [`MediaCard`](media-card.tsx) with `layout="portrait"`. It owns
   the crop, name placement and expandable single line of genres. Put counts in
   `summary`. Supply either an interactive `identity` or a labelled `selection` button
@@ -79,10 +85,19 @@ same variant. Desktop keeps its grid and sidebar layout.
   details. Use `actions` for an independent progress target and `footer` for
   full-width job details. Set `showVerdict={false}` where every row has the same
   verdict.
-- [`InspectorSection`](inspector-section.tsx) accepts `panel`, a stable `value`,
-  an optional `count` and a `triggerRef` for section jumps. Use `PhoneTrackRow`
-  inside sections for compact track actions. [`SetLink`](set-link.tsx) separates
-  the recording date from the title in sets lists.
+- For a track heading, use `MediaCard layout="cover" data-size="featured"`.
+  Pass `PlayingArtwork` as `artwork`, a single title and artist block as `identity`,
+  and the genre and provider controls as `summary`. The card makes space for
+  metadata below the cover on narrow screens. Put `TrackPlaybackButton` alongside
+  `PlayingArtwork` in the artwork slot when the selection is playable and the
+  transport is controlling a different track or is hidden.
+- [`InspectorSection`](inspector-section.tsx) accepts `panel`, a stable `value`
+  and a `triggerRef` for section jumps. Use `count` for the number of items
+  and `subtitle` for context that stays visible when collapsed. Pass `rows`
+  for divided children, or put `data-mobile-rows` directly on a nested list.
+  Use `PhoneTrackRow` for compact track actions. [`MobileSetList`](set-link.tsx)
+  groups consecutive sets by selector and event while retaining each source
+  link and recording date. Use `SetLink` for a standalone set.
 - Use [`MobileListRow`](mobile-list-row.tsx) for one navigation or playback button.
   Choose `variant="icon"` for Settings or `"cover"` for tracks. Supply `leading`,
   text as children and optional `trailing` information. Use `chevron={false}` for

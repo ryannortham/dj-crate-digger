@@ -8,7 +8,6 @@
 }
 .portrait-card-row {
   --portrait-button-inset: calc((var(--touch-target) - 2.25rem) / 2);
-  --portrait-label-line: 1.125rem;
   display: grid;
   grid-template-columns: clamp(104px, 31%, 8rem) minmax(0, 1fr);
   min-height: calc(
@@ -52,7 +51,7 @@
   font-size: var(--item-subtitle);
   font-weight: 600;
   letter-spacing: -0.015em;
-  line-height: var(--portrait-label-line);
+  line-height: var(--genre-label-line);
   text-wrap: balance;
   overflow-wrap: anywhere;
   text-shadow: 0 1px 3px rgb(0 0 0 / 85%);
@@ -107,10 +106,6 @@
   flex-wrap: nowrap;
   align-items: flex-end;
   gap: 4px;
-}
-.portrait-card-details [data-slot="badge"] {
-  font-size: var(--caption);
-  line-height: var(--portrait-label-line);
 }
 .portrait-card-details .profile-genre-tags button {
   align-items: flex-end;
@@ -200,6 +195,40 @@
 .cover-card-footer {
   grid-column: 1 / -1;
   min-width: 0;
+}
+
+/* Keep the full copy width for featured covers with longer titles. */
+.cover-card[data-size="featured"] {
+  --cover-size: clamp(80px, 25vw, 100px);
+  grid-template-rows: auto auto;
+  grid-template-columns: var(--cover-size) minmax(0, 1fr);
+  .cover-card-artwork {
+    grid-area: 1 / 1 / 3;
+    align-self: start;
+  }
+  .cover-card-copy {
+    display: contents;
+  }
+  .cover-card-copy > :first-child {
+    grid-area: 1 / 2;
+    min-width: 0;
+  }
+  .cover-card-summary {
+    grid-area: 2 / 2 / 3 / -1;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+}
+@container (max-width: 22rem) {
+  .cover-card[data-size="featured"] {
+    .cover-card-artwork {
+      grid-row: 1;
+    }
+    .cover-card-summary {
+      grid-column: 1 / -1;
+    }
+  }
 }
 
 .portrait-card-facts {

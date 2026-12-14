@@ -15,6 +15,7 @@ from test_web_playback import item, local_audio
 from web_helpers import (
     PreparedDigDouble,
     check_phone_brand,
+    check_phone_navigation,
     fulfil_web_asset,
     fulfil_web_response,
     resize_and_settle,
@@ -116,19 +117,10 @@ def test_on_deck_history_and_progress_sidebar(download_page):
     expect(cancel).to_have_count(0)
     resize_and_settle(page, 320, 568)
     nav = page.get_by_role("navigation", name="Library")
-    expect(nav.get_by_role("button")).to_have_count(5)
+    check_phone_navigation(page, downloads=True)
     active = nav.get_by_role("button", name="Downloads (1)", exact=True)
     expect(active).to_have_attribute("aria-current", "page")
     expect(active.locator(".nav-status")).to_have_text("1")
-    assert nav.evaluate("""nav => [...nav.querySelectorAll('button')].every(button => {
-        const box = button.getBoundingClientRect();
-        return box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= innerWidth &&
-            [...button.querySelectorAll('.nav-label, .nav-status, svg')].every(item => {
-                const r = item.getBoundingClientRect();
-                return r.left >= box.left && r.right <= box.right &&
-                    r.top >= box.top && r.bottom <= box.bottom;
-            });
-    })""")
     services.download_coordinator.stage(job, "download")
     page.goto("http://crate.test/?view=people#token=fixture")
     # The badge keeps the active download reachable without obscuring the phone.
@@ -273,6 +265,7 @@ def test_phone_headers_share_segmented_tabs(download_page, width):
         if title == "New Dig":
             expect(page.get_by_role("button", name="Search artists", exact=True)).to_be_visible()
         page.evaluate("document.fonts.ready")
+        check_phone_navigation(page, downloads=True)
         original = tabs.bounding_box()
         for label in (first, second):
             if label == second and width == 390:
@@ -654,7 +647,9 @@ def check_history_filters(page):
     assert filtered.value.ok
     expect(page.locator(".downloads-list .track-row")).to_have_count(1)
     page.get_by_role("button", name="Filter genres", exact=True).click()
-    expect(page.get_by_role("option", name="Unset", exact=True)).to_be_visible()
+    unset = page.get_by_role("option", name="Unset", exact=True)
+    expect(unset).to_be_visible()
+    expect(unset.locator("[data-genre-tag]")).to_have_count(0)
     page.keyboard.press("Escape")
     page.get_by_role("tab", name="Queue", exact=True).click()
     expect(page.get_by_role("button", name="Reset", exact=True)).to_have_count(0)

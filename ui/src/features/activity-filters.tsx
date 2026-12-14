@@ -177,9 +177,9 @@ export function ActivityFilters({
       <div className="relative z-10 w-full max-w-sm">
         <FilterSearch<ActivityKind>
           disabled={controlsDisabled}
-          label="Search activity"
-          placeholder="Search activity…"
-          suggestionsLabel="Matching activity filters"
+          label="Search logs"
+          placeholder="Search logs…"
+          suggestionsLabel="Matching log filters"
           search={search}
           onSearchChange={setSearch}
           open={open}
@@ -193,7 +193,7 @@ export function ActivityFilters({
           panelOpen={enabled}
           onTogglePanel={() => onEnabledChange(!enabled)}
           panelId="activity-filter-bar"
-          toggleLabel="Toggle activity filters"
+          toggleLabel="Toggle log filters"
           loading={plugins.isFetching}
           error={plugins.isError}
           retry={() => void plugins.refetch()}
@@ -202,7 +202,7 @@ export function ActivityFilters({
       <FilterPanel id="activity-filter-bar">
         <FilterBar
           disabled={controlsDisabled}
-          label="Activity filters"
+          label="Log filters"
           filters={filters}
           onChange={onChange}
         >

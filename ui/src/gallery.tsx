@@ -6,7 +6,7 @@ import "./features/compact-settings.css";
 import "./features/compact-listening.css";
 import "./features/compact-people.css";
 import { useLayoutEffect, useState } from "react";
-import { ChevronRight, ListMusic, Pickaxe, Volume2, X } from "lucide-react";
+import { ChevronRight, ListMusic, Pickaxe, X } from "lucide-react";
 import { useMobile } from "@/hooks/use-mobile";
 import { PlaybackProvider } from "@/features/playback";
 import { highlights } from "@/components/highlight-provider";
@@ -119,7 +119,6 @@ function Samples() {
   const [current, select] = useState(tracks[0]);
   const [query, search] = useState("");
   const [playing, setPlaying] = useState(false);
-  const [muted, mute] = useState(false);
   const [queue, showQueue] = useState(false);
   const [progress, seek] = useState(36);
   const [reviews, review] = useState<Record<number, Verdict | undefined>>({});
@@ -161,31 +160,6 @@ function Samples() {
       previous={index ? () => choose(tracks[index - 1]) : undefined}
       next={
         index < tracks.length - 1 ? () => choose(tracks[index + 1]) : undefined
-      }
-      queue={
-        mobile && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Show queue"
-            onClick={() => showQueue(true)}
-          >
-            <ListMusic />
-          </Button>
-        )
-      }
-      volume={
-        mobile && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Mute"
-            aria-pressed={muted}
-            onClick={() => mute(!muted)}
-          >
-            <Volume2 />
-          </Button>
-        )
       }
     />
   );
@@ -304,6 +278,15 @@ function Samples() {
               />
               {transport}
               {feedback(current, mobile)}
+              {mobile && (
+                <Button
+                  variant="ghost"
+                  aria-label="Show queue"
+                  onClick={() => showQueue(true)}
+                >
+                  <ListMusic /> Queue
+                </Button>
+              )}
             </div>
           </div>
         </div>

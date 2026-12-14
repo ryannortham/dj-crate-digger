@@ -146,7 +146,7 @@ function groupsFor(
             value: String(g.id),
             label: g.name,
           },
-          presentation: "badge" as const,
+          presentation: "genre" as const,
         })),
       ],
     },

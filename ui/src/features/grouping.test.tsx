@@ -502,7 +502,7 @@ it("keeps collection genres and owned tracks read-only even when the genre chang
     wrapper: TooltipProvider,
   });
   expect(
-    screen.getByText("House").closest("[data-slot=badge]"),
+    screen.getByText("House").closest("[data-slot=badge][data-genre-tag]"),
   ).toHaveAttribute("data-variant", "secondary");
   expect(screen.queryByRole("combobox")).toBeNull();
   view.rerender(<TrackGenre trackId={1} owned genre={null} />);
@@ -541,6 +541,7 @@ it("omits retired genres and keeps the current badge after a busy response", asy
   await settle(100);
   expect(screen.queryByRole("option", { name: "Retired" })).toBeNull();
   const option = screen.getByRole("option", { name: "Techno" });
+  expect(option.querySelector("[data-genre-tag]")).toHaveTextContent("Techno");
   fireEvent.keyDown(option, { key: "Enter" });
   await settle();
   expect(writes[0]).toMatchObject({

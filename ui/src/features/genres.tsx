@@ -30,7 +30,7 @@ import {
   type GenreValues,
 } from "@/lib/genres";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
+import { GenreTag } from "@/components/genre-tag";
 import { showRemovalToast } from "@/components/removal-toast";
 import { showErrorToast } from "@/components/error-toast";
 
@@ -273,9 +273,7 @@ function GenreRow({
             >
               <span className="editable-list-heading">
                 <span>
-                  <Badge variant="secondary" className="min-w-0 max-w-full">
-                    {bucket.name}
-                  </Badge>
+                  <GenreTag>{bucket.name}</GenreTag>
                 </span>
                 <span className="editable-list-stat">
                   <span className="text-muted-foreground">
@@ -326,7 +324,7 @@ function GenreRow({
                   }
                 >
                   <span className="min-w-0 break-words">
-                    {v.name}
+                    <GenreTag>{v.name}</GenreTag>
                     {v.scope && (
                       <span className="ml-2 text-sm text-muted-foreground">
                         {v.scope}

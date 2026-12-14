@@ -3,7 +3,7 @@ import { usePhoneLayer } from "@/hooks/use-phone-navigation";
 import { MobilePanel, SearchField } from "@/components/screen";
 import { InputGroupInput } from "@/components/ui/input-group";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { GenreTag } from "@/components/genre-tag";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import {
   Select,
@@ -23,11 +23,7 @@ import type { Track } from "@/lib/types";
 export function TrackGenreLabel({ track }: { track: Track }) {
   const pending = useGenrePending(track.track_id);
   if (track.primary_genre)
-    return (
-      <Badge variant="secondary" className="min-w-0 max-w-full">
-        {track.primary_genre.label}
-      </Badge>
-    );
+    return <GenreTag>{track.primary_genre.label}</GenreTag>;
   return pending ? (
     <span role="status" aria-label="Retrieving genre">
       <LoaderCircle
@@ -119,13 +115,15 @@ export function GenreSelection({ trackId, genre }: GenreProps) {
             <Button
               key={bucket.id}
               variant="ghost"
-              className="min-h-12 h-auto w-full justify-between whitespace-normal text-left wrap-anywhere px-0 rounded-none"
+              className="min-h-12 h-auto w-full justify-between px-0 has-[>svg]:px-0 rounded-none"
               aria-pressed={bucket.id === genre.id}
               disabled={saving}
               onClick={() => void selectGenre(bucket.id)}
             >
-              {bucket.name}
-              {bucket.id === genre.id && <Check />}
+              <GenreTag className="shrink">{bucket.name}</GenreTag>
+              {bucket.id === genre.id && (
+                <Check aria-hidden className="size-5 text-primary" />
+              )}
             </Button>
           ))}
         </MobilePanel>
@@ -156,8 +154,7 @@ function GenrePicker({ trackId, genre }: GenreProps) {
         onClick={() => pick(String(trackId))}
         aria-label={`Edit genre: ${genre.label}`}
       >
-        <span className="min-w-0 truncate">{genre.label}</span>
-        <Pencil />
+        <GenreTag>{genre.label}</GenreTag>
       </Button>
     );
   return (
@@ -169,16 +166,15 @@ function GenrePicker({ trackId, genre }: GenreProps) {
       disabled={saving}
     >
       <SelectAnchor aria-label={`Edit genre: ${genre.label}`}>
-        <Badge
+        <GenreTag
           asChild
-          variant="secondary"
-          className="min-w-0 max-w-full cursor-pointer hover:bg-secondary-hover motion-safe:animate-in motion-safe:fade-in duration-(--motion-content) ease-(--ease-standard)"
+          className="cursor-pointer hover:bg-secondary-hover motion-safe:animate-in motion-safe:fade-in duration-(--motion-content) ease-(--ease-standard)"
         >
           <button type="button" disabled={saving} aria-busy={saving}>
             {genre.label}
             <Pencil aria-hidden="true" />
           </button>
-        </Badge>
+        </GenreTag>
       </SelectAnchor>
       <SelectContent
         position="popper"
@@ -187,8 +183,12 @@ function GenrePicker({ trackId, genre }: GenreProps) {
         className="max-h-72 motion-reduce:animate-none"
       >
         {buckets.map((bucket) => (
-          <SelectItem key={bucket.id} value={String(bucket.id)}>
-            <Badge variant="secondary">{bucket.name}</Badge>
+          <SelectItem
+            key={bucket.id}
+            value={String(bucket.id)}
+            className="min-h-11 [&_[data-slot=select-item-indicator]]:text-primary"
+          >
+            <GenreTag>{bucket.name}</GenreTag>
           </SelectItem>
         ))}
         {!buckets.length && (
@@ -222,12 +222,9 @@ export function TrackGenre({
             (!owned && genre.basis !== "collection" ? (
               <GenrePicker trackId={trackId} genre={genre} />
             ) : (
-              <Badge
-                variant="secondary"
-                className="min-w-0 max-w-full motion-safe:animate-in motion-safe:fade-in duration-(--motion-content) ease-(--ease-standard)"
-              >
+              <GenreTag className="motion-safe:animate-in motion-safe:fade-in duration-(--motion-content) ease-(--ease-standard)">
                 {genre.label}
-              </Badge>
+              </GenreTag>
             ))}
         </div>
       </CollapsibleContent>

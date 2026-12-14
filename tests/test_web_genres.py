@@ -97,14 +97,14 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page)
     expect(page.get_by_role("heading", name="Merge genres", exact=True)).to_be_visible()
     expect(page.get_by_label("Minimum artists", exact=True)).not_to_be_visible()
     page.get_by_label("New genre", exact=True).fill("Dance")
-    page.get_by_role("tab", name="General", exact=True).click()
+    page.get_by_role("tab", name="Discovery", exact=True).click()
     open_grouping(page, "Merge genres")
     expect(page.get_by_label("New genre", exact=True)).to_have_value("Dance")
     page.get_by_role("button", name="Add genre", exact=True).click()
     expect(page.get_by_label("New genre", exact=True)).to_have_value("")
     expect(page.get_by_role("button", name="Included genres for Dance", exact=True)).to_be_visible()
     page.get_by_label("Add a genre", exact=True).fill("Dance music")
-    page.get_by_role("tab", name="General", exact=True).click()
+    page.get_by_role("tab", name="Discovery", exact=True).click()
     open_grouping(page, "Merge genres")
     page.get_by_role("button", name="Included genres for Dance", exact=True).click()
     expect(page.get_by_label("Add a genre", exact=True)).to_have_value("Dance music")
@@ -117,7 +117,10 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page)
         )
     ):
         page.get_by_role("button", name="Add genre to Dance", exact=True).click()
-    expect(page.get_by_role("list", name="Genres included in Dance")).to_contain_text("Dance music")
+    variants = page.get_by_role("list", name="Genres included in Dance")
+    expect(variants.locator("[data-genre-tag]")).to_have_text("Dance music")
+    bucket = page.get_by_role("button", name="Included genres for Dance", exact=True)
+    expect(bucket.locator("[data-genre-tag]")).to_have_text("Dance")
     expect(
         page.get_by_role("button", name="Included genres for Dance", exact=True)
     ).to_contain_text("Included genres: 1")
@@ -154,7 +157,7 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page)
     expect(page.get_by_role("alertdialog")).to_have_count(0)
     expect(page.get_by_text("Dancefloor removed", exact=True)).to_be_visible()
     page.get_by_role("button", name="Back to settings").click()
-    page.get_by_role("button", name="General", exact=True).click()
+    page.get_by_role("button", name="Discovery", exact=True).click()
     page.get_by_role("button", name="Undo", exact=True).click()
     open_grouping(page, "Merge genres")
     expect(
@@ -211,6 +214,9 @@ def test_sidebar_genre_replacement_round_trip(library_page):
     page.locator(f'[data-track-id="{tid}"]').click()
     badge = page.locator("#sheet-embed").get_by_role("button", name="Edit genre: House")
     expect(badge).to_be_visible()
+    expect(badge.locator("[data-genre-tag]")).to_have_text("House")
+    bounds = badge.bounding_box()
+    assert bounds["width"] >= 44 and bounds["height"] >= 44
     expect(page.locator(".track-row").get_by_role("combobox")).to_have_count(0)
     badge.click()
     picker = page.get_by_role("dialog", name="Track genre")
@@ -218,16 +224,19 @@ def test_sidebar_genre_replacement_round_trip(library_page):
     expect(page.locator('[role="dialog"]')).to_have_count(1)
     expect(page.locator("#sheet-embed")).to_be_hidden()
     expect(picker.get_by_role("textbox", name="Search genres")).not_to_be_focused()
-    expect(picker.get_by_role("button", name="House", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    active = picker.get_by_role("button", name="House", exact=True)
+    expect(active).to_have_attribute("aria-pressed", "true")
+    expect(active.locator("[data-genre-tag]")).to_have_text("House")
+    choice = picker.get_by_role("button", name="Techno", exact=True)
+    expect(choice.locator("[data-genre-tag]")).to_have_text("Techno")
     picker.get_by_role("textbox", name="Search genres").fill("Tech")
     expect(picker.get_by_role("button", name="House", exact=True)).to_have_count(0)
-    picker.get_by_role("button", name="Techno", exact=True).click()
+    choice.click()
     expect(picker).not_to_be_visible()
-    expect(
-        page.locator("#sheet-embed").get_by_role("button", name="Edit genre: Techno")
-    ).to_be_enabled()
+    updated = page.locator("#sheet-embed").get_by_role("button", name="Edit genre: Techno")
+    expect(updated).to_be_enabled()
+    expect(updated).to_be_focused()
+    expect(updated.locator("[data-genre-tag]")).to_have_text("Techno")
     expect(page.locator('.track-row[data-media-card="cover"] .track-genre')).to_have_count(0)
     page.reload()
     expect(
@@ -245,7 +254,7 @@ def test_sidebar_genre_replacement_round_trip(library_page):
     page.set_viewport_size({"width": 1900, "height": 1000})
     genre = page.locator(".track-row").filter(has=page.locator(f'[data-track-id="{tid}"]'))
     expect(genre.locator(".track-genre")).to_be_visible()
-    expect(genre.locator(".track-genre")).to_have_text("Techno")
+    expect(genre.locator(".track-genre [data-genre-tag]")).to_have_text("Techno")
     page.set_viewport_size({"width": 390, "height": 1000})
     expect(page.locator('.track-row[data-media-card="cover"]').first).to_be_visible()
     if (
@@ -254,7 +263,11 @@ def test_sidebar_genre_replacement_round_trip(library_page):
     ):
         page.get_by_role("button", name="Toggle track filters").click()
     page.get_by_role("button", name="Filter genres", exact=True).click()
-    page.get_by_role("option", name="Techno", exact=True).click()
+    techno_option = page.get_by_role("option", name="Techno", exact=True)
+    expect(techno_option.locator("[data-genre-tag]")).to_have_text("Techno")
+    techno_option.click()
+    chip = page.get_by_role("button", name="Remove Techno filter", exact=True)
+    expect(chip).to_have_attribute("data-genre-tag", "true")
     expect(page.locator(".track-row")).to_have_count(1)
     page.locator(f'[data-track-id="{tid}"]').click()
     page.locator("#sheet-embed").get_by_role("button", name="Edit genre: Techno").click()
@@ -296,3 +309,32 @@ def test_long_genre_pills_truncate_and_reveal_the_full_label(browser_page):
     pill.press("Escape")
     pill.click()
     expect(page.get_by_role("listbox", name="Approved genres")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.get_by_role("button", name="Track details: Discovery", exact=True).click()
+    sheet = page.get_by_role("dialog", name="Track details", exact=True)
+    edit = sheet.get_by_role("button", name=f"Edit genre: {label}", exact=True)
+    expect(edit).to_be_in_viewport(ratio=1)
+    tag = edit.locator("[data-genre-tag]")
+    expect(tag).to_have_text(label)
+    assert edit.evaluate("button => button.scrollWidth <= button.clientWidth")
+    assert sheet.evaluate("node => node.scrollWidth <= node.clientWidth")
+    edit.press("Enter")
+    expect(page.get_by_role("dialog", name="Track genre")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(edit).to_be_focused()
+    expect(tag).to_have_css("outline-style", "solid")
+    assert tag.evaluate("""tag => {
+        const style = getComputedStyle(tag);
+        const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        const box = tag.getBoundingClientRect();
+        for (let el = tag.parentElement; el; el = el.parentElement) {
+            const rect = el.getBoundingClientRect();
+            const {overflowX, overflowY} = getComputedStyle(el);
+            if (overflowX !== 'visible' &&
+                (box.left - ring < rect.left || box.right + ring > rect.right)) return false;
+            if (overflowY !== 'visible' &&
+                (box.top - ring < rect.top || box.bottom + ring > rect.bottom)) return false;
+        }
+        return ring > 0;
+    }""")

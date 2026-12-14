@@ -46,13 +46,12 @@ opaque verifiers, so unexpired sessions survive container recreation. Passwords 
 salted Argon2id hashes. Cookie mutations require both an origin match and a CSRF token; login and
 setup first obtain a short-lived signed bootstrap CSRF token from `/api/auth/state`.
 
-In **Settings → Account & sign-in**, choose **Change username**, **Change password**,
-**Manage API key** or **Log out**. Regenerating the API key and logging out all browsers
-require confirmation. Confirm your current password once to edit the account or manage
-the key for five minutes. Ordinary settings do not require repeated confirmation.
-Changing/resetting the password or logging out all browsers revokes all sessions. Logout revokes
-only the current session. The integration key cannot perform owner/security operations, and cookies
-cannot authenticate MCP.
+In **Settings → Account**, choose **Change username**, **Change password** or **Log out**.
+Confirm your current password before changing your username or password. The app remembers
+that confirmation for up to five minutes in Account. Changing or resetting your password
+signs you out of every browser. **Log out this browser** ends only the current session.
+**Log out all browsers** asks for confirmation before ending every session. The integration
+key cannot perform owner operations, and cookies cannot authenticate MCP.
 
 Session expiry hides the app and returns to login, keeping the intended URL and in-memory settings
 drafts. Explicit logout clears drafts and query caches across tabs, and stops playback and reconnects.
@@ -62,9 +61,13 @@ cannot be recalled. Background digging, downloads and collection credentials are
 
 ## Instance API key and upgrades
 
-API and MCP clients continue using `Authorization: Bearer <key>`. The one integration key grants
-administrator API access; it has no client scopes. On first startup of this version, the resolved
-legacy `api.token` value (including an explicit application-factory override) is imported once.
+Open **Settings → Connections → MCP** and confirm your current password to reveal or
+regenerate the API key. API and MCP clients send `Authorization: Bearer <key>`. The key
+grants administrator API access with no client scopes. Regeneration requires confirmation
+and invalidates the old key immediately. Replace it in every client.
+
+On first startup, the app imports the resolved legacy `api.token` value once, including
+any explicit application-factory override.
 Otherwise a random key is generated. The authoritative file is beside the database, named
 `<database filename>.api-key`, mode 0600. Keep the database and this file together in private backups.
 A SQLite migration marker prevents re-import after rotation; a missing managed file fails startup
@@ -74,7 +77,7 @@ between processes.
 Rotation writes a private temporary file, flushes it and atomically replaces the authoritative file.
 Failed writes preserve the old active key. Verification reads the managed file, so rotation takes
 effect immediately across workers and after restart, without a grace period. Raw keys are never
-stored in SQLite or returned by ordinary endpoints. **Account & sign-in** shows when a legacy input is ignored.
+stored in SQLite or returned by ordinary endpoints. **Connections → MCP** shows when a legacy input is ignored.
 Remove `CRATE_DIGGER_TOKEN` or the obsolete token mount after migration. Other integration secrets
 retain environment-before-file precedence. Fresh installations generate only the app-managed key; legacy key inputs are never regenerated.
 

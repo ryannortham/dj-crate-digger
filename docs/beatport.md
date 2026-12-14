@@ -161,11 +161,11 @@ Explicit Play looks up the stored Beatport track ID to obtain a current preview.
 accepts HTTPS MP3s only from `geo-samples.beatport.com`; redirects, arbitrary hosts and non-audio
 responses are rejected. Catalogue credentials and browser cookies never reach that host.
 The prepared response supplies the provider and preview/full label, with a pinned same-origin
-URL for subsequent byte ranges. The UI keeps one audio element and offers source selection;
-automatic fallback uses existing matches only. Seeking refers to the preview's own duration.
-The player logo and track link follow the prepared playback provider, including automatic
-fallback and manual source switches. The owner requested removal of the visible preview text;
-the API and saved link evidence retain the preview mode. Beatport's icon comes from its
+URL for subsequent byte ranges. The UI keeps one audio element and uses existing matches only
+for automatic fallback. Seeking refers to the preview's own duration.
+The player logo and track link follow the prepared playback provider, including after fallback.
+The player, Track details and track lists identify previews to screen readers without showing
+an extra label. The API and saved link evidence retain the preview mode. Beatport's icon comes from its
 [official brand assets](https://support.beatport.com/hc/es/article_attachments/20473922262036).
 
 ## Further acceptance

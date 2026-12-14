@@ -1,14 +1,15 @@
 import { MobilePanel } from "@/components/screen";
 import { type ReactNode } from "react";
 import {
-  Activity,
   ChevronDown,
   ChevronLeft,
-  LockKeyhole,
+  Logs,
+  Palette,
   Plug,
   Settings,
   SlidersHorizontal,
   Tags,
+  UserRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MobileListRow, MobileRowContent } from "@/components/mobile-list-row";
@@ -17,11 +18,12 @@ import { pageState } from "@/hooks/use-phone-navigation";
 import { useMobile } from "@/hooks/use-mobile";
 
 const icons = {
+  security: UserRound,
+  appearance: Palette,
   discovery: SlidersHorizontal,
   connections: Plug,
   grouping: Tags,
-  security: LockKeyhole,
-  activity: Activity,
+  activity: Logs,
 };
 
 function iconFor(view: View) {

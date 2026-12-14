@@ -363,7 +363,8 @@ def check_artist_card_layout(app_page, cards, width):
         assert texts[:-1] == genres[:-hidden]
         expect(items.last).not_to_have_attribute("title")
         items.last.hover()
-        expect(app_page.get_by_role("tooltip")).to_have_text(", ".join(genres[-hidden:]))
+        tooltip = app_page.get_by_role("tooltip")
+        expect(tooltip.get_by_role("listitem")).to_have_text(genres[-hidden:])
         app_page.keyboard.press("Escape")
         expect(app_page.get_by_role("tooltip")).to_have_count(0)
     else:
@@ -723,7 +724,9 @@ def test_artist_and_genre_chips_filter_full_directory(app_page):
     expect(toggle).to_have_css("background-color", neutral_action_background)
     directory_search.fill("house")
     genre_suggestion = page.get_by_role("option", name="Deep House", exact=True)
-    expect(genre_suggestion.locator('[data-slot="badge"]')).to_have_text("Deep House")
+    expect(genre_suggestion.locator('[data-genre-tag][data-slot="badge"]')).to_have_text(
+        "Deep House"
+    )
     genre_suggestion.click()
     expect(directory_search).to_have_value("")
     expect(toggle).to_have_attribute("aria-expanded", "true")
@@ -760,10 +763,11 @@ def test_artist_and_genre_chips_filter_full_directory(app_page):
     assert artist_badge.locator(".portrait").bounding_box()["width"] == 16
     page.get_by_role("button", name="Filter genres", exact=True).click()
     genre_option = page.get_by_role("option", name="Deep House", exact=True)
-    expect(genre_option.locator('[data-slot="badge"]')).to_have_text("Deep House")
+    expect(genre_option.locator('[data-genre-tag][data-slot="badge"]')).to_have_text("Deep House")
     genre_option.click()
     genre_badge = page.get_by_role("button", name="Remove Deep House filter", exact=True)
     expect(genre_badge).to_have_attribute("data-slot", "badge")
+    expect(genre_badge).to_have_attribute("data-genre-tag", "true")
     expect(genre_badge).to_have_text("Deep House")
     expect(genre_badge.locator(".portrait")).to_have_count(0)
     expect(cards).to_have_count(1)
@@ -856,7 +860,7 @@ def test_dig_landing_selection_search_and_navigation(app_page):
     app_page.get_by_role("button", name="Start dig", exact=True).click()
     expect(app_page.get_by_role("button", name="Next Dig", exact=True)).to_be_enabled()
     expect(app_page.get_by_text("Dig complete.", exact=True)).to_have_count(0)
-    expect(app_page.get_by_role("button", name="View activity", exact=True)).to_have_count(0)
+    expect(app_page.get_by_role("button", name="View logs", exact=True)).to_have_count(0)
     writes = [
         (path, json.loads(body))
         for method, path, body in data["calls"]
@@ -1732,7 +1736,7 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page)
     more.click(position={"x": 2, "y": 2})
     popover = app_page.get_by_role("dialog", name="More genres")
     expect(popover).to_be_in_viewport(ratio=1)
-    expect(popover).to_contain_text("Drum & Bass")
+    expect(popover.locator("[data-genre-tag]").filter(has_text="Drum & Bass")).to_be_visible()
     app_page.keyboard.press("Escape")
     expect(popover).to_be_hidden()
     resize_and_settle(app_page, 390, 1000)
@@ -2124,15 +2128,13 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
     expect(cards).to_have_count(1)
 
 
-def test_general_appearance_follows_system_and_preserves_choice(app_page):
+def test_appearance_follows_system_and_preserves_choice(app_page):
     app_page.set_viewport_size({"width": 390, "height": 1000})
     app_page.emulate_media(color_scheme="light")
     data = mock_app(app_page)
     app_page.get_by_role("button", name="Settings", exact=True).click()
-    app_page.get_by_role("button", name="General", exact=True).click()
-    app_page.locator(".appearance-choice summary").click()
-    appearance = app_page.get_by_role("radiogroup", name="Appearance", exact=True)
-    expect(app_page.locator('[data-slot="button-group"]')).to_have_count(3)
+    app_page.get_by_role("button", name="Discovery", exact=True).click()
+    expect(app_page.locator('[data-slot="button-group"]')).to_have_count(1)
     expect(
         app_page.locator('[data-setting="popularity_preference"] [role="combobox"]')
     ).to_be_visible()
@@ -2140,11 +2142,22 @@ def test_general_appearance_follows_system_and_preserves_choice(app_page):
     expect(app_page.get_by_label("Fade over", exact=True)).to_have_count(0)
     expect(app_page.get_by_role("radiogroup", name="Track age")).to_have_count(0)
     expect(app_page.get_by_role("heading", name="Discovery", exact=True)).to_be_visible()
-    expect(app_page.get_by_role("radiogroup")).to_have_count(3)
+    expect(app_page.get_by_role("radiogroup")).to_have_count(1)
     expect(app_page.get_by_role("textbox")).to_have_count(0)
     expect(app_page.get_by_role("heading", name="Taste", exact=True)).to_have_count(0)
+    headings = app_page.locator("#workspace h2")
+    expect(headings).to_have_text(["Explore", "Popularity"])
+    discovery_width = app_page.locator(".discovery-settings .setting-choices").first.bounding_box()[
+        "width"
+    ]
+    app_page.get_by_role("button", name="Back to settings").click()
+    app_page.get_by_role("button", name="Appearance", exact=True).click()
+    appearance = app_page.get_by_role("radiogroup", name="Theme", exact=True)
     expect(appearance.get_by_role("radio", name="Dark", exact=True)).to_be_checked()
-    highlights = app_page.get_by_role("radiogroup", name="Highlight colour", exact=True)
+    expect(headings).to_have_text(["Theme", "Accent colour"])
+    expect(app_page.get_by_role("radiogroup")).to_have_count(2)
+    assert abs(appearance.bounding_box()["width"] - discovery_width) < 1
+    highlights = app_page.get_by_role("radiogroup", name="Accent colour", exact=True)
     expect(highlights.get_by_role("radio", name="Violet", exact=True)).to_be_checked()
     colours = {
         "Violet": ("rgb(163, 138, 239)", "rgb(108, 77, 199)"),
@@ -2175,11 +2188,6 @@ def test_general_appearance_follows_system_and_preserves_choice(app_page):
         expect(highlights.get_by_role("radio", name=colour, exact=True).locator("svg")).to_have_css(
             "color", dark
         )
-    expect(app_page.get_by_text("Highlight colour", exact=True)).to_have_count(0)
-    headings = app_page.locator("#workspace h2")
-    expect(headings).to_have_text(["Appearance", "Discovery", "Keyboard shortcuts"])
-    discovery = app_page.locator(".discovery-settings .setting-choices").first
-    assert abs(appearance.bounding_box()["width"] - discovery.bounding_box()["width"]) < 1
     dark_preview = appearance.get_by_role("radio", name="Dark", exact=True).locator(
         ".appearance-preview-pane"
     )
@@ -2209,7 +2217,6 @@ def test_general_appearance_follows_system_and_preserves_choice(app_page):
     app_page.emulate_media(color_scheme="dark")
     expect(app_page.locator("html")).to_have_class("dark")
     app_page.reload()
-    app_page.locator(".appearance-choice summary").click()
     expect(highlights.get_by_role("radio", name="Amber", exact=True)).to_be_checked()
     amber = highlights.get_by_role("radio", name="Amber", exact=True)
     amber.focus()

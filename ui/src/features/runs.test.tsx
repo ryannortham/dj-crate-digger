@@ -45,6 +45,7 @@ it("submits a task exactly once", async () => {
   mount(complete);
   fireEvent.click(screen.getByText("Dig"));
   await waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole("button", { name: "View logs" })).toBeVisible();
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({
     kind: "sync",
@@ -469,7 +470,7 @@ it("keeps concurrent provider progress separate in the dig panel", () => {
     ).toBeVisible();
   }
   expect(screen.queryByText("Dig is running…")).toBeNull();
-  expect(screen.queryByRole("button", { name: "View activity" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "View logs" })).toBeNull();
   view.rerender(panel(2));
   expect(
     screen.getByRole("button", {

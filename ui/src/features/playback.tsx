@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { providerLabel } from "@/lib/providers";
-import { PhoneQueueButton, PlayQueue, QueueList } from "./play-queue";
+import { PlayQueue, QueueList } from "./play-queue";
 import { useErrorToast } from "@/components/error-toast";
 import { useVisibleGenre } from "@/lib/visible-genres";
 import { ArtistLinks } from "@/components/artist-links";
@@ -661,7 +661,7 @@ type PlaybackState = ReturnType<typeof usePlayback>;
 const PlaybackContext = createContext<
   (PlaybackState & { previous?: () => void }) | null
 >(null);
-const PlayingProviderContext = createContext<string | undefined>(undefined);
+const PlayingProviderContext = createContext<PlaybackState["source"]>(null);
 const RowPlaybackContext = createContext<{
   showCurrent: boolean;
   trackId: number | undefined;
@@ -670,8 +670,32 @@ const RowPlaybackContext = createContext<{
   play: PlaybackState["play"];
 } | null>(null);
 
+function useTrackPlayback(track: Track, onPlay: (id: number) => void) {
+  const playback = useContext(RowPlaybackContext);
+  const source = useContext(PlayingProviderContext);
+  if (!playback) throw new Error("Track playback requires PlaybackProvider");
+  const current = playback.trackId === track.track_id;
+  const playing = current && playback.playing;
+  const loading = current && playback.loading;
+  return {
+    playing,
+    loading,
+    preview:
+      (current && source
+        ? source.mode
+        : primaryProviderLink(track)?.playback_mode) === "preview",
+    showCurrent: current && playback.showCurrent,
+    action: loading ? "Loading" : playing ? "Pause" : "Play",
+    toggle: () => {
+      if (playing) void playback.play();
+      else onPlay(track.track_id);
+    },
+  };
+}
+
 export function TrackPlaybackButton({
   track,
+  subject = track.title,
   position,
   onPlay,
   artwork = false,
@@ -679,16 +703,15 @@ export function TrackPlaybackButton({
   children,
 }: {
   track: Track;
+  subject?: string;
   position: number;
   onPlay: (id: number) => void;
   artwork?: boolean;
   showTooltip?: boolean;
   children?: ReactNode;
 }) {
-  const playback = useContext(RowPlaybackContext);
-  if (!playback) throw new Error("Track playback requires PlaybackProvider");
-  const current = playback.trackId === track.track_id;
-  const playing = current && playback.playing;
+  const { loading, playing, action, toggle, showCurrent, preview } =
+    useTrackPlayback(track, onPlay);
   const className = artwork
     ? "profile-track-select"
     : "track-number text-sm font-normal tabular-nums text-muted-foreground";
@@ -706,7 +729,6 @@ export function TrackPlaybackButton({
     ) : (
       <span className={`${className} size-8`}>{position}</span>
     );
-  const loading = current && playback.loading;
   const icon = (
     <PlaybackIcon
       loading={loading}
@@ -720,15 +742,14 @@ export function TrackPlaybackButton({
       size={artwork ? "default" : "icon-sm"}
       className={className}
       tooltip={tooltip}
-      aria-label={`${loading ? "Loading" : playing ? "Pause" : "Play"} ${track.title}`}
+      aria-label={`${action} ${subject}`}
+      // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- ARIA 1.3 global description.
+      aria-description={preview ? "Preview" : undefined}
       aria-busy={loading}
       disabled={loading}
       data-playing={playing}
-      data-current={(current && playback.showCurrent) || undefined}
-      onClick={() => {
-        if (playing) void playback.play();
-        else onPlay(track.track_id);
-      }}
+      data-current={showCurrent || undefined}
+      onClick={toggle}
     >
       {artwork ? (
         <span className="profile-playback-artwork">
@@ -832,7 +853,7 @@ export function PlaybackProvider({
         }}
         onError={playback.failed}
       />
-      <PlayingProviderContext value={playback.source?.provider}>
+      <PlayingProviderContext value={playback.source}>
         <RowPlaybackContext value={rowPlayback}>{children}</RowPlaybackContext>
       </PlayingProviderContext>
     </PlaybackContext>
@@ -946,17 +967,14 @@ function VolumeControl({
   );
 }
 export function PlaybackControls({
-  queue,
-  volume,
   library,
   navigate,
 }: {
-  queue?: ReactNode;
-  volume?: ReactNode;
   library: LibraryState;
   navigate: (direction: -1 | 1) => void;
 }) {
   const playback = useContext(PlaybackContext);
+  const { preview } = usePlayerLink(library.selected);
   if (!playback) throw new Error("Playback controls require PlaybackProvider");
   const state = playback.state;
   return (
@@ -972,8 +990,7 @@ export function PlaybackControls({
         · {library.selected?.title}
       </span>
       <Transport
-        queue={queue}
-        volume={volume}
+        preview={preview}
         loading={state.loading}
         playing={state.playing}
         previous={playback.previous}
@@ -1011,15 +1028,24 @@ export function PlaybackControls({
   );
 }
 export function usePlayerLink(track: Track | null) {
-  const provider = useContext(PlayingProviderContext);
-  return (
+  const source = useContext(PlayingProviderContext);
+  const link =
     track &&
-    (track.links?.find((entry) => entry.provider === provider) ??
-      primaryProviderLink(track))
-  );
+    (track.links?.find((entry) => entry.provider === source?.provider) ??
+      primaryProviderLink(track));
+  return {
+    link,
+    preview: !!link && (source?.mode ?? link.playback_mode) === "preview",
+  };
 }
 
-export function PlayerProviderLink({ link }: { link?: Link | null }) {
+export function PlayerProviderLink({
+  link,
+  preview,
+}: {
+  link?: Link | null;
+  preview?: boolean;
+}) {
   if (!link)
     return <span className="player-provider-placeholder" aria-hidden="true" />;
   return (
@@ -1033,6 +1059,7 @@ export function PlayerProviderLink({ link }: { link?: Link | null }) {
       >
         <ExternalLink
           href={link.url}
+          aria-description={preview ? "Preview" : undefined}
           aria-label={`Open in ${providerLabel(link.provider, link.label)}`}
         >
           <ProviderIcon
@@ -1089,25 +1116,19 @@ export function Player({
   const playback = useContext(PlaybackContext);
   const track = library.selected;
   const genreRef = useVisibleGenre<HTMLDivElement>(track);
+  const { link: preferred, preview } = usePlayerLink(track);
   if (!track) return null;
   function playerContext(track: Track) {
-    const activeProvider = playback?.source?.provider;
-    const preferred =
-      track.links?.find((link) => link.provider === activeProvider) ||
-      primaryProviderLink(track);
     const detail =
       library.detail.data?.track_id === track.track_id
         ? library.detail.data
         : undefined;
     const owned = track.owned || detail?.owned;
     const collectionLabel = `Added to rekordbox: ${dateLabel(track.date_added ?? detail?.date_added)}`;
-    return { preferred, detail, owned, collectionLabel };
+    return { detail, owned, collectionLabel };
   }
-  const { preferred, detail, owned, collectionLabel } = playerContext(track);
-  const inlineTools = compact && isPlayable(track);
-  const queue = compact ? (
-    <PhoneQueueButton />
-  ) : (
+  const { detail, owned, collectionLabel } = playerContext(track);
+  const queue = !compact && (
     <PlayQueue
       previous={playback?.previousPlayed}
       tracks={library.tracks}
@@ -1116,13 +1137,13 @@ export function Player({
       onSelect={onQueueSelect}
     />
   );
-  const volume = playback && (
+  const volume = !compact && playback && (
     <VolumeControl playback={playback} available={isPlayable(track)} />
   );
   const renderPlayerTools = () => (
     <div className="player-tools">
-      {!inlineTools && queue}
-      {!inlineTools && volume}
+      {queue}
+      {volume}
       <div id="detail-actions">
         {owned ? (
           <div className="collection-indicator flex w-[var(--review-actions-width)] justify-end">
@@ -1152,16 +1173,9 @@ export function Player({
       </div>
     </div>
   );
-  const preview =
-    (playback?.source?.mode ?? preferred?.playback_mode) === "preview";
   const renderTransport = () =>
     isPlayable(track) ? (
-      <PlaybackControls
-        library={library}
-        navigate={navigate}
-        queue={inlineTools && queue}
-        volume={inlineTools && volume}
-      />
+      <PlaybackControls library={library} navigate={navigate} />
     ) : null;
   const renderPlayback = () => (
     <div className="player-centre" id="compact-playback">
@@ -1179,7 +1193,7 @@ export function Player({
   const renderIdentity = () => (
     <TrackTransition trackId={track.track_id}>
       <div className="player-identity">
-        <PlayerProviderLink link={preferred} />
+        <PlayerProviderLink link={preferred} preview={preview} />
         <Cover track={track} className="player-cover" />
         <div ref={genreRef} id="playing" className="playing">
           <button
@@ -1191,7 +1205,6 @@ export function Player({
             <strong>{track.title}</strong>
           </button>
           <div className="flex min-w-0 items-baseline gap-1">
-            {preview && <small>Preview ·</small>}
             <ArtistLinks track={track} detail={detail} onPerson={onPerson} />
           </div>
         </div>
@@ -1213,7 +1226,17 @@ export function Player({
   return (
     <div className={`player-content ${compact ? "player-sheet" : ""}`}>
       {!compact && renderIdentity()}
-      {compact && preview && <small>Preview</small>}
+      {compact &&
+        playback?.available &&
+        (playback.sound.muted || playback.sound.volume === 0) && (
+          <Button
+            variant="ghost"
+            className="self-center text-primary"
+            onClick={playback.toggleMute}
+          >
+            <VolumeX /> Enable sound
+          </Button>
+        )}
       {renderPlayback()}
       {renderPlayerTools()}
     </div>

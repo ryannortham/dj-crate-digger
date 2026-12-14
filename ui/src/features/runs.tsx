@@ -196,7 +196,7 @@ export function RunsProvider({
       if (!lock.current && mounted.current) void resume(detail);
     } catch {
       if (mounted.current && !lock.current) {
-        setError("Could not restore task progress. Check Settings → Activity.");
+        setError("Could not restore task progress. Check Settings → Logs.");
       }
     } finally {
       restoring.current = false;
@@ -301,7 +301,7 @@ export function RunProgress({
       <div className="flex gap-2">
         {openActivity && !digOnly && (
           <Button size="sm" variant="ghost" onClick={openActivity}>
-            View activity
+            View logs
           </Button>
         )}
       </div>

@@ -4,6 +4,8 @@
 .owner-security form {
   display: grid;
   gap: var(--item-gap);
+}
+.owner-security :where([data-slot="accordion-content"]) form {
   max-width: 26rem;
 }
 .owner-security label {
@@ -53,20 +55,13 @@
     outline-offset: 2px;
     border-radius: var(--radius-md);
   }
-  .general-settings details h2 {
-    display: none;
-  }
-  .general-settings > *,
   .connections-list section[data-mobile-panel="stack"] > * {
     margin-block: 0;
   }
   .settings-view details[open] {
     padding-bottom: var(--item-gap);
   }
-  .general-settings .discovery-settings h2 {
-    margin-bottom: var(--item-gap);
-  }
-  .settings-view .discovery-settings [data-slot="field-group"] {
+  .settings-view .discovery-settings {
     gap: 20px;
   }
   .discovery-settings .discovery-group {
@@ -79,30 +74,28 @@
     line-height: 1.45;
     color: var(--muted-foreground);
   }
-  .general-settings .setting-choices {
+  :is(.discovery-settings, .appearance-settings) .setting-choices {
     background: var(--background);
     border-radius: var(--radius-lg);
     padding: 3px;
   }
-  .general-settings .setting-choice {
+  :is(.discovery-settings, .appearance-settings) .setting-choice {
     border: 1px solid transparent;
     border-radius: var(--radius-md);
     background: transparent;
     font-size: var(--caption);
     color: var(--muted-foreground);
   }
-  .general-settings .setting-choice[data-state="checked"] {
+  :is(.discovery-settings, .appearance-settings)
+    .setting-choice[data-state="checked"] {
     background: var(--control-selected);
     color: var(--foreground);
     border-color: var(--input);
     box-shadow: none;
     font-weight: 600;
   }
-  .general-settings .highlight-choice {
+  .appearance-settings .highlight-choice {
     padding-inline: 0;
-  }
-  .general-settings .shortcut-list {
-    gap: var(--item-gap);
   }
   .grouping-settings .name-section {
     gap: 0;

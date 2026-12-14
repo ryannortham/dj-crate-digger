@@ -80,7 +80,7 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page):
     )
     remove_artist.hover()
     expect(remove_artist).to_have_css("background-color", hover_colour)
-    page.get_by_role("tab", name="General", exact=True).click()
+    page.get_by_role("tab", name="Discovery", exact=True).click()
     open_grouping(page, "Groups and duos", "Merge artists")
     expect(page.get_by_label("Artist name", exact=True)).to_have_value("Truth x Lies")
     with page.expect_response(lambda r: r.request.method == "PUT") as saved:
@@ -113,7 +113,7 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page):
     trigger.hover()
     assert not any(rule["name"] == "Hyperbeam" for rule in services.names_list()["items"])
     page.get_by_label("Add another name", exact=True).fill("hyper")
-    page.get_by_role("tab", name="General", exact=True).click()
+    page.get_by_role("tab", name="Discovery", exact=True).click()
     open_grouping(page, "Groups and duos", "Merge artists")
     expect(page.get_by_label("Add another name", exact=True)).to_have_value("hyper")
     page.get_by_label("Add another name", exact=True).fill("OMNOM pres. HYPERBEAM")

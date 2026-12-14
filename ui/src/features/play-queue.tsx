@@ -4,12 +4,17 @@ import { Cover } from "@/components/artwork";
 import { useMobile } from "@/hooks/use-mobile";
 import { SidebarDrawer } from "@/components/ui/sidebar-drawer";
 import { usePhoneLayer } from "@/hooks/use-phone-navigation";
-import { ListMusic } from "lucide-react";
+import { ChevronDown, ChevronUp, ListMusic } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackIdentity, TrackTitle } from "@/components/track-title";
 import type { Track } from "@/lib/types";
 import { TrackTransition } from "@/components/track-transition";
-import { isPlayable, isQueuedTrack } from "./playback";
+import {
+  isPlayable,
+  isQueuedTrack,
+  primaryProviderLink,
+  usePlayerLink,
+} from "./playback";
 
 type QueueProps = {
   tracks: Track[];
@@ -27,6 +32,7 @@ export function QueueList({
   includeReviewed = false,
 }: QueueProps) {
   const mobile = useMobile();
+  const { preview: currentPreview } = usePlayerLink(current);
   const index = tracks.findIndex(
     (track) => track.track_id === current.track_id,
   );
@@ -34,10 +40,14 @@ export function QueueList({
     .slice(index < 0 ? 0 : index + 1)
     .filter((track) => isQueuedTrack(track, includeReviewed));
   const row = (track: Track, active = false) => {
+    const preview = active
+      ? currentPreview
+      : primaryProviderLink(track)?.playback_mode === "preview";
     const controls = {
       className: "play-queue-track",
       "data-playback-shortcuts": true,
       "aria-current": active || undefined,
+      "aria-description": preview ? "Preview" : undefined,
       disabled: !onSelect || !isPlayable(track),
       onClick: () => onSelect?.(track),
     };
@@ -88,17 +98,28 @@ export function QueueList({
   );
 }
 
-export function PhoneQueueButton() {
+export function PhonePlayerNavigation({
+  expanded,
+  onToggle,
+}: {
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const [, changeQueue] = usePhoneLayer("queue");
+  const Chevron = expanded ? ChevronUp : ChevronDown;
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      aria-label="Play queue"
-      onClick={() => changeQueue("open")}
-    >
-      <ListMusic />
-    </Button>
+    <div className="player-navigation">
+      <Button variant="ghost" aria-expanded={expanded} onClick={onToggle}>
+        <Chevron /> {expanded ? "Now playing" : "Track details"}
+      </Button>
+      <Button
+        variant="ghost"
+        aria-label="Play queue"
+        onClick={() => changeQueue("open")}
+      >
+        <ListMusic /> Queue
+      </Button>
+    </div>
   );
 }
 

@@ -34,11 +34,27 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
             )
 
     if width <= 850:
-        from test_web_playback import local_audio
+        from test_web_playback import check_phone_transport, local_audio
 
         expect(page.locator(".mini-identity")).to_have_count(0)
         local_audio(page)
-        page.route("**/api/tracks/1", lambda route: route.fulfill(json=item))
+        sets = [
+            {
+                "kind": "set",
+                "title": f"Selector @ Tour, {city}, France 2026-10-{day}",
+                "recorded_at": f"2026-10-{day}",
+                "url": f"https://example.com/{city.lower()}",
+            }
+            for city, day in [("Paris", 20), ("Lyon", 18)]
+        ]
+        signal = {"source": "1001tracklists", "name": "plays", "label": "Plays", "value": 49}
+        detail = {
+            **item,
+            "appearances": sets,
+            "facts": {"signals": [signal]},
+            "primary_genre": {"id": 1, "label": "House", "basis": "collection"},
+        }
+        page.route("**/api/tracks/1", lambda route: route.fulfill(json=detail))
         page.add_init_script("""sessionStorage.setItem("crate-digger-playback",
             JSON.stringify({trackId:1, time:0, playing:false}))""")
     page.route("https://resources.tidal.com/**", image_route)
@@ -67,6 +83,9 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         details.click(trial=True)
         assert details.bounding_box()["height"] >= 44
         page.locator(".mini-identity").click()
+        genre = page.locator("#detail-heading [data-genre-tag]")
+        expect(genre).to_have_text("House")
+        expect(genre).to_have_attribute("data-variant", "secondary")
         cover = page.locator("#sheet-detail .hero-cover")
         expect(cover).to_have_attribute("data-artwork", "ready")
         mark = page.locator(".playing-art-mark")
@@ -78,15 +97,29 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         toggle = page.get_by_role("button", name="Track details", exact=True)
         expect(toggle).to_be_in_viewport(ratio=1)
         expect(page.locator("#detail-actions")).to_be_in_viewport(ratio=1)
-        transport = page.locator("#sheet-embed .transport")
-        centres = transport.locator("button:visible").evaluate_all(
-            "buttons => buttons.map(b => b.getBoundingClientRect().y + b.offsetHeight / 2)"
-        )
-        assert len(centres) == 5 and max(centres) - min(centres) < 1
+        check_phone_transport(page)
         toggle.click()
-        expect(toggle).to_have_attribute("aria-expanded", "true")
+        expect(page.get_by_role("dialog", name="Track details", exact=True)).to_be_visible()
+        collapse = page.get_by_role("button", name="Now playing", exact=True)
+        expect(collapse).to_have_attribute("aria-expanded", "true")
+        expect(page.get_by_role("button", name="Play queue", exact=True)).to_be_visible()
+        check_phone_transport(page)
         expect(page.locator("#detail-content")).to_be_in_viewport()
-        toggle.click()
+        expect(page.locator("#detail-heading")).to_have_attribute("data-media-card", "cover")
+        expect(genre).to_have_text("House")
+        assert cover.bounding_box()["width"] < bounds["width"]
+        related = page.get_by_role("button", name="Related sets")
+        expect(related).to_contain_text("Related sets · 2")
+        expect(related).to_contain_text("49 plays on 1001Tracklists")
+        expect(page.get_by_role("heading", name="Selector", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="Tour", exact=True)).to_be_visible()
+        for entry in sets:
+            link = page.get_by_role("link", name=entry["title"], exact=True)
+            expect(link).to_have_attribute("href", entry["url"])
+            assert link.bounding_box()["height"] >= 44
+            assert link.evaluate("node => node.scrollWidth <= node.clientWidth")
+        collapse.click()
+        expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
         expect(cover).to_be_in_viewport(ratio=1)
         page.set_viewport_size({"width": width, "height": 900})
         page.locator("#close-detail").click()
@@ -125,12 +158,13 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         assert page.locator("audio").get_attribute("src") is None
     assert page.locator("audio").evaluate("audio => audio.volume") == 1
     if width > 850:
+        expect(page.get_by_role("button", name="Mute", exact=True)).to_be_visible()
         expect(page.get_by_role("slider", name="Volume", exact=True)).to_have_attribute(
             "aria-valuenow", "1"
         )
     else:
         expect(page.get_by_role("slider", name="Volume", exact=True)).to_have_count(0)
-        expect(page.get_by_role("button", name="Mute", exact=True)).to_be_visible()
+        check_phone_transport(page)
     tidal = page.get_by_role("link", name="Open in Tidal", exact=True)
     expect(tidal).to_be_visible()
     expect(tidal).to_have_attribute("href", "https://tidal.com/track/7")
@@ -217,8 +251,12 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     }"""
     expected = page.locator('.sidebar [data-view="queue"]').evaluate(selected_style)
     page.get_by_role("button", name="Settings", exact=True).click()
-    settings = page.locator('.sidebar [data-view="discovery"]')
-    for tab in ["General", "Connections", "Activity"]:
+    settings = page.locator('.sidebar [data-view="security"]')
+    page.route(
+        "**/api/names",
+        lambda route: route.fulfill(json={"items": [], "people": [], "track_counts": {}}),
+    )
+    for tab in ["Account", "Appearance", "Connections", "Discovery", "Grouping", "Logs"]:
         page.get_by_role("tab", name=tab, exact=True).click()
         expect(settings).to_have_attribute("aria-current", "page")
         expect(page.locator(".sidebar [aria-current=page]")).to_have_count(1)

@@ -1,8 +1,15 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { GroupingSection } from "@/components/grouping-section";
 import { SettingsDisclosure } from "./compact-settings";
 import { Security } from "./security";
+import { McpKey } from "./mcp-key";
 
 vi.mock("@/hooks/use-mobile", () => ({ useMobile: () => true }));
 
@@ -55,7 +62,8 @@ it("keeps all account actions in one list with one open task", async () => {
   render(<Security />);
   const username = await screen.findByText("owner");
   const list = username.closest('[data-mobile-panel="list"]')!;
-  expect(list.querySelectorAll("[data-mobile-trigger]")).toHaveLength(4);
+  expect(list.querySelectorAll("[data-mobile-trigger]")).toHaveLength(3);
+  expect(screen.queryByText(/API key/i)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Change username" }));
   expect(screen.getByLabelText("New username")).toHaveValue("owner");
   fireEvent.click(screen.getByRole("button", { name: "Change password" }));
@@ -64,4 +72,47 @@ it("keeps all account actions in one list with one open task", async () => {
     "autocomplete",
     "new-password",
   );
+});
+
+it("copies the revealed MCP key and hides it when verification expires", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const paths: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      paths.push(path);
+      return Response.json(
+        path === "/api/auth/key/reveal" ? { key: "fixture-key" } : {},
+      );
+    }),
+  );
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      render(<McpKey />);
+    });
+    expect(paths).toEqual(["/api/auth/state"]);
+    const password = screen.getByLabelText("Crate Digger password");
+    fireEvent.change(password, { target: { value: "test-password" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reveal API key" }));
+    });
+    expect(paths.slice(1)).toEqual([
+      "/api/auth/verify",
+      "/api/auth/key/reveal",
+    ]);
+    expect(screen.getByDisplayValue("fixture-key")).toBeVisible();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy API key" }));
+    });
+    expect(writeText).toHaveBeenCalledWith("fixture-key");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300_000);
+    });
+    expect(screen.queryByDisplayValue("fixture-key")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Crate Digger password")).toHaveValue("");
+  } finally {
+    vi.useRealTimers();
+  }
 });

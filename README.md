@@ -383,7 +383,7 @@ successful track links, track images and artist images found during that run; ca
 not counted again. Earlier runs show only the counts they recorded. Stage summaries survive
 pruning and reloads, and detailed activity can be expanded. Nonzero lookup failures remain visible;
 retained assessments, deferred lookups and zero-failure notices stay out of the live trace.
-In Settings → Activity, expanded stages include assessment refresh/reuse counts, provider request
+In Settings → Logs, expanded stages include assessment refresh/reuse counts, provider request
 budgets and recorded lookup outcomes. Each run exposes its ID, exact times, parameters, saved
 result and error alongside the original redacted event text. Operation, status and exact integration
 name filters search stored history before pagination; **With issues** includes completed runs with
@@ -393,7 +393,7 @@ recommendations from their imported sets. The next batch’s sets start caching 
 while assessment and enrichment continue. Slow or blocked searches do not delay completion of
 the current dig. Artist images are prepared after success, using normal lookup budgets. This preparation
 never imports tracks or calls the judge. **Next Dig** clears the completed deck and reveals the
-next batch (or its preparation progress). Leaving and returning to On Deck also prepares the next dig automatically. Activity
+next batch (or its preparation progress). Leaving and returning to On Deck also prepares the next dig automatically. The Logs section
 keeps saved progress without a duplicate completion banner or toast. Failed runs retain their cause; runs interrupted by process shutdown
 are marked failed on the next runner start and keep their last useful progress.
 
@@ -548,10 +548,12 @@ browser profiles require a fresh profile when moving between macOS and Linux.
 
 
 The web app requires one-owner setup and login. Issue a single-use 15-minute code with
-`crate-digger owner setup-code`, then choose the owner credentials in the browser. Settings →
-Account & sign-in manages passwords, sessions and the instance API key. API/MCP clients use
-`Authorization: Bearer <key>`; browser cookies never authorise MCP. The first upgrade imports the
-existing integration key once, then a private app-managed file becomes authoritative. See
+`crate-digger owner setup-code`, then choose the owner credentials in the browser. Use
+**Settings → Account** to change your username or password and manage browser sessions.
+In **Settings → Connections → MCP**, confirm your password to reveal or regenerate the
+instance API key. API and MCP clients send `Authorization: Bearer <key>`. Browser cookies
+never authorise MCP. The first upgrade imports the existing integration key once, then a
+private app-managed file becomes authoritative. See
 [owner login and security](docs/owner-login.md) for recovery, proxy configuration and acceptance.
 Runs go one at a time,
 with statuses `running`, `done`, `blocked` and `failed`; `--headed` is CLI-only.
@@ -562,8 +564,9 @@ the result describes what was verified. The assessment test sends one small, bil
 to subsequent tasks and persist in the loaded config file; they do not start a sync. Paths are
 on the server. The folder icon beside **Database folder** opens a read-only folder browser;
 **Select folder** saves the location and **Cancel** leaves it unchanged. In Docker, browse using
-container paths to mounted folders. API keys are write-only and saved with private file permissions. Environment
-variables and mounted secrets remain managed on the server. `PATCH /api/integrations/{kind}/{name}`
+container paths to mounted folders. Provider API keys are write-only and saved with private file
+permissions. Environment variables and mounted secrets remain managed on the server.
+`PATCH /api/integrations/{kind}/{name}`
 accepts `{"field": "enabled", "value": true}`; `GET /api/integrations` lists editable fields.
 
 Read endpoints also include `/api/tracks/reviewed` (`verdict`, `limit`, `offset`), `/api/people`
@@ -641,10 +644,10 @@ error when the requested Tidal format is unavailable. This uses the unofficial `
 depends on Tidal continuing to provide that stream format for the account. “Open in Tidal” remains
 available as a fallback. See the [playback verification notes](docs/tidal-playback.md).
 
-When a stored Beatport match is available, the player can relay its MP3 preview. It visibly
-labels previews and offers a source selector when several playback providers have saved matches.
+When a stored Beatport match is available, the player can relay its MP3 preview. The player
+shows the provider icon. Screen readers identify previews in the player, Track details and track lists.
 Automatic selection tries primary providers first, then saved fallback matches; an audio failure
-can try each remaining saved source once. Selecting a source pins playback to it. Playback never
+can try each remaining saved source once. Playback never
 starts a catalogue search or creates a missing match. Range requests stay pinned to the prepared
 source, and switching source or track cancels the previous player request.
 
@@ -706,10 +709,16 @@ uses stable coloured initials. Images load directly from `resources.tidal.com`,
 `geo-media.beatport.com`, `i1.sndcdn.com` or `i2.sndcdn.com`; playback uses
 the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
 login or failure hints without failing a sync; explicit `links match` reports failures. Artists lists DJs and producers separately, with levels from Block to Favourite and a view of who
-will be searched next. Dig a selector or add a tracklist from Artists. **Settings** groups General, Connections, Grouping, Account & sign-in and Activity. On phones, choose a section from the list. On desktop, choose a tab.
-General contains Appearance, Discovery controls and a keyboard shortcut list. Appearance offers
-Dark, Light and System themes; System follows the device appearance. Discovery offers sets per
-artist, unfamiliar-artist exploration and track popularity. Popularity can favour less or more
+will be searched next. Dig a selector or add a tracklist from Artists.
+
+**Settings** groups Account, Appearance, Connections, Discovery, Grouping and Logs.
+On phones, tap the Crate Digger logo at the top right to open Settings, then choose a
+section. Tap the logo again from a section to return to the list. On desktop, select
+Settings in the sidebar to open the Account tab.
+In **Appearance**, choose an accent colour and a Dark, Light or System theme.
+System follows the device appearance. In **Discovery**, choose how many sets to
+search per artist, how often to explore less familiar artists and how to rank
+popular tracks. Popularity can favour less or more
 widely played tracks, with a neutral middle choice. Track age remains an internal setting. Existing custom values remain intact until a choice is selected, with the nearest option highlighted; changing one field leaves every other setting intact. Explicit person preferences still use
 the existing role-scoped adjustments; experimental model-led weighting is not enabled.
 **New Dig** opens on the **On Deck** tab. It prepares sets in the background
@@ -786,9 +795,9 @@ trust or starting a dig.
 
 Artists includes all collection credits, independently of the next plan or cooldowns. Collection
 tracks and production/remix counts are separate from tracks a DJ played in their known sets.
-Settings → Activity shows saved progress. Connections contains account setup and connection tests.
-Settings → General lists the keyboard shortcuts: Space for playback, ↑ ↓ to select a track,
-and L, S and D to like, skip or dislike it.
+Settings → Logs shows saved progress. Connections contains account setup and connection tests.
+In **Listen**, press Space to play or pause and ↑ or ↓ to select a track.
+Press L to like, S to skip or D to dislike the selected track.
 Sync updates current recommendations. There is no fixed batch or track exploration allocation.
 A failed, blocked or partial sync does not run the final reassessment.
 Saved history and the legacy crates commands have been removed. Migration deletes saved
@@ -995,7 +1004,7 @@ isolated environment for tests; ffmpeg/ffprobe must also be on PATH.
 
 Acquisition defaults disabled. The single **Downloads** section in **Settings → Connections**
 has one enable toggle, **Streamrip quality** buttons and a **Download location** folder picker.
-The location is the final destination for completed, tagged files. Downloads also appear in Settings → Activity, with the same saved stage traces as download history. The adjacent connection test verifies
+The location is the final destination for completed, tagged files. Downloads also appear in Settings → Logs, with the same saved stage traces as download history. The adjacent connection test verifies
 Streamrip with the saved Tidal session and checks destination read/write/delete access using a
 temporary file. Download settings remain available while digs and enrichment run. Internal importer paths remain
 in server configuration. Use the existing **Tidal** sign-in for both listening and downloads. Streamrip has no separate account

@@ -1,4 +1,4 @@
-# Shared UI, Dig and Activity browser coverage
+# Shared UI, Dig and Logs browser coverage
 
 The December 2026 inventory counted 199 browser cases. Pytest now collects 34
 across these groups, including each parameter, both sidebar snapshot engines
@@ -9,9 +9,9 @@ and the unchanged visual preview. Component and API tests are counted separately
 | `test_web_prepared_digs.py` | 38 | 6 | History scroll, retry, focus and reload. Single and double column card removal. Phone footer and progress. Active run restoration. Real API completion and history. |
 | `test_web_dig_completion.py` | 4 | 2 | Next Dig on desktop and navigation on phone, including one preparation, top ten and reduced motion |
 | `test_web_dig_mural.py` | 2 | 1 | Tile frames while images load, seed persistence and actual resize |
-| `test_web_run_trace.py` | 14 | 3 | Activity pagination, retry, keyboard filters, disclosure focus, navigation, reduced spinner motion and reload |
+| `test_web_run_trace.py` | 14 | 3 | Logs pagination, retry, keyboard filters, disclosure focus, navigation, reduced spinner motion and reload |
 | `test_web_artwork_loading.py` | 12 | 2 | Portrait reuse through directory navigation and a phone review during artwork loading and pagination |
-| **Dig and Activity** | **70** | **14** | |
+| **Dig and Logs** | **70** | **14** | |
 | `test_web_motion.py` | 34 | 5 | Panel drag and reversal, shell stability, token overrides, interrupted Settings and Dig tabs, audio identity |
 | `test_web_control_motion.py` | 6 | 2 | Computed timings, switch position and accessible descriptions with and without motion |
 | `test_web_track_transitions.py` | 21 | 3 | Interrupted fade with held responses and outgoing sidebar geometry on Chromium and Firefox |

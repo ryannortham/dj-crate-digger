@@ -28,7 +28,7 @@ def test_activity_opens_stored_progress_safely_without_starting_a_run(library_pa
         )
         services.db.runs.finish(conn, run_id, "failed", error="Source unavailable")
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("button", name="Activity", exact=True).click()
+    page.get_by_role("button", name="Logs", exact=True).click()
     expect(page.locator("#workspace")).to_contain_text("Source unavailable")
     page.get_by_role("article").filter(has_text="Find tracklists").get_by_role(
         "button", name="Details for Find tracklists", exact=True
@@ -93,16 +93,16 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page):
     expect(page.get_by_role("textbox")).to_have_count(0)
     assert not {"notes", "more_of", "less_of"}.intersection(services.settings_list())
     page.reload()
-    expect(page.locator('[data-slot="button-group"]')).to_have_count(5)
+    expect(page.locator('[data-slot="button-group"]')).to_have_count(3)
     for key in ("freshness_half_life_days", "search_target_exploration_share", "freshness_weight"):
         assert services.settings_list()[key] == before[key]
 
     expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
     expect(page.get_by_role("button", name="Add trait", exact=True)).to_have_count(0)
 
-    page.get_by_role("tab", name="General", exact=True).click()
+    page.get_by_role("tab", name="Discovery", exact=True).click()
     expect(page.locator("#settings-tabs [role=tab]")).to_have_text(
-        ["General", "Connections", "Grouping", "Account & sign-in", "Activity"]
+        ["Account", "Appearance", "Connections", "Discovery", "Grouping", "Logs"]
     )
     expect(page.get_by_role("tab", name="Taste", exact=True)).to_have_count(0)
     expect(
@@ -114,7 +114,7 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page):
     expect(page.get_by_role("textbox")).to_have_count(0)
     exploration = page.get_by_role("radiogroup", name="Explore", exact=True)
     expect(exploration.get_by_role("radio", name="10%", exact=True)).to_be_checked()
-    expect(page.locator('[data-slot="button-group"]')).to_have_count(5)
+    expect(page.locator('[data-slot="button-group"]')).to_have_count(3)
     assert services.settings_list() == before
     expected = before.copy()
     for group, choice, key, value in (
@@ -144,19 +144,27 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page):
     expect(page.get_by_role("radio", name="Prefer", exact=True)).to_be_checked()
     expect(page.get_by_role("radiogroup", name="Track age")).to_have_count(0)
     expect(page.get_by_role("heading", name="Discovery", exact=True)).to_be_visible()
+    expect(page.get_by_text("Keyboard shortcuts", exact=True)).to_have_count(0)
+    expect(page.locator(".discovery-settings h2")).to_have_text(
+        ["Sets per artist", "Explore", "Popularity"]
+    )
     assert services.settings_list()["freshness_half_life_days"] == 137
     expect(page.get_by_label("Fade over", exact=True)).to_have_count(0)
     assert services.settings_list() == expected
     text = page.locator(".discovery-settings").inner_text().lower()
     assert all(word not in text for word in ("sav", "current:", "next dig", "recommendations"))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    check_choice_layout(page)
+    check_choice_layout(page, 3)
+    page.get_by_role("tab", name="Appearance", exact=True).click()
+    expect(page).to_have_url("http://crate.test/?view=appearance")
+    expect(page.get_by_role("radiogroup", name="Theme", exact=True)).to_be_visible()
+    check_choice_layout(page, 2)
+    page.get_by_role("tab", name="Discovery", exact=True).click()
     page.set_viewport_size({"width": 390, "height": 1000})
     popularity = page.get_by_role("combobox", name="Popularity", exact=True)
     expect(popularity).to_have_text("Prefer")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.locator(".appearance-choice summary").click()
-    check_choice_layout(page, compact=True)
+    check_choice_layout(page, 2)
     popularity.click()
     with page.expect_response(lambda r: r.request.method == "PATCH"):
         page.get_by_role("option", name="Avoid", exact=True).click()
@@ -166,9 +174,9 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page):
     expect(popularity).to_have_text("Avoid")
 
 
-def check_choice_layout(page, *, compact=False):
+def check_choice_layout(page, expected_count):
     controls = page.locator(".setting-choices").all()
-    assert len(controls) == (4 if compact else 5)
+    assert len(controls) == expected_count
     bounds = [control.bounding_box() for control in controls]
     assert max(box["x"] for box in bounds) - min(box["x"] for box in bounds) < 1
     assert all(box["height"] >= 36 for box in bounds)

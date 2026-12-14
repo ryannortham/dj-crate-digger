@@ -4,6 +4,7 @@ import { mobileQuery } from "./use-mobile";
 type PageState = {
   from?: string;
   detailScroll?: number;
+  folder?: { path: string; back?: string };
   landing?: string;
   layers?: Record<string, string>;
   topLayer?: string;

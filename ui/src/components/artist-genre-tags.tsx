@@ -1,11 +1,19 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { GenreTag } from "@/components/genre-tag";
 import { Hint } from "@/components/ui/tooltip";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+
+export function GenreTagItems({ genres }: { genres: string[] }) {
+  return genres.map((genre) => (
+    <GenreTag key={genre} asChild>
+      <li>{genre}</li>
+    </GenreTag>
+  ));
+}
 
 export function ArtistGenreTags({
   genres,
@@ -52,14 +60,15 @@ export function ArtistGenreTags({
     return () => observer.disconnect();
   }, [genres, expandable]);
   const hidden = genres.slice(visible);
+  const overflow = (
+    <ul className="profile-genre-tags">
+      <GenreTagItems genres={hidden} />
+    </ul>
+  );
   return (
     <div className="person-genre-overflow" ref={container}>
       <ul className="profile-genre-tags" aria-label="Genres">
-        {genres.slice(0, visible).map((genre) => (
-          <Badge key={genre} variant="secondary" asChild>
-            <li>{genre}</li>
-          </Badge>
-        ))}
+        <GenreTagItems genres={genres.slice(0, visible)} />
         {hidden.length > 0 &&
           (expandable ? (
             <li>
@@ -68,22 +77,22 @@ export function ArtistGenreTags({
                   className="genre-counter flex items-center"
                   aria-label={`Show ${hidden.length} more ${hidden.length === 1 ? "genre" : "genres"}`}
                 >
-                  <Badge variant="secondary">{`+${hidden.length}`}</Badge>
+                  <GenreTag>{`+${hidden.length}`}</GenreTag>
                 </PopoverTrigger>
                 <PopoverContent
                   aria-label="More genres"
                   collisionPadding={12}
                   className="w-fit max-w-[min(18rem,calc(100vw-2rem))] p-3 text-sm break-words"
                 >
-                  {hidden.join(", ")}
+                  {overflow}
                 </PopoverContent>
               </Popover>
             </li>
           ) : (
-            <Hint content={hidden.join(", ")}>
-              <Badge variant="secondary" asChild>
+            <Hint content={overflow}>
+              <GenreTag asChild>
                 <li aria-label={hidden.join(", ")}>{`+${hidden.length}`}</li>
-              </Badge>
+              </GenreTag>
             </Hint>
           ))}
       </ul>
@@ -92,17 +101,13 @@ export function ArtistGenreTags({
         ref={measurements}
         aria-hidden="true"
       >
-        {genres.map((genre) => (
-          <Badge key={genre} variant="secondary" asChild>
-            <li>{genre}</li>
-          </Badge>
-        ))}
+        <GenreTagItems genres={genres} />
         {genres.map((_, index) => (
-          <Badge key={index} variant="secondary" asChild>
+          <GenreTag key={index} asChild>
             <li
               className={expandable ? "genre-counter" : undefined}
             >{`+${index + 1}`}</li>
-          </Badge>
+          </GenreTag>
         ))}
       </ul>
     </div>

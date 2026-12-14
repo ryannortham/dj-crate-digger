@@ -3,6 +3,7 @@ export type Role = "dj" | "producer" | "remixer";
 export type View =
   | "settings"
   | "security"
+  | "appearance"
   | "downloads"
   | "dig"
   | "queue"
@@ -91,7 +92,12 @@ interface Facts {
   dj_people?: Person[];
   credits?: (Omit<Person, "role"> & { role: string })[];
   links?: Link[];
-  signals?: { value: number | null; label: string }[];
+  signals?: {
+    source?: string;
+    name?: string;
+    value: number | null;
+    label: string;
+  }[];
   co_played_owned?: string[];
   genres?: string[];
   charts?: string[];
@@ -265,6 +271,7 @@ export interface RunStage {
   unit?: string;
   scope?: string;
   detail?: string;
+  genre?: string;
   activity?: {
     sequence: number;
     elapsed: number;

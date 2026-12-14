@@ -52,13 +52,13 @@
     position: relative;
   }
 
-  #sheet-detail #detail-heading {
+  #sheet-detail .detail-heading {
     aspect-ratio: auto;
     grid-template-rows: auto auto;
     gap: 8px;
   }
 
-  #sheet-detail #detail-heading::after {
+  #sheet-detail .detail-heading::after {
     content: none;
   }
 
@@ -69,13 +69,15 @@
   .now-playing-sheet {
     border-top: 0;
     padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
-    background:
-      radial-gradient(
-        ellipse at 50% 18%,
-        color-mix(in srgb, var(--primary) 13%, transparent),
-        transparent 60%
-      ),
-      var(--background);
+    background: var(--background);
+  }
+
+  .now-playing-sheet[data-player-page="track"][data-expanded="false"][data-inspecting="false"] {
+    background-image: radial-gradient(
+      ellipse at 50% 18%,
+      color-mix(in srgb, var(--primary) 13%, transparent),
+      transparent 60%
+    );
   }
 
   .now-playing-sheet .inspector-bar {
@@ -91,7 +93,7 @@
     grid-column: 2;
     font-size: 1rem;
   }
-  .inspector-bar > .mobile-brand-mark {
+  .inspector-bar > :is(.mobile-settings-trigger, .mobile-brand-mark) {
     grid-area: 1 / 3;
     justify-self: end;
   }
@@ -107,20 +109,24 @@
     height: 24px;
   }
 
-  /* Reserve a visible disclosure, then give the art the remaining height. */
+  /* Give the artwork the space left above the player navigation. */
   .now-playing-sheet #sheet-detail > [data-slot="scroll-area-viewport"] {
     container-type: size;
     padding-inline: max(16px, (100% - 400px) / 2);
   }
 
+  #sheet-detail {
+    --player-navigation-height: clamp(var(--touch-target), 6.6dvh, 56px);
+  }
+
   #sheet-embed {
-    min-height: calc(100cqh - 56px);
+    min-height: calc(100cqh - var(--player-navigation-height));
     display: flex;
     flex-direction: column;
     gap: 4px;
   }
 
-  #sheet-embed #detail-heading {
+  #sheet-embed .detail-heading {
     flex: 1 0 auto;
     width: 100%;
     max-width: none;
@@ -213,7 +219,7 @@
     column-gap: 4px;
   }
 
-  #sheet-detail #detail-heading:has(> [data-artwork="missing"]) {
+  #sheet-detail .detail-heading:has(> [data-artwork="missing"]) {
     gap: 0;
   }
 
@@ -223,19 +229,25 @@
   }
 
   #sheet-detail .genre-action {
-    padding: 0;
-    color: var(--primary);
-    font-weight: 500;
+    height: var(--touch-target);
     max-width: 100%;
-    height: auto;
-    text-align: left;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    justify-content: flex-start;
   }
-  #sheet-detail .genre-action span {
-    white-space: normal;
-    overflow-wrap: anywhere;
+  /* Keep the full hit area, but draw keyboard focus around the visible pill. */
+  #sheet-detail
+    .track-primary-genre
+    > [data-slot="collapsible-content"]:focus-within {
+    overflow: visible;
   }
-  #sheet-detail .genre-action svg {
-    width: 14px;
+  #sheet-detail .genre-action:focus-visible [data-genre-tag] {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  #sheet-detail .genre-action:active [data-genre-tag] {
+    background: var(--secondary-hover);
   }
   #sheet-detail .detail-identity p {
     font-size: var(--section-title);
@@ -255,6 +267,13 @@
     min-height: 0;
     flex-wrap: wrap;
     justify-content: end;
+  }
+
+  #sheet-detail .detail-identity .detail-providers {
+    max-width: min(55vw, 220px);
+  }
+  #sheet-detail .detail-identity .detail-providers nav {
+    gap: 0;
   }
 
   #sheet-detail .detail-identity > .track-primary-genre {
@@ -280,13 +299,18 @@
     background: transparent;
   }
 
-  #sheet-detail .details-toggle {
-    height: 56px;
-    color: var(--muted-foreground);
+  #sheet-detail .player-navigation {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    min-height: var(--player-navigation-height);
   }
 
-  #sheet-detail .details-toggle[aria-expanded="true"] svg {
-    transform: rotate(180deg);
+  #sheet-detail .player-navigation button {
+    color: var(--muted-foreground);
+    min-height: var(--touch-target);
+    width: 100%;
+    padding-inline: var(--item-inset);
   }
 
   #sheet-embed .player-sheet {
@@ -296,8 +320,9 @@
 
   .mobile-now-playing .transport {
     width: 100%;
-    justify-content: space-between;
-    gap: 0;
+    justify-content: center;
+    flex-wrap: nowrap;
+    gap: clamp(24px, 12%, 48px);
   }
 
   .mobile-now-playing .transport > button svg {
@@ -334,17 +359,8 @@
   #sheet-embed .playback-slider [data-slot="slider-range"] {
     background: var(--primary);
   }
-  #sheet-detail [data-slot="accordion-trigger"] {
-    font-weight: 600;
-    letter-spacing: -0.015em;
-    font-size: var(--section-title);
-  }
   #sheet-embed .audio-player {
     gap: 4px;
-  }
-
-  #sheet-embed .volume-control > .playback-seek {
-    display: none;
   }
 
   #sheet-detail .player-tools {
@@ -356,50 +372,37 @@
     width: 100%;
   }
 
-  #sheet-detail .volume-control {
-    grid-template-columns: 44px;
-    width: 44px;
-  }
-
   .review-actions[data-labelled] {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    max-width: 360px;
-    margin-inline: auto;
-    gap: 8px;
-  }
-
-  #sheet-detail .detail-display > .review-actions {
-    margin-top: 16px;
+    width: 100%;
+    gap: var(--item-inset);
   }
 
   .review-actions[data-labelled] button {
-    min-height: 44px;
+    min-height: var(--touch-target);
     height: auto;
-    padding: 8px 2px;
+    padding: var(--item-inset) 2px;
     width: 100%;
     gap: 6px;
-    flex-wrap: wrap;
-    border: 0;
-    border-radius: var(--radius-xl);
-    background: var(--soft-fill);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--card);
     font-size: var(--item-subtitle);
   }
   .review-actions[data-labelled] button svg {
     width: 18px;
     height: 18px;
   }
-  .review-actions[data-labelled] [aria-pressed="true"] {
-    background: var(--primary);
-    color: var(--primary-foreground);
-  }
+  .review-actions[data-labelled] [aria-pressed="true"],
   .review-actions[data-labelled] button:active {
     background: var(--secondary);
+    border-color: transparent;
     color: var(--primary);
   }
 
   #close-detail,
-  #sheet-detail button,
+  #sheet-detail button:not([data-mobile-trigger]),
   #sheet-detail .collection-status,
   #sheet-detail .detail-providers a,
   .downloads-view .dig-run-panel button,
@@ -509,6 +512,7 @@
     grid-area: 1 / 1;
     align-self: center;
   }
+  .cover-card-artwork:has(button.track-number) .playing-art-mark,
   :is(.phone-song, .cover-card-artwork):has(button.track-number)
     .row-cover
     > span:first-child {
@@ -558,36 +562,9 @@
   .mobile-body .sidebar nav {
     gap: 0;
   }
-  .mobile-body .sidebar #mobile-settings {
-    position: relative;
-    flex: 0 0 46px;
-  }
-  #mobile-settings::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    height: 24px;
-    width: 1px;
-    background: var(--hairline);
-  }
-  #mobile-settings .nav-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .mobile-body .sidebar #mobile-settings svg {
-    width: 19px;
-    height: 19px;
-  }
   .mobile-body .sidebar .nav-button {
     min-width: 0;
     padding-inline: 2px;
-  }
-  .mobile-body .sidebar .nav-button[data-view="downloads"] {
-    min-width: min-content;
-    padding-inline: 4px 10px;
   }
   .mobile-body .filter-panel-content button[data-kind] {
     min-height: 44px;
@@ -610,7 +587,7 @@
     border-radius: 99px;
     padding: 1px 4px;
   }
-  .filter-sheet [cmdk-item] [data-slot="badge"] {
+  .filter-sheet [cmdk-item] [data-slot="badge"][data-variant="plain"] {
     background: none;
     padding: 0;
     font-size: inherit;
@@ -664,70 +641,61 @@
   .now-playing-sheet .inspector-bar {
     touch-action: none;
   }
-  #inspector[data-expanded="true"] #sheet-embed .playing-art {
-    height: 64px;
-    position: relative;
-  }
-  #inspector[data-expanded="true"]
-    #sheet-embed
-    :is(.hero-cover, .record-sleeve) {
-    width: 64px;
-    height: 64px;
-  }
-  #sheet-embed > .review-actions {
-    width: 100%;
-    margin-top: 6px;
-  }
-  #sheet-embed > button {
-    margin-top: 10px;
-  }
   #inspector[data-expanded="true"] #sheet-embed {
     min-height: 0;
+    gap: var(--item-inset);
   }
-  #inspector[data-expanded="true"] #sheet-embed #detail-heading {
-    display: grid;
-    grid-template-columns: 64px minmax(0, 1fr) auto;
-    grid-template-rows: auto auto auto;
-    gap: 0 var(--item-gap);
-    align-items: center;
+  #sheet-detail .cover-card .playing-art {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
   }
-  #inspector[data-expanded="true"] #detail-heading .playing-art {
-    grid-area: 1 / 1 / 3;
-    width: 64px;
-    min-height: 64px;
+  #sheet-detail .cover-card :is(.hero-cover, .record-sleeve) {
+    border-radius: var(--radius-md);
+    box-shadow: none;
   }
-  /* Genre and provider controls share the full width below the cover. */
-  #inspector[data-expanded="true"] #detail-heading .detail-identity {
-    display: contents;
-    > h2 {
-      grid-area: 1 / 2 / 2 / -1;
-      align-self: end;
-    }
-    > p {
-      grid-area: 2 / 2 / 3 / -1;
-      align-self: start;
-    }
-    > .track-primary-genre {
-      grid-area: 3 / 1 / 4 / 3;
-    }
-    > .detail-providers {
-      grid-area: 3 / 3;
-    }
-    &:has(.track-primary-genre[data-state="closed"]) {
-      > :is(h2, p) {
-        grid-column-end: 3;
-      }
-      > .detail-providers {
-        grid-area: 1 / 3 / 3;
-      }
-    }
+  #sheet-detail .cover-card h2 {
+    font-size: var(--screen-title);
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.025em;
   }
-  #inspector[data-expanded="true"] #detail-heading h2,
-  #inspector[data-expanded="true"] #detail-heading h2 button {
-    font-size: 1.15rem;
+  #sheet-detail .cover-card h2 button {
+    display: block;
+    margin-top: calc(-1 * var(--item-inset));
+    padding-top: var(--item-inset);
+    text-align: left;
+    overflow-wrap: anywhere;
+    letter-spacing: inherit;
+  }
+  #sheet-detail .cover-card .player-artist {
+    margin-top: 2px;
+    line-height: 1.35;
+    white-space: normal;
+  }
+  #sheet-detail .cover-card .track-primary-genre {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #sheet-detail .cover-card .detail-providers {
+    margin-left: auto;
+    color: var(--foreground);
+    flex-shrink: 0;
+  }
+  #sheet-detail .detail-providers small {
+    padding-left: var(--item-inset);
+    font-size: var(--caption);
+  }
+  #sheet-detail .cover-card .detail-providers nav {
+    gap: 0;
+  }
+  #sheet-detail .cover-card [data-provider-icon] {
+    width: 20px;
+    height: 20px;
   }
   #inspector[data-expanded="true"] #sheet-embed .player-sheet {
     gap: 6px;
+    padding-bottom: 0;
   }
   #inspector[data-expanded="true"]
     #sheet-embed
@@ -739,18 +707,40 @@
   #inspector[data-expanded="true"] #sheet-embed .player-centre {
     position: relative;
   }
-  #inspector[data-expanded="true"] #sheet-embed .detail-providers {
-    gap: 0;
-  }
   #sheet-detail .fact-section ul {
     list-style: none;
     padding: 0;
   }
-  #sheet-detail .fact-section li {
-    margin-block: 0;
+  .set-selector {
+    font-size: var(--item-title);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .set-event {
+    font-size: var(--caption);
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  li + li > :is(.set-selector, .set-event):first-child {
+    padding-top: var(--item-inset);
+  }
+  .set-row {
+    display: flex;
+    align-items: center;
+    min-height: var(--touch-target);
+    padding-block: var(--item-inset);
+    color: var(--foreground);
+    text-wrap: pretty;
+  }
+  .set-event + .set-row {
+    padding-top: 2px;
+  }
+  a.set-row:is(:hover, :focus-visible, :active) {
+    background: var(--accent);
   }
   #sheet-detail .credit-line {
-    margin: 0;
+    min-height: var(--touch-target);
     flex-wrap: nowrap;
     justify-content: space-between;
   }
@@ -771,6 +761,7 @@
     --profile-artwork-column: var(--touch-target);
     --profile-playback-inset: 0px;
     padding: var(--item-inset) 0;
+    border-radius: 0;
     background: transparent;
   }
   #sheet-detail .related-track .track-title strong {
@@ -823,6 +814,52 @@
     height: 44px;
   }
 }
+@media (max-width: 850px) and (orientation: portrait) and (min-height: 761px) {
+  /* Distribute any surplus above and below the sleeve rather than leaving a title gap. */
+  #sheet-embed .detail-heading {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-evenly;
+    gap: var(--item-inset);
+  }
+
+  /* Chromium resolves cqh to zero inside a flexed size container, so size the sleeve by ratio. */
+  #sheet-embed .detail-heading .playing-art {
+    flex: 1;
+    max-height: min(100cqw, 400px);
+    aspect-ratio: 1;
+    align-self: center;
+  }
+  #sheet-embed .detail-heading .playing-art :is(.hero-cover, .record-sleeve) {
+    width: 100%;
+  }
+
+  #sheet-embed .detail-identity {
+    width: 100%;
+  }
+}
+
+@media (max-width: 850px) and (orientation: portrait) and (max-height: 760px) {
+  .now-playing-sheet[data-expanded="false"] .inspector-bar {
+    padding-block: 0;
+  }
+  #sheet-embed .detail-heading,
+  #sheet-embed .player-sheet {
+    gap: var(--item-inset);
+  }
+  #sheet-embed .player-sheet {
+    padding-block-end: 0;
+  }
+  /* Keep reviews visibly separate from the transport when the stack tightens. */
+  #sheet-embed .player-sheet > .player-tools {
+    margin-block-start: var(--item-inset);
+  }
+  .mobile-now-playing .transport [data-playback-toggle] {
+    width: 56px;
+    height: 56px;
+  }
+}
+
 @media (max-height: 540px) and (orientation: landscape) and (pointer: coarse) and (max-width: 1100px) {
   .mobile-body .sidebar {
     padding-block: 0;
@@ -845,10 +882,10 @@
     align-items: center;
     gap: 20px;
   }
-  #sheet-embed #detail-heading {
+  #sheet-embed .detail-heading {
     gap: 4px;
   }
-  #sheet-embed .playing-art {
+  #sheet-embed .detail-heading .playing-art {
     height: clamp(84px, 34dvh, 184px);
     min-height: 0;
   }
@@ -866,15 +903,6 @@
       gap: var(--item-inset) calc(2 * var(--item-gap));
       padding-block: var(--item-inset);
       align-items: center;
-    }
-    #inspector[data-inspecting="true"] #sheet-embed #detail-heading {
-      grid-row: span 2;
-    }
-    #inspector[data-inspecting="true"]
-      #sheet-embed
-      > :is(button, .review-actions) {
-      margin: 0;
-      max-width: none;
     }
   }
   #inspector #sheet-detail > [data-slot="scroll-area-viewport"] {
@@ -909,7 +937,6 @@
     top: 0;
     z-index: 3;
     background: var(--background);
-    padding-bottom: 6px;
   }
 }
 

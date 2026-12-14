@@ -307,19 +307,20 @@ function CoverCard({
   footer?: ReactNode;
 }) {
   const Root = as === "button" && !loading ? "button" : Card;
+  const Region = as === "button" ? "span" : "div";
   return (
     <Root {...shared} {...(Root === "button" && { type: "button" as const })}>
-      <span className="cover-card-artwork">
+      <Region className="cover-card-artwork">
         {loading ? <Skeleton className="size-full" /> : artwork}
-      </span>
-      <span className="cover-card-copy">
+      </Region>
+      <Region className="cover-card-copy">
         {loading ? <Skeleton className="h-4 w-3/4" /> : identity}
         {loading ? (
           <Skeleton className="h-3 w-1/2" />
         ) : (
-          summary && <span className="cover-card-summary">{summary}</span>
+          summary && <Region className="cover-card-summary">{summary}</Region>
         )}
-      </span>
+      </Region>
       {controls}
       {!loading && footer && <div className="cover-card-footer">{footer}</div>}
     </Root>

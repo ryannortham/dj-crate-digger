@@ -20,7 +20,8 @@ import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { showErrorToast } from "@/components/error-toast";
-import { Badge } from "@/components/ui/badge";
+import { GenreTag } from "@/components/genre-tag";
+import { GenreTagItems } from "@/components/artist-genre-tags";
 import "./compact-people.css";
 import { WorkspaceHeader } from "@/components/workspace-panel";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -526,11 +527,11 @@ function deckSkeleton() {
       </div>
       <ul className="profile-genre-tags dig-selector-genres" aria-hidden="true">
         {["w-12", "w-16", "w-10"].map((width, tag) => (
-          <Badge key={tag} variant="secondary" asChild>
+          <GenreTag key={tag} asChild>
             <li>
               <Skeleton className={`h-4 ${width}`} />
             </li>
-          </Badge>
+          </GenreTag>
         ))}
       </ul>
     </>
@@ -2131,11 +2132,7 @@ export function Dig({
                     className="profile-genre-tags dig-selector-genres"
                     aria-label="Genres"
                   >
-                    {person.genre_tags.map((genre) => (
-                      <Badge key={genre} variant="secondary" asChild>
-                        <li>{genre}</li>
-                      </Badge>
-                    ))}
+                    <GenreTagItems genres={person.genre_tags} />
                   </ul>
                 )}
               </>

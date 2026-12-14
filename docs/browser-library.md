@@ -7,7 +7,7 @@ and recovery checks, including the empty screens used by the screenshot command.
 | Module under `tests/` | Cases | Evidence retained |
 | --- | ---: | --- |
 | `test_web_browser.py` | 10 | Related audio on phone, saved review after HTTP error, focus during progress, set-column geometry, portrait links and paged profile, scroll retry, short pages, two reload paths and branded crash recovery |
-| `test_web_empty_states.py` | 7 | Empty and failed library, dig, download, directory and Activity views, both profile themes, retry and compact watermarks |
+| `test_web_empty_states.py` | 7 | Empty and failed library, dig, download, directory and Logs views, both profile themes, retry and compact watermarks |
 | `test_web_roundtrip.py` | 4 | Untrusted progress text, single-field discovery updates, clear and history receipts, pagination after a review, search in both tabs |
 | `test_web_track_filters.py` | 1 | Filters remain editable during refresh, long chip truncation and removal, role matches and stored choices across reload |
 | `test_web_review_controls.py` | 6 | Date and hover alignment, keyboard reviews, phone gestures and modal focus, external link, history and expired session |

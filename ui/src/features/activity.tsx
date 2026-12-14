@@ -498,7 +498,7 @@ export function Activity({ onConnections }: ConnectionNavigation) {
         onEnabledChange={setEnabled}
       />
       {runs.isPending ? (
-        <Loading text="Loading activity…">
+        <Loading text="Loading logs…">
           <section className="activity-day">
             <h3>
               <Skeleton className="h-4 w-24" />
@@ -530,7 +530,7 @@ export function Activity({ onConnections }: ConnectionNavigation) {
           <section key={day} className="activity-day" aria-label={day}>
             <h3>{day}</h3>
             <MobilePanel variant="list" asChild>
-              <Trace aria-label={`Activity on ${day}`}>
+              <Trace aria-label={`Logs on ${day}`}>
                 {group.tasks.map((run) => (
                   <RunRow
                     key={run.id}
@@ -550,17 +550,13 @@ export function Activity({ onConnections }: ConnectionNavigation) {
         ))
       ) : (
         <EmptyState>
-          <p>
-            {filtered
-              ? "No activity matches your filters."
-              : "Your activity will appear here."}
-          </p>
+          <p>{filtered ? "No logs match your filters." : "No logs yet."}</p>
         </EmptyState>
       )}
       <div ref={sentinel}>
         {runs.isFetchingNextPage && (
           <p role="status" className="text-muted-foreground">
-            Loading older activity…
+            Loading older logs…
           </p>
         )}
         {runs.isFetchNextPageError && (

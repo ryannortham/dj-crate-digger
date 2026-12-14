@@ -1,4 +1,5 @@
 import { ErrorDetails } from "@/components/error-details";
+import { GenreTag } from "@/components/genre-tag";
 import { Hint } from "@/components/ui/tooltip";
 import { useEffect, useState } from "react";
 import { Check, Circle, CircleAlert, LoaderCircle, Minus } from "lucide-react";
@@ -158,6 +159,13 @@ function warning(stage: RunStage) {
 function fallbackDetail(stage: RunStage) {
   if (stage.status === "pending") return "Waiting for the earlier stages.";
   if (stage.status === "skipped") return "This stage did not run.";
+  if (stage.genre)
+    return (
+      <>
+        Genre: <GenreTag className="align-middle">{stage.genre}</GenreTag>.{" "}
+        {stage.detail}
+      </>
+    );
   if (stage.id === "collection" && stage.tracks !== undefined)
     return `Refreshed ownership for ${stage.tracks.toLocaleString("en-GB")} tracks from your enabled collections.`;
   if (stage.id === "import" && stage.sets !== undefined)

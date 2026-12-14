@@ -11,8 +11,10 @@ export function InspectorSection({
   title,
   value = title,
   panel,
+  rows,
   triggerRef,
   count,
+  subtitle,
   help,
   className = "",
   children,
@@ -20,8 +22,10 @@ export function InspectorSection({
   title: string;
   value?: string;
   panel?: boolean;
+  rows?: boolean;
   triggerRef?: Ref<HTMLButtonElement>;
   count?: number;
+  subtitle?: ReactNode;
   help?: string;
   className?: string;
   children: ReactNode;
@@ -41,6 +45,9 @@ export function InspectorSection({
           <span>
             {title}
             {count !== undefined && ` · ${count}`}
+            {subtitle && (
+              <span className="mobile-row-subtitle">{subtitle}</span>
+            )}
           </span>
         </AccordionTrigger>
         {help && (
@@ -56,7 +63,9 @@ export function InspectorSection({
         )}
       </div>
       <AccordionContent>
-        <div className="space-y-3">{children}</div>
+        <div className="space-y-3" data-mobile-rows={rows || undefined}>
+          {children}
+        </div>
       </AccordionContent>
     </AccordionItem>
   );

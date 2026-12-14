@@ -91,8 +91,8 @@ const shortErrors: Record<string, string> = {
     "Can’t connect. Allow cookies and reload.",
   "Could not check this task. It may still be running. Check again before starting another.":
     "Progress unavailable. The task may still be running.",
-  "Could not restore task progress. Check Settings → Activity.":
-    "Can’t restore progress. Check Activity.",
+  "Could not restore task progress. Check Settings → Logs.":
+    "Can’t restore progress. Check Logs.",
   "Playback stopped. Press Play to reconnect or open the provider link.":
     "Playback stopped.",
   "The listening service is temporarily unavailable.":
@@ -115,7 +115,7 @@ export function conciseErrorMessage(
       value,
     ) ||
     message ===
-      "The request could not be completed. Try again or check Settings → Activity."
+      "The request could not be completed. Try again or check Settings → Logs."
   )
     return context === "Something went wrong"
       ? "Request failed."

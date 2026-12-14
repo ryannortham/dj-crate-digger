@@ -1,9 +1,10 @@
 import { MobilePanel, ScreenHeading, ScreenTabs } from "@/components/screen";
-import { BrandMark } from "@/components/brand-mark";
+import { BrandMark, SettingsNavigation } from "@/components/brand-mark";
 import { filterControlsDisabled } from "@/lib/filters";
 import { SetupPrompt, useSetup } from "@/components/setup";
 import {
   lazy,
+  type ReactNode,
   Suspense,
   useCallback,
   useEffect,
@@ -13,7 +14,6 @@ import {
 } from "react";
 import {
   Download,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ListMusic,
@@ -55,6 +55,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PhonePlayerNavigation } from "@/features/play-queue";
 import { PlayerSheet } from "@/features/player-sheet";
 import {
   ResizableHandle,
@@ -106,7 +107,13 @@ const People = lazy(pageLoaders.people);
 const Downloads = lazy(pageLoaders.downloads);
 const Security = lazy(pageLoaders.security);
 function preloadView(view: View) {
-  if (view === "queue" || view === "reviewed" || view === "settings") return;
+  if (
+    view === "queue" ||
+    view === "reviewed" ||
+    view === "settings" ||
+    view === "appearance"
+  )
+    return;
   void pageLoaders[view]().catch(() => {});
 }
 import {
@@ -138,11 +145,7 @@ import {
 } from "@/features/playback";
 import { Loading } from "@/components/shared";
 import { ErrorBoundary } from "@/components/error-boundary";
-import {
-  CompactSettings,
-  SettingsDisclosure,
-  SettingsIndex,
-} from "@/features/compact-settings";
+import { CompactSettings, SettingsIndex } from "@/features/compact-settings";
 import { useMedia } from "@/hooks/use-media";
 import { pageState, usePhoneLayer } from "@/hooks/use-phone-navigation";
 import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
@@ -150,24 +153,26 @@ import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
 const tabletQuery =
   "(min-width: 851px) and (max-width: 1100px) and (pointer: coarse)";
 const settingsViews: View[] = [
-  "discovery",
-  "connections",
-  "grouping",
   "security",
+  "appearance",
+  "connections",
+  "discovery",
+  "grouping",
   "activity",
 ];
 const viewTitles: Record<View, string> = {
-  settings: "Settings",
-  security: "Account & sign-in",
+  settings: "Crate Digger",
+  security: "Account",
+  appearance: "Appearance",
   downloads: "Downloads",
   dig: "New Dig",
   queue: "New",
   reviewed: "Reviewed",
   people: "Artists",
-  discovery: "General",
+  discovery: "Discovery",
   connections: "Connections",
   grouping: "Grouping",
-  activity: "Activity",
+  activity: "Logs",
 };
 const navigation = [
   ["dig", "New Dig", Pickaxe],
@@ -221,19 +226,24 @@ function useRoute() {
   const navigate = useCallback(
     (view: View, person?: number, restoreTab = false) => {
       const current = readRoute();
-      if (current.view === view && current.person === person) return;
+      const { from, topLayer } = pageState() ?? {};
+      // Opening Settings over a phone sheet preserves that sheet for Back,
+      // even if the underlying route is itself a Settings page.
+      const fromSheet = view === "settings" && !!topLayer;
+      if (!fromSheet && current.view === view && current.person === person)
+        return;
 
       void flushDrafts();
-      if (view === "settings" && settingsViews.includes(current.view)) {
-        // Both the tab and the section's Back button return to the same index.
+      if (
+        !fromSheet &&
+        view === "settings" &&
+        settingsViews.includes(current.view)
+      ) {
+        // Both the logo and the section's Back button return to the same index.
         // A deep-linked section has no index underneath it.
-        if (pageState()?.from === "settings") history.back();
+        if (from === "settings") history.back();
         else {
-          history.replaceState(
-            { from: pageState()?.from },
-            "",
-            "?view=settings",
-          );
+          history.replaceState({ from }, "", "?view=settings");
           commitRoute({ view, person });
         }
         return;
@@ -332,27 +342,35 @@ function Appearance() {
   const { theme, setTheme } = useTheme();
   const { highlight, setHighlight } = useHighlight();
   return (
-    <section className="space-y-7" aria-labelledby="appearance-heading">
-      <h2 id="appearance-heading" className="text-lg font-semibold">
-        Appearance
-      </h2>
-      <ChoiceGroup
-        className="appearance-choices"
-        aria-labelledby="appearance-heading"
-        value={theme ?? "dark"}
-        onValueChange={setTheme}
-      >
-        {(["dark", "light", "system"] as const).map((value) => (
-          <Choice key={value} value={value} className="appearance-choice">
-            <AppearancePreview mode={value} />
-            <span>{value[0].toUpperCase() + value.slice(1)}</span>
-          </Choice>
-        ))}
-      </ChoiceGroup>
-      <div className="space-y-3">
+    <MobilePanel
+      variant="stack"
+      className="appearance-settings flex flex-col gap-10"
+    >
+      <MobilePanel className="space-y-3">
+        <h2 id="theme-heading" className="text-lg font-semibold">
+          Theme
+        </h2>
+        <ChoiceGroup
+          className="appearance-choices"
+          aria-labelledby="theme-heading"
+          value={theme ?? "dark"}
+          onValueChange={setTheme}
+        >
+          {(["dark", "light", "system"] as const).map((value) => (
+            <Choice key={value} value={value} className="appearance-choice">
+              <AppearancePreview mode={value} />
+              <span>{value[0].toUpperCase() + value.slice(1)}</span>
+            </Choice>
+          ))}
+        </ChoiceGroup>
+      </MobilePanel>
+      <MobilePanel className="space-y-3">
+        <h2 id="accent-heading" className="text-lg font-semibold">
+          Accent colour
+        </h2>
         <ChoiceGroup
           className="highlight-choices"
-          aria-label="Highlight colour"
+          aria-labelledby="accent-heading"
           value={highlight}
           onValueChange={(value) => {
             const selected = highlights.find((item) => item === value);
@@ -369,40 +387,8 @@ function Appearance() {
             </Choice>
           ))}
         </ChoiceGroup>
-      </div>
-    </section>
-  );
-}
-function Shortcuts() {
-  const mobile = useMobile();
-  return (
-    <section className="space-y-7" aria-labelledby="shortcuts-heading">
-      <h2 id="shortcuts-heading" className="text-lg font-semibold">
-        Keyboard shortcuts
-      </h2>
-      <dl className="shortcut-list">
-        <dt>
-          <kbd>Space</kbd>
-        </dt>
-        <dd>Play / pause</dd>
-        <dt>
-          <kbd>↑</kbd> <kbd>↓</kbd>
-        </dt>
-        <dd>Select track</dd>
-        <dt>
-          <kbd>L</kbd>
-        </dt>
-        <dd>Like</dd>
-        <dt>
-          <kbd>S</kbd>
-        </dt>
-        <dd>{mobile ? "Pass" : "Skip"}</dd>
-        <dt>
-          <kbd>D</kbd>
-        </dt>
-        <dd>Dislike</dd>
-      </dl>
-    </section>
+      </MobilePanel>
+    </MobilePanel>
   );
 }
 function usePlayerVisibility(
@@ -421,39 +407,11 @@ function usePlayerVisibility(
         (autoplay > 0 || started || hasSession)));
   return { showPlayer, setStarted, setClosedPlayer };
 }
-function GeneralSettings() {
-  const { theme } = useTheme();
-  return (
-    <MobilePanel variant="stack" className="general-settings space-y-10">
-      <SettingsDisclosure
-        title="Appearance"
-        className="appearance-choice"
-        detail={
-          <span className="flex items-center gap-2 font-normal text-muted-foreground capitalize">
-            <span className="size-3 rounded-full bg-primary" />
-            {theme ?? "dark"}
-          </span>
-        }
-      >
-        <Appearance />
-      </SettingsDisclosure>
-      <MobilePanel variant="content">
-        <Discovery />
-      </MobilePanel>
-      <SettingsDisclosure
-        title="Keyboard shortcuts"
-        className="compact-shortcuts"
-      >
-        <Shortcuts />
-      </SettingsDisclosure>
-    </MobilePanel>
-  );
-}
 function hasOwnHeading(view: View, mobile: boolean, person?: number) {
   return view === "dig" || (view === "people" && !!person && mobile);
 }
 function workspaceView(mobile: boolean, requested: View) {
-  return !mobile && requested === "settings" ? "discovery" : requested;
+  return !mobile && requested === "settings" ? settingsViews[0] : requested;
 }
 
 function Workspace({
@@ -748,19 +706,28 @@ function Workspace({
     setPreset(names);
     navigate("dig");
   };
+  function rememberDetailScroll() {
+    if (!sheet) return;
+    const detailScroll =
+      document.querySelector("#sheet-detail [data-slot=scroll-area-viewport]")
+        ?.scrollTop ?? 0;
+    history.replaceState({ ...pageState(), detailScroll }, "");
+  }
+  function openSettings() {
+    if (view === "settings" && !pageState()?.topLayer) {
+      mainRef.current?.scrollTo(0, 0);
+      return;
+    }
+    rememberDetailScroll();
+    navigate("settings");
+  }
   const selectPerson = (id?: number) => {
     if (id === undefined) backFromPerson();
     else {
       // Fresh profile selections start at the portrait. Reload and Back
       // bypass this handler and retain the reader's position.
       if (mobile) saveLibraryLocation(`artist-${id}`, { scrollTop: 0 });
-      if (sheet) {
-        const detailScroll =
-          document.querySelector(
-            "#sheet-detail [data-slot=scroll-area-viewport]",
-          )?.scrollTop ?? 0;
-        history.replaceState({ ...pageState(), detailScroll }, "");
-      }
+      rememberDetailScroll();
       navigate("people", id);
     }
   };
@@ -905,30 +872,16 @@ function Workspace({
               }}
             />
           ))}
-        {mobile && (
-          <NavigationButton
-            id="mobile-settings"
-            view="settings"
-            label="Settings"
-            icon={Settings}
-            active={settings}
-            collapsed={false}
-            onClick={() => {
-              if (view === "settings") mainRef.current?.scrollTo(0, 0);
-              else navigate("settings");
-            }}
-          />
-        )}
       </nav>
       {!mobile && (
         <div className="sidebar-bottom">
           <NavigationButton
-            view="discovery"
+            view={settingsViews[0]}
             label="Settings"
             icon={Settings}
             active={settings}
             collapsed={navCollapsed}
-            onClick={() => navigate("discovery")}
+            onClick={() => navigate(settingsViews[0])}
           />
         </div>
       )}
@@ -965,11 +918,18 @@ function Workspace({
       onPerson={selectPerson}
     />
   );
-  const settingsContent = {
+  const settingsContent: Partial<Record<View, ReactNode>> = {
     security: <Security />,
+    appearance: <Appearance />,
+    discovery: (
+      <MobilePanel>
+        <Discovery />
+      </MobilePanel>
+    ),
     connections: <Connections />,
     grouping: <Grouping />,
-  }[view as "security" | "connections" | "grouping"];
+    activity: <Activity onConnections={() => navigate("connections")} />,
+  };
   function pendingSetup() {
     return (
       view === "dig" &&
@@ -1061,12 +1021,8 @@ function Workspace({
                 onProfile={selectPerson}
                 play={playHistory}
               />
-            ) : view === "discovery" ? (
-              <GeneralSettings />
             ) : (
-              (settingsContent ?? (
-                <Activity onConnections={() => navigate("connections")} />
-              ))
+              settingsContent[view]
             )}
           </Suspense>
         </div>
@@ -1422,41 +1378,27 @@ function Workspace({
       >
         <div id="sheet-embed" className="mobile-now-playing">
           <Inspector
-            section="heading"
-            showPlayingReview
+            section={detailsOpen ? "card" : "heading"}
+            onPlayTrack={
+              inspectSelection && currentTrack
+                ? () => {
+                    if (listening) library.playTrack(currentTrack.track_id);
+                    else library.playHistory(currentTrack, library.tracks);
+                    setAutoplay((value) => value + 1);
+                    showTrack("player");
+                  }
+                : undefined
+            }
             onPlayingTrack={inspectSelection ? undefined : openPlayingTrack}
             library={screenLibrary}
             onPerson={selectPerson}
             play={playRelated}
           />
           {inspectSelection && currentTrack ? (
-            <>
-              {isPlayable(currentTrack) ? (
-                <Button
-                  variant="primary"
-                  className="w-full"
-                  onClick={() => {
-                    if (listening) library.playTrack(currentTrack.track_id);
-                    else library.playHistory(currentTrack, library.tracks);
-                    setAutoplay((value) => value + 1);
-                    showTrack("player");
-                  }}
-                >
-                  Play this track
-                </Button>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  No listening link yet
-                </p>
-              )}
-              {!currentTrack.owned && !library.detail.data?.owned && (
-                <ReviewActions
-                  track={currentTrack}
-                  library={library}
-                  labelled
-                />
-              )}
-            </>
+            !currentTrack.owned &&
+            !library.detail.data?.owned && (
+              <ReviewActions track={currentTrack} library={library} labelled />
+            )
           ) : (
             <Player
               compact
@@ -1468,19 +1410,15 @@ function Workspace({
           )}
         </div>
         {!inspectSelection && (
-          <Button
-            variant="ghost"
-            className="details-toggle w-full"
-            aria-expanded={expanded}
-            onClick={() => {
+          <PhonePlayerNavigation
+            expanded={expanded}
+            onToggle={() => {
               showTrack(expanded ? "player" : "details");
               document
                 .querySelector("#sheet-detail [data-slot=scroll-area-viewport]")
                 ?.scrollTo(0, 0);
             }}
-          >
-            Track details <ChevronDown aria-hidden="true" />
-          </Button>
+          />
         )}
         {detailsOpen && (
           <ErrorBoundary
@@ -1669,16 +1607,18 @@ function Workspace({
           onDigScreen={view === "dig"}
         />
         {mobile ? (
-          <div className="mobile-body">
-            {content}
-            <div className="mobile-tabs">
-              <div>{sidebar}</div>
+          <SettingsNavigation value={{ open: openSettings, active: settings }}>
+            <div className="mobile-body">
+              {content}
+              <div className="mobile-tabs">
+                <div>{sidebar}</div>
+              </div>
             </div>
-          </div>
+            {renderMobileInspector()}
+          </SettingsNavigation>
         ) : (
           renderDesktopLayout()
         )}
-        {mobile && renderMobileInspector()}
       </div>
     </PlaybackProvider>
   );

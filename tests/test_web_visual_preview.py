@@ -12,7 +12,7 @@ import uvicorn
 from auth_helpers import PASSWORD, create_owner_app
 from conftest import add_set, cache_assessments
 from playwright.sync_api import expect
-from web_helpers import check_phone_brand
+from web_helpers import check_phone_brand, check_phone_navigation
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -113,11 +113,13 @@ def test_touch_workspace_rotation(web_browser, preview_origin):
     original = panels.evaluate_all("els => els.map(el => el.clientWidth)")
     assert len(original) == 2
     expect(page.locator("#nav .brand-logo use")).to_be_visible()
+    expect(page.locator("#nav").get_by_role("button", name="Settings", exact=True)).to_be_visible()
     expect(page.locator(".mobile-brand-mark:visible")).to_have_count(0)
     for width in (1024, 851, 850, 768, 1024, 1440):
         page.set_viewport_size({"width": width, "height": 844})
         if width <= 850:
-            expect(page.locator("#mobile-settings")).to_be_visible()
+            check_phone_brand(page)
+            check_phone_navigation(page)
         elif width < 1440:
             page.wait_for_function("""() => document.querySelector('#nav')?.clientWidth === 64
                 && document.querySelector('.playing strong')?.clientWidth > 100""")
@@ -131,10 +133,23 @@ def test_touch_workspace_rotation(web_browser, preview_origin):
         assert audio.evaluate("el => el === document.querySelector('audio')")
 
     page.set_viewport_size({"width": 390, "height": 844})
+    settings = page.get_by_role("button", name="Settings", exact=True)
+    index = page.get_by_role("navigation", name="Settings sections")
+    # The padding outside the visible 20px mark must take the same tap.
+    settings.tap(position={"x": 4, "y": 22})
+    expect(index).to_be_visible()
+    page.go_back()
+    expect(page.locator(".track-row")).to_have_count(3)
     page.get_by_role("button", name="Toggle track filters").tap()
     trigger = page.get_by_role("button", name="Filter genres")
     trigger.tap()
-    check_phone_brand(page.get_by_role("dialog"))
+    picker = page.get_by_role("dialog")
+    check_phone_brand(picker)
+    settings.tap()
+    expect(index).to_be_visible()
+    expect(picker).to_be_hidden()
+    page.go_back()
+    expect(picker).to_be_visible()
     page.get_by_role("button", name="Close").tap()
     expect(trigger).to_be_focused()
     search = page.get_by_role("combobox", name="Search tracks")
@@ -150,7 +165,7 @@ def test_touch_workspace_rotation(web_browser, preview_origin):
     expect(page.locator("#inspector-panel")).to_be_visible()
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload()
-    expect(page.locator("#mobile-settings")).to_be_visible()
+    check_phone_brand(page)
     page.set_viewport_size({"width": 1024, "height": 768})
     page.wait_for_function("document.querySelector('#inspector-panel')?.clientWidth >= 256")
     expect(page.locator("#toggle-detail")).to_have_attribute("aria-expanded", "true")

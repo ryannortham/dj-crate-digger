@@ -194,7 +194,7 @@ function downloadStageDetail(job: DownloadJob, key: string) {
       : "Checking the downloaded audio can be decoded and matches the expected duration.";
   if (key === "import")
     return job.detail.import
-      ? `${job.detail.import.genre?.label ? `Genre: ${job.detail.import.genre.label}. ` : ""}Saved to ${job.detail.import.path}`
+      ? `Saved to ${job.detail.import.path}`
       : "Applying your track genre and saving the tagged file to your download location.";
   return job.detail.verify_import
     ? `${audioSummary(job.detail.verify_import)}. Saved file verified at the download location.`
@@ -228,6 +228,7 @@ export function downloadRun(job: DownloadJob): Run {
         ? (Date.parse(saved.finished_at) - start) / 1000
         : undefined,
       detail: downloadStageDetail(job, key),
+      genre: key === "import" ? job.detail.import?.genre?.label : undefined,
       error: key === job.stage ? job.error : undefined,
     };
   });

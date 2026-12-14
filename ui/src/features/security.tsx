@@ -1,9 +1,8 @@
 import { MobilePanel } from "@/components/screen";
 import { MobileRowContent } from "@/components/mobile-list-row";
 import { useMobile } from "@/hooks/use-mobile";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
-  KeyRound,
   LockKeyhole,
   MonitorSmartphone,
   UserRound,
@@ -15,20 +14,10 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
-import { authRequest, broadcastLogout, type AuthState } from "@/lib/auth";
+import { authRequest, broadcastLogout } from "@/lib/auth";
+import { ConfirmAction, useOwnerActions } from "./owner-actions";
 
 function SecurityRow({
   title,
@@ -71,154 +60,23 @@ function SecurityRow({
   );
 }
 
-function ConfirmAction({
-  trigger,
-  title,
-  description,
-  action,
-  onConfirm,
-  disabled,
-}: {
-  trigger: string;
-  title: string;
-  description: string;
-  action: string;
-  onConfirm: () => void;
-  disabled: boolean;
-}) {
-  return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={disabled}
-          onClick={(event) => {
-            const form = event.currentTarget.form;
-            if (form && !form.reportValidity()) event.preventDefault();
-          }}
-        >
-          {trigger}
-        </Button>
-      </DialogTrigger>
-      <DialogContent
-        showCloseButton={false}
-        className="security-confirm max-h-[90dvh] overflow-y-auto sm:max-w-sm"
-      >
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button variant="outline">Cancel</Button>
-          </DialogClose>
-          <DialogClose asChild>
-            <Button variant="destructive" onClick={onConfirm}>
-              {action}
-            </Button>
-          </DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export function Security() {
-  const [owner, setOwner] = useState<AuthState>();
+  const {
+    owner,
+    setOwner,
+    busy,
+    run,
+    reset,
+    setMessage,
+    feedback,
+    verification,
+  } = useOwnerActions();
   const [username, setUsername] = useState<string>();
   const [password, setPassword] = useState("");
-  const [current, setCurrent] = useState("");
-  const [invalidPassword, setInvalidPassword] = useState(false);
-  const [verifiedUntil, setVerifiedUntil] = useState(0);
-  const [key, setKey] = useState("");
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    void authRequest<AuthState>("state")
-      .then(setOwner)
-      .catch((error: Error) => setMessage(error.message));
-  }, []);
-  useEffect(() => {
-    if (!verifiedUntil) return;
-    const timer = setTimeout(() => {
-      setVerifiedUntil(0);
-      setKey("");
-    }, verifiedUntil - Date.now());
-    return () => clearTimeout(timer);
-  }, [verifiedUntil]);
-
-  async function verifyPassword() {
-    try {
-      await authRequest("verify", { password: current });
-    } catch (error) {
-      if (
-        !(error instanceof Error) ||
-        error.message !== "Invalid credentials or setup code"
-      )
-        throw error;
-      setInvalidPassword(true);
-      return false;
-    }
-    setVerifiedUntil(Date.now() + 295_000);
-    setCurrent("");
-    return true;
-  }
-
-  async function run(work: () => Promise<void>, verify = true) {
-    setBusy(true);
-    setMessage("");
-    try {
-      if (verify && Date.now() >= verifiedUntil) {
-        if (!(await verifyPassword())) return;
-      }
-      await work();
-    } catch (e) {
-      if (verify) {
-        setVerifiedUntil(0);
-        setKey("");
-      }
-      setMessage((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
   async function logout(all: boolean) {
     await authRequest(all ? "logout-all" : "logout", {});
     broadcastLogout();
   }
-  function accessKey(action: "rotate" | "reveal") {
-    void run(async () => {
-      const result = await authRequest<{ key: string }>(`key/${action}`, {});
-      setKey(result.key);
-    });
-  }
-  const feedback = message && <p role="status">{message}</p>;
-  const verification = !verifiedUntil && (
-    <Field className="gap-1.5" data-invalid={invalidPassword}>
-      <FieldLabel htmlFor="current-password">Current password</FieldLabel>
-      <Input
-        id="current-password"
-        type="password"
-        autoComplete="current-password"
-        required
-        aria-invalid={invalidPassword}
-        aria-describedby={
-          invalidPassword ? "current-password-error" : undefined
-        }
-        value={current}
-        onChange={(e) => {
-          setCurrent(e.target.value);
-          setInvalidPassword(false);
-        }}
-      />
-      {invalidPassword && (
-        <FieldError id="current-password-error">
-          Your current password is incorrect. Try again.
-        </FieldError>
-      )}
-    </Field>
-  );
   return (
     <section className="owner-security">
       <MobilePanel variant="list" asChild>
@@ -226,12 +84,7 @@ export function Security() {
           type="single"
           collapsible
           disabled={busy}
-          onValueChange={() => {
-            setMessage("");
-            setKey("");
-            setCurrent("");
-            setInvalidPassword(false);
-          }}
+          onValueChange={reset}
         >
           <SecurityRow
             title="Change username"
@@ -307,68 +160,6 @@ export function Security() {
               >
                 Save new password
               </Button>
-              {feedback}
-            </form>
-          </SecurityRow>
-          <SecurityRow title="Manage API key" icon={KeyRound}>
-            <p>
-              Use this key to connect integrations and MCP clients to Crate
-              Digger.
-            </p>
-            {owner?.legacy_key_ignored && (
-              <p>
-                The legacy environment or mounted key is ignored after
-                migration. Remove that input from your deployment.
-              </p>
-            )}
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                accessKey("reveal");
-              }}
-            >
-              {verification}
-              {key && (
-                <Input aria-label="Integration API key" readOnly value={key} />
-              )}
-              <div className="security-actions">
-                {key ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="primary"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(async () => {
-                          await navigator.clipboard.writeText(key);
-                          setMessage("Copied.");
-                        })
-                      }
-                    >
-                      Copy API key
-                    </Button>
-                    <Button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setKey("")}
-                    >
-                      Hide API key
-                    </Button>
-                  </>
-                ) : (
-                  <Button variant="primary" disabled={busy}>
-                    Reveal API key
-                  </Button>
-                )}
-                <ConfirmAction
-                  disabled={busy}
-                  trigger="Regenerate API key"
-                  title="Regenerate API key?"
-                  description="The current key will stop working immediately. Update your API and MCP clients with the new key to reconnect."
-                  action="Regenerate"
-                  onConfirm={() => accessKey("rotate")}
-                />
-              </div>
               {feedback}
             </form>
           </SecurityRow>

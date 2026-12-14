@@ -16,10 +16,11 @@ import { showErrorToast } from "@/components/error-toast";
 import { ArtistLinks } from "@/components/artist-links";
 import { ProviderIcon } from "@/components/provider-icon";
 import { TrackTitle } from "@/components/track-title";
-import { SetLink } from "@/components/set-link";
+import { MobileSetList, SetLink } from "@/components/set-link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, type InfiniteData } from "@tanstack/react-query";
 import {
+  isPlayable,
   PlayerProviderLink,
   TrackPlaybackButton,
   usePlayerLink,
@@ -29,6 +30,7 @@ import { FeedbackActions } from "@/components/feedback-actions";
 import { api, json, queryClient } from "@/lib/api";
 import { dateLabel } from "@/lib/format";
 import type {
+  Appearance,
   Person,
   PersonProfile,
   Queue,
@@ -911,7 +913,68 @@ export function TrackList({
     </>
   );
 }
+
+function RelatedSets({
+  appearances,
+  signals = [],
+}: {
+  appearances: Appearance[];
+  signals?: NonNullable<Track["facts"]>["signals"];
+}) {
+  const mobile = useMobile();
+  const known = signals.filter((signal) => signal.value != null);
+  const subtitle = known
+    .map(({ source, name, label, value }) => {
+      const provider =
+        name === "plays" ? source : label.match(/^(.+) plays$/i)?.[1];
+      if (!provider) return `${value} ${label}`;
+      const display =
+        provider === "1001tracklists" ? "1001Tracklists" : provider;
+      return `${value} ${value === 1 ? "play" : "plays"} on ${display}`;
+    })
+    .join(" · ");
+  return (
+    <InspectorSection
+      panel
+      value="Related sets"
+      title={
+        mobile && appearances.length === 1 ? "Related set" : "Related sets"
+      }
+      className="fact-section"
+      count={mobile && appearances.length > 1 ? appearances.length : undefined}
+      subtitle={mobile && subtitle}
+    >
+      {!appearances.length ? (
+        <EmptyState compact>
+          <p>No set details available yet.</p>
+        </EmptyState>
+      ) : mobile ? (
+        <MobileSetList items={appearances} />
+      ) : (
+        <ul className="list-disc space-y-3 pl-5">
+          {appearances.map((item, index) => (
+            <li key={index}>
+              <SetLink item={item} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {!mobile && !!known.length && (
+        <dl className="profile-metadata">
+          {known.map((signal) => (
+            <div key={signal.label}>
+              <dt>{signal.label}:</dt>
+              <dd>{signal.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </InspectorSection>
+  );
+}
+
 function DetailSkeleton() {
+  const mobile = useMobile();
   return (
     <MobilePanel variant="stack" asChild>
       <Accordion
@@ -922,15 +985,24 @@ function DetailSkeleton() {
         inert
       >
         <InspectorSection panel title="Related sets" className="fact-section">
-          <ul className="list-disc space-y-3 pl-5">
+          <ul data-mobile-rows className="list-disc space-y-3 pl-5">
             {[0, 1, 2].map((row) => (
               <li key={row}>
-                <Skeleton className="h-5 w-full" />
+                {mobile ? (
+                  <div className="set-row">
+                    <div className="w-full space-y-1">
+                      <Skeleton className="h-5 w-3/4" />
+                      <Skeleton className="h-4 w-1/2" />
+                    </div>
+                  </div>
+                ) : (
+                  <Skeleton className="h-5 w-full" />
+                )}
               </li>
             ))}
           </ul>
         </InspectorSection>
-        <InspectorSection panel title="Credits" className="track-credits">
+        <InspectorSection panel rows title="Credits" className="track-credits">
           {[0, 1, 2].map((row) => (
             <div className="credit-line" key={row}>
               <Skeleton className="portrait size-7" />
@@ -943,7 +1015,7 @@ function DetailSkeleton() {
           title="Related tracks"
           className="related-tracks"
         >
-          <ul className="related-track-cards">
+          <ul data-mobile-rows className="related-track-cards">
             {[0, 1, 2].map((row) => (
               <MediaCard
                 layout="compact"
@@ -983,7 +1055,7 @@ function DetailHeadingSkeleton() {
 
 export function Inspector({
   section = "all",
-  showPlayingReview = false,
+  onPlayTrack,
   onPlayingTrack,
   library,
   onPerson,
@@ -992,8 +1064,8 @@ export function Inspector({
   library: LibraryState;
   onPerson: (id: number) => void;
   play: (track: Track, tracks: Track[]) => void;
-  section?: "all" | "heading" | "facts";
-  showPlayingReview?: boolean;
+  section?: "all" | "heading" | "card" | "facts";
+  onPlayTrack?: () => void;
   onPlayingTrack?: (track: Track) => void;
 }) {
   const incoming = useMemo(
@@ -1009,11 +1081,15 @@ export function Inspector({
   // Keep the previous title, artwork and facts together until the next response
   // is complete. A loading skeleton between them creates two visible swaps.
   const shown =
-    section !== "heading" && library.detail.isPending && settled.data
+    (section === "all" || section === "facts") &&
+    library.detail.isPending &&
+    settled.data
       ? settled
       : incoming;
   const track = shown.track;
-  const playerLink = usePlayerLink(onPlayingTrack ? track : null);
+  const { link: playerLink, preview } = usePlayerLink(
+    onPlayingTrack ? track : null,
+  );
   if (!track)
     return (library.listPending || library.tracks?.length) && !library.error ? (
       <div id="detail" aria-busy="true">
@@ -1072,10 +1148,11 @@ export function Inspector({
     return credits;
   }
   const credits = trackCredits();
-  const renderProviderLinks = () => (
+  const renderProviderLinks = (caption?: string) => (
     <div className="detail-providers mb-2 flex min-h-9 items-center">
-      {playerLink && <PlayerProviderLink link={playerLink} />}
-      {!detail && !shown.error ? (
+      {caption && <small className="text-muted-foreground">{caption}</small>}
+      {playerLink && <PlayerProviderLink link={playerLink} preview={preview} />}
+      {!detail && !shown.error && section !== "card" ? (
         <div className="flex gap-1" aria-hidden="true">
           {[0, 1, 2].map((provider) => (
             <Skeleton key={provider} className="size-9" />
@@ -1100,6 +1177,9 @@ export function Inspector({
                   >
                     <ExternalLink
                       href={link.url}
+                      aria-description={
+                        link.playback_mode === "preview" ? "Preview" : undefined
+                      }
                       aria-label={`Open ${track.title} in ${label}`}
                     >
                       <ProviderIcon provider={link.provider} />
@@ -1113,7 +1193,7 @@ export function Inspector({
       <DownloadShortcut
         track={{ ...track, review: detail?.review ?? track.review }}
       />
-      {!showPlayingReview &&
+      {section === "all" &&
         track.track_id !== library.playbackTrack?.track_id &&
         !track.owned &&
         !detail?.owned && (
@@ -1123,38 +1203,8 @@ export function Inspector({
         )}
     </div>
   );
-  const renderRelatedSets = () => (
-    <InspectorSection panel title="Related sets" className="fact-section">
-      {!appearances.length && (
-        <EmptyState compact>
-          <p>No set details available yet.</p>
-        </EmptyState>
-      )}
-      {!!appearances.length && (
-        <ul className="list-disc space-y-3 pl-5">
-          {appearances.map((item, index) => (
-            <li key={index}>
-              <SetLink item={item} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {facts.signals?.some((signal) => signal.value != null) && (
-        <dl className="profile-metadata">
-          {facts.signals
-            .filter((signal) => signal.value != null)
-            .map((signal) => (
-              <div key={signal.label}>
-                <dt>{signal.label}:</dt>
-                <dd>{signal.value}</dd>
-              </div>
-            ))}
-        </dl>
-      )}
-    </InspectorSection>
-  );
   const renderCredits = () => (
-    <InspectorSection panel title="Credits" className="track-credits">
+    <InspectorSection panel rows title="Credits" className="track-credits">
       {[...credits].map(([id, { person, roles }]) => (
         <div key={id} className="credit-line">
           <a
@@ -1190,18 +1240,9 @@ export function Inspector({
       ))}
     </InspectorSection>
   );
-  const renderDetailHeading = () => (
-    <div id="detail-heading" className="detail-heading">
-      {section === "heading" ? (
-        <PlayingArtwork track={track} />
-      ) : (
-        <Cover track={track} className="hero-cover" />
-      )}
-      <div
-        className="detail-identity"
-        id={onPlayingTrack ? "playing" : undefined}
-      >
-        {renderProviderLinks()}
+  const renderDetailHeading = () => {
+    const identity = (
+      <>
         <h2>
           {onPlayingTrack ? (
             <button type="button" onClick={() => onPlayingTrack(track)}>
@@ -1214,16 +1255,68 @@ export function Inspector({
         <p className="text-muted-foreground">
           <ArtistLinks track={track} detail={detail} onPerson={onPerson} />
         </p>
-        <TrackGenre
-          key={track.track_id}
-          trackId={track.track_id}
-          owned={!!(track.owned || detail?.owned)}
-          genre={detail ? detail.primary_genre : track.primary_genre}
+      </>
+    );
+    const genre = (
+      <TrackGenre
+        key={track.track_id}
+        trackId={track.track_id}
+        owned={!!(track.owned || detail?.owned)}
+        genre={detail ? detail.primary_genre : track.primary_genre}
+      />
+    );
+    if (section === "card") {
+      const playable = isPlayable(track);
+      const caption = onPlayTrack && !playable ? "No playback" : undefined;
+      return (
+        <MediaCard
+          id="detail-heading"
+          layout="cover"
+          data-size="featured"
+          artwork={
+            <>
+              <PlayingArtwork track={track} />
+              {onPlayTrack && playable && (
+                <TrackPlaybackButton
+                  track={track}
+                  position={0}
+                  subject="this track"
+                  onPlay={onPlayTrack}
+                />
+              )}
+            </>
+          }
+          identity={
+            <div id={onPlayingTrack ? "playing" : undefined}>{identity}</div>
+          }
+          summary={
+            <>
+              {genre}
+              {renderProviderLinks(caption)}
+            </>
+          }
         />
+      );
+    }
+    return (
+      <div id="detail-heading" className="detail-heading">
+        {section === "heading" ? (
+          <PlayingArtwork track={track} />
+        ) : (
+          <Cover track={track} className="hero-cover" />
+        )}
+        <div
+          className="detail-identity"
+          id={onPlayingTrack ? "playing" : undefined}
+        >
+          {renderProviderLinks()}
+          {identity}
+          {genre}
+        </div>
       </div>
-    </div>
-  );
-  if (section === "heading") return renderDetailHeading();
+    );
+  };
+  if (section === "heading" || section === "card") return renderDetailHeading();
   const renderDetailDisplay = () => (
     <div className="detail-display" inert={library.detail.isPending}>
       {section !== "facts" &&
@@ -1232,9 +1325,6 @@ export function Inspector({
         ) : (
           renderDetailHeading()
         ))}
-      {showPlayingReview && !track.owned && !detail?.owned && (
-        <ReviewActions track={track} library={library} labelled />
-      )}
       <div
         id="detail-content"
         className="detail-content mt-7 space-y-7"
@@ -1263,7 +1353,7 @@ export function Inspector({
               }
               className="detail-ready"
             >
-              {renderRelatedSets()}
+              <RelatedSets appearances={appearances} signals={facts.signals} />
               {!!credits.size && renderCredits()}
               {!!detail.related_tracks?.length && (
                 <InspectorSection
@@ -1272,7 +1362,7 @@ export function Inspector({
                   className="related-tracks"
                   help="Tracks in your collection that also appear in these sets."
                 >
-                  <ul className="related-track-cards">
+                  <ul data-mobile-rows className="related-track-cards">
                     {detail.related_tracks.map((related) => (
                       <MediaCard
                         layout="compact"
@@ -1294,7 +1384,7 @@ export function Inspector({
                 </InspectorSection>
               )}
               {!!facts.charts?.length && (
-                <InspectorSection panel title="Charts and playlists">
+                <InspectorSection panel rows title="Charts and playlists">
                   {facts.charts.map((chart) => (
                     <p key={chart}>{chart}</p>
                   ))}

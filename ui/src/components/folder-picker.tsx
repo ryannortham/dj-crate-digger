@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Folder, FolderOpen, LoaderCircle } from "lucide-react";
 import { api } from "@/lib/api";
@@ -9,6 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { MobileListRow } from "@/components/mobile-list-row";
 import { useMobile } from "@/hooks/use-mobile";
+import { pageState } from "@/hooks/use-phone-navigation";
 import {
   MobilePanel,
   ScreenDialogContent,
@@ -16,6 +17,7 @@ import {
 } from "@/components/screen";
 
 type Directory = { name: string; path: string };
+export const RevealFolderTrigger = createContext<(() => void) | null>(null);
 interface FolderListing {
   path: string;
   parent: string | null;
@@ -38,8 +40,15 @@ export function FolderPicker({
   );
   const triggerRef = useRef<HTMLButtonElement>(null);
   const restoringFocus = useRef(false);
-  const [path, setPath] = useState<string>();
-  const [back, setBack] = useState<string>();
+  // Back from Settings can remount this dialog before its parent panel is open.
+  const revealTrigger = useContext(RevealFolderTrigger);
+  useEffect(() => {
+    if (compact && open) revealTrigger?.();
+  }, [compact, open, revealTrigger]);
+  const [folder, setFolder] = useState(() =>
+    compact && open ? pageState()?.folder : undefined,
+  );
+  const { path, back } = folder ?? {};
   const query = useQuery({
     queryKey: [
       "connection-folders",
@@ -61,18 +70,16 @@ export function FolderPicker({
     refetchOnWindowFocus: false,
   });
   const navigate = (next: string) => {
-    setBack(query.data?.path);
-    setPath(next);
+    const folder = { path: next, back: query.data?.path };
+    setFolder(folder);
+    if (compact) history.replaceState({ ...pageState(), folder }, "");
   };
   return (
     <Dialog
       open={open}
       onOpenChange={(value) => {
         setOpen(value);
-        if (value) {
-          setPath(undefined);
-          setBack(undefined);
-        }
+        if (value) setFolder(undefined);
       }}
     >
       <DialogTrigger asChild>

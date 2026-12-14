@@ -88,6 +88,8 @@ function show(
   vi.stubGlobal(
     "fetch",
     vi.fn(async (path: string, options: RequestInit) => {
+      if (path === "/api/auth/state")
+        return Response.json({ authenticated: true, username: "owner" });
       if (path === "/api/integrations")
         return Response.json(integrations ?? rows);
       if (path === "/api/settings" && options?.method !== "PATCH")

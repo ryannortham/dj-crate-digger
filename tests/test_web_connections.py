@@ -7,7 +7,7 @@ from auth_helpers import create_owner_app as create_app
 from conftest import choose_setting
 from playwright.sync_api import expect
 from test_web_browser import open_app
-from web_helpers import fulfil_web_response
+from web_helpers import check_phone_brand, fulfil_web_response
 
 from crate_digger.app.config import AppConfig, load_config
 from crate_digger.app.services import Services
@@ -166,10 +166,15 @@ def test_provider_sign_ins_do_not_disable_other_connections(browser_page, tmp_pa
     page.get_by_role("button", name="Connections", exact=True).click()
     tidal = page.get_by_role("group", name="Tidal", exact=True)
     soundcloud = page.get_by_role("group", name="SoundCloud", exact=True)
+    page.set_viewport_size({"width": 320, "height": 1000})
     for card, name in [(tidal, "Tidal"), (soundcloud, "SoundCloud")]:
         summary = card.get_by_role("button", name=f"{name} settings", exact=True)
         expect(summary).to_have_attribute("aria-expanded", "false")
+        status = summary.get_by_text("Signed out", exact=True)
+        expect(status).to_be_visible()
+        assert status.evaluate("node => node.scrollWidth <= node.clientWidth")
         summary.click()
+    page.set_viewport_size({"width": 390, "height": 1000})
     width_before = tidal.get_by_role("button", name="Sign in to Tidal", exact=True).bounding_box()[
         "width"
     ]
@@ -217,7 +222,7 @@ def open_connections(page):
     page.get_by_role(
         "button" if page.viewport_size["width"] <= 850 else "tab", name="Connections", exact=True
     ).click()
-    expect(page.locator(".connection-editor")).to_have_count(4)
+    expect(page.locator(".connection-editor")).to_have_count(5)
     expect(page.locator('[data-slot="accordion-trigger"]')).to_have_count(0)
     expect(page.get_by_role("heading", name="Tracklist discovery", exact=True)).to_have_count(0)
     expect(page.get_by_label("Configure 1001tracklists", exact=True)).to_have_count(0)
@@ -254,6 +259,12 @@ def test_browser_edits_and_reloads_configuration_through_real_api(browser_page, 
         browser_page.route("**/*", route)
         browser_page.goto("http://fixture.test/?view=connections")
 
+        mcp = browser_page.get_by_role("heading", name="MCP API key", exact=True)
+        expect(mcp).to_be_visible()
+        expect(mcp.locator('[data-connection-logo="mcp"]')).to_be_visible()
+        expect(browser_page.get_by_role("button", name="Reveal API key")).to_be_visible()
+        expect(browser_page.get_by_label("Crate Digger password", exact=True)).to_have_value("")
+        expect(browser_page.get_by_role("textbox", name="Integration API key")).to_have_count(0)
         collection = browser_page.get_by_role("group", name="rekordbox", exact=True)
         expect(collection.locator(".connection-field")).to_have_count(2)
         expect(collection.get_by_label("Database folder", exact=True)).to_be_visible()
@@ -283,7 +294,7 @@ def test_browser_edits_and_reloads_configuration_through_real_api(browser_page, 
             .sources["1001tracklists"]
             .model_dump(exclude={"max_tracklists_per_search"})
         )
-        browser_page.get_by_role("tab", name="General", exact=True).click()
+        browser_page.get_by_role("tab", name="Discovery", exact=True).click()
         group = browser_page.get_by_role("radiogroup", name="Sets per artist", exact=True)
         expect(
             browser_page.locator('.discovery-settings [data-slot="button-group"]').first
@@ -403,6 +414,16 @@ def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page):
     folders = dialog.get_by_role("list", name="Folders")
     expect(folders).to_have_attribute("data-mobile-panel", "list")
     assert folders.get_by_role("button", name="Open Backups").bounding_box()["height"] >= 56
+    dialog.get_by_role("button", name="Open New library", exact=True).click()
+    selected = dialog.get_by_role("navigation", name="Folder path")
+    expect(selected).to_contain_text("New library")
+    check_phone_brand(dialog)
+    dialog.get_by_role("button", name="Settings", exact=True).click()
+    expect(page.get_by_role("navigation", name="Settings sections")).to_be_visible()
+    expect(dialog).to_be_hidden()
+    page.go_back()
+    expect(selected).to_contain_text("New library")
+    expect(dialog.get_by_text("No subfolders.", exact=True)).to_be_visible()
     page.go_back()
     expect(dialog).to_be_hidden()
     expect(trigger).to_be_focused()

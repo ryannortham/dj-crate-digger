@@ -71,6 +71,9 @@ it("expands all four completed download stages with the saved audio details", ()
   expect(trace).toHaveTextContent("Received audio from Tidal · 8.1 MB");
   expect(trace).toHaveTextContent("AAC · 44.1 kHz · 8.1 MB · 3:21");
   expect(trace).toHaveTextContent(receipt);
+  expect(trace.querySelector("[data-genre-tag]")).toHaveTextContent(
+    "Drum & Bass",
+  );
   expect(trace).toHaveTextContent(
     "Saved file verified at the download location",
   );
@@ -136,6 +139,9 @@ it.each(["succeeded", "running", "failed"] as const)(
       within(trace).getByRole("button", { name: "Imported and tagged" }),
     );
     expect(trace).toHaveTextContent(receipt);
+    expect(trace.querySelector("[data-genre-tag]")).toHaveTextContent(
+      "Drum & Bass",
+    );
     if (status === "failed") {
       expect(
         within(trace).getByRole("button", {

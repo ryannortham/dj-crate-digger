@@ -22,7 +22,6 @@ import {
 
 function listeningMode(track: Track) {
   if (!isPlayable(track)) return "No playback";
-  if (primaryProviderLink(track)?.playback_mode === "preview") return "Preview";
 }
 
 type LibraryTrackRowProps = {
@@ -218,6 +217,9 @@ export function LibraryTrackRow(props: LibraryTrackRowProps) {
               <Button variant="ghost" size="icon" className="size-9" asChild>
                 <ExternalLink
                   href={provider.url}
+                  aria-description={
+                    provider.playback_mode === "preview" ? "Preview" : undefined
+                  }
                   aria-label={`Open ${track.title} in ${label}`}
                 >
                   <ProviderIcon provider={provider.provider} />

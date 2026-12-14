@@ -80,9 +80,8 @@ it("uses recorded download receipts to explain each trace stage", () => {
   const stages = downloadRun(job).progress!.stages;
   expect(stages[0].detail).toContain("Tidal · 8.1 MB");
   expect(stages[1].detail).toContain("AAC · 44.1 kHz · 8.1 MB · 3:21");
-  expect(stages[2].detail).toContain(
-    "Genre: Drum & Bass. Saved to /music/Artist - Song.m4a",
-  );
+  expect(stages[2].genre).toBe("Drum & Bass");
+  expect(stages[2].detail).toBe("Saved to /music/Artist - Song.m4a");
   expect(stages[3].detail).toContain("Saved file verified");
   const waiting = downloadRun({ ...job, status: "running", detail: {} })
     .progress!.stages;

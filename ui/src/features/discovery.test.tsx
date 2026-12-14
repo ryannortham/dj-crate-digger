@@ -71,7 +71,15 @@ async function respond(index: number, error?: string) {
 
 it("preserves custom values on visits and only patches the corrected exploration choice", async () => {
   const view = await mount();
-  expect(screen.getByRole("heading", { name: "Discovery" })).toBeVisible();
+  expect(
+    screen.queryByRole("heading", { name: "Discovery" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: "Explore", level: 2 }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Popularity", level: 2 }),
+  ).toBeVisible();
   expect(screen.getAllByRole("radiogroup")).toHaveLength(2);
   expect(screen.queryByRole("slider")).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();

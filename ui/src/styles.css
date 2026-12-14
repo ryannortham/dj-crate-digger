@@ -43,6 +43,7 @@
   --item-title: 1rem;
   --item-subtitle: 0.875rem;
   --caption: 0.8125rem;
+  --genre-label-line: 1.125rem;
   --item-gap: --spacing(3);
   --item-inset: --spacing(2);
   --motion-fast: 120ms;
@@ -466,6 +467,7 @@ main.library-view {
 #workspace {
   margin-top: 0;
 }
+#workspace[data-view="appearance"],
 #workspace[data-view="discovery"] {
   max-width: 760px;
 }
@@ -809,11 +811,6 @@ main.library-view {
 }
 .run-progress {
   margin: 16px 0;
-}
-.shortcut-list {
-  display: grid;
-  grid-template-columns: 100px 1fr;
-  gap: 16px;
 }
 .people-directory {
   container: people-layout / inline-size;
@@ -2494,6 +2491,10 @@ main:has(#workspace[data-view="dig"]) {
     --workspace-gutter: --spacing(4);
     --track-row-inset: 0px;
     --review-actions-width: 6rem;
+  }
+  [data-genre-tag] {
+    font-size: var(--caption);
+    line-height: var(--genre-label-line);
   }
   .topbar {
     height: 52px;
@@ -4396,6 +4397,14 @@ button.profile-track-select::after {
     --mobile-brand-size: --spacing(5);
     --mobile-brand-space: calc(var(--mobile-brand-size) + var(--item-gap));
   }
+  .mobile-settings-trigger {
+    width: var(--touch-target);
+    height: var(--touch-target);
+    margin-inline-end: calc(
+      (var(--mobile-brand-size) - var(--touch-target)) / 2
+    );
+    z-index: 1;
+  }
   .mobile-brand-mark {
     width: var(--mobile-brand-size);
     height: var(--mobile-brand-size);
@@ -4404,15 +4413,15 @@ button.profile-track-select::after {
   .workspace-header {
     min-height: calc(var(--touch-target) + 2 * var(--header-inset));
   }
-  .workspace-header > .mobile-brand-mark,
-  .selection-screen > .mobile-brand-mark,
+  .workspace-header > :is(.mobile-settings-trigger, .mobile-brand-mark),
+  .selection-screen > :is(.mobile-settings-trigger, .mobile-brand-mark),
   .app-error .mobile-brand-mark {
     position: absolute;
     inset-inline-end: var(--workspace-gutter);
     top: calc(var(--header-inset) + var(--touch-target) / 2);
     translate: 0 -50%;
   }
-  .selection-screen > .mobile-brand-mark,
+  .selection-screen > :is(.mobile-settings-trigger, .mobile-brand-mark),
   .app-error .mobile-brand-mark {
     margin-top: env(safe-area-inset-top);
   }

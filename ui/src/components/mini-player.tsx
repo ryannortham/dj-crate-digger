@@ -32,11 +32,12 @@ export function MiniPlayer({
         className="mini-identity"
         onClick={onOpen}
         aria-label={`Now playing: ${track.title}`}
+        // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- ARIA 1.3 global description.
+        aria-description={preview ? "Preview" : undefined}
       >
         <TrackIdentity
           track={track}
           artworkClassName="player-cover"
-          playbackLabel={preview ? "Preview" : undefined}
           id="playing"
         />
       </Button>

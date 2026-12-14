@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import type { FilterValue } from "@/lib/filters";
+import { GenreTag } from "@/components/genre-tag";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -34,20 +35,16 @@ export function FilterBar<Kind extends string>({
           </h2>
         )}
         {children}
-        {filters.map((filter, index) => (
-          <Badge
-            key={`${filter.kind}:${filter.value}`}
-            variant="secondary"
-            asChild
-          >
+        {filters.map((filter, index) => {
+          const key = `${filter.kind}:${filter.value}`;
+          const button = (
             <button
               type="button"
               data-kind={filter.kind}
               data-search={
                 (filter.kind === "contains" &&
                   filters.findIndex((item) => item.kind === "contains") ===
-                    index &&
-                  label !== "Activity filters") ||
+                    index) ||
                 undefined
               }
               className="min-w-0 max-w-full text-left hover:bg-secondary-hover"
@@ -60,8 +57,17 @@ export function FilterBar<Kind extends string>({
               </span>
               <X className="shrink-0" />
             </button>
-          </Badge>
-        ))}
+          );
+          return filter.kind === "genres" && filter.value !== "0" ? (
+            <GenreTag key={key} asChild>
+              {button}
+            </GenreTag>
+          ) : (
+            <Badge key={key} variant="secondary" asChild>
+              {button}
+            </Badge>
+          );
+        })}
       </div>
       {!!filters.length && (
         <Button

@@ -1,15 +1,17 @@
 import { Plug } from "lucide-react";
+import mcp from "@/assets/mcp.svg";
 import openai from "@/assets/openai.svg";
 import rekordbox from "@/assets/rekordbox.svg";
 import { ProviderIcon } from "@/components/provider-icon";
 
+const logos = new Map([
+  ["mcp", mcp],
+  ["rekordbox", rekordbox],
+  ["openai_decisions", openai],
+]);
+
 export function ConnectionLogo({ name }: { name: string }) {
-  const logo =
-    name === "rekordbox"
-      ? rekordbox
-      : name === "openai_decisions"
-        ? openai
-        : undefined;
+  const logo = logos.get(name);
   if (logo)
     return (
       <span

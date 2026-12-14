@@ -1,6 +1,6 @@
 import { MobilePanel } from "@/components/screen";
 import { MobileRowContent } from "@/components/mobile-list-row";
-import { FolderPicker } from "@/components/folder-picker";
+import { FolderPicker, RevealFolderTrigger } from "@/components/folder-picker";
 import { CollectionHosts } from "@/features/collection-hosts";
 import { SetupChecklist, useSetup } from "@/components/setup";
 import { ConnectionLogo } from "@/components/connection-logo";
@@ -44,6 +44,7 @@ import { SettingChoices } from "@/components/setting-choices";
 import { Choice, Failure, Loading, SaveFeedback } from "@/components/shared";
 import { useMobile } from "@/hooks/use-mobile";
 import { useRuns } from "./runs";
+import { McpKey } from "./mcp-key";
 
 const keyOf = (item: Integration) => `${item.kind}/${item.name}`;
 function passwordPlaceholder(field: ConnectionField) {
@@ -420,15 +421,12 @@ function ConnectionEditor({
 }) {
   const compact = useMobile();
   const setup = useSetup(false);
-  const [expanded, setExpanded] = useState<boolean>();
-  const open =
-    expanded ??
-    !!setup.data?.setup?.steps.some(
-      (step) =>
-        !step.configured &&
-        step.kind === integration.kind &&
-        step.name === integration.name,
-    );
+  const defaultOpen = !!setup.data?.setup?.steps.some(
+    (step) =>
+      !step.configured &&
+      step.kind === integration.kind &&
+      step.name === integration.name,
+  );
   const connected = integration.connection?.connected;
   const status = !integration.enabled
     ? "Off"
@@ -436,7 +434,9 @@ function ConnectionEditor({
       ? "Enabled"
       : connected
         ? "Connected"
-        : "Sign in needed";
+        : integration.kind === "provider"
+          ? "Signed out"
+          : "Sign in needed";
   const icon =
     integration.kind === "downloader" ? (
       <Download className="size-6" />
@@ -444,32 +444,70 @@ function ConnectionEditor({
       <ConnectionLogo name={integration.name} />
     );
   return (
-    <FieldSet className="connection-editor" aria-labelledby={headingId}>
-      <div className="flex items-center gap-4">
-        {enabled && !compact && (
+    <ConnectionPanel
+      label={integration.label}
+      icon={icon}
+      status={status}
+      headingId={headingId}
+      defaultOpen={defaultOpen}
+      toggle={
+        enabled && (
           <ConnectionControl
             integration={integration}
             field={enabled}
             invalidate={invalidate}
-            header
+            header={!compact}
           />
-        )}
+        )
+      }
+    >
+      {children}
+    </ConnectionPanel>
+  );
+}
+
+function ConnectionPanel({
+  label,
+  icon,
+  status,
+  headingId,
+  defaultOpen = false,
+  toggle,
+  unmountOnClose = false,
+  children,
+}: {
+  label: string;
+  icon: ReactNode;
+  status: string;
+  headingId: string;
+  defaultOpen?: boolean;
+  toggle?: ReactNode;
+  unmountOnClose?: boolean;
+  children: ReactNode;
+}) {
+  const compact = useMobile();
+  const [expanded, setExpanded] = useState<boolean>();
+  const open = !compact || (expanded ?? defaultOpen);
+  return (
+    <FieldSet className="connection-editor" aria-labelledby={headingId}>
+      <div className="flex items-center gap-4">
+        {!compact && toggle}
         <h3
           id={headingId}
           className="flex min-w-0 items-center gap-3 text-lg font-semibold"
-          aria-label={compact ? integration.label : undefined}
+          aria-label={compact ? label : undefined}
         >
           {compact ? (
             <Button
               variant="ghost"
-              aria-label={`${integration.label} settings`}
+              aria-label={`${label} settings`}
               aria-expanded={open}
               aria-controls={`${headingId}-fields`}
               data-mobile-trigger
               onClick={() => setExpanded(!open)}
             >
               <MobileRowContent leading={icon} trailing={status}>
-                {integration.label}
+                {label}
               </MobileRowContent>
               <ChevronDown
                 className="size-4 text-muted-foreground"
@@ -479,24 +517,38 @@ function ConnectionEditor({
           ) : (
             <>
               {icon}
-              {integration.label}
+              {label}
             </>
           )}
         </h3>
       </div>
-      <FieldGroup id={`${headingId}-fields`} hidden={compact && !open}>
-        {enabled && compact && (
-          <ConnectionControl
-            integration={integration}
-            field={enabled}
-            invalidate={invalidate}
-          />
-        )}
-        {children}
+      <FieldGroup id={`${headingId}-fields`} hidden={!open}>
+        {compact && toggle}
+        <RevealFolderTrigger value={open ? null : () => setExpanded(true)}>
+          {(open || !unmountOnClose) && children}
+        </RevealFolderTrigger>
       </FieldGroup>
     </FieldSet>
   );
 }
+
+function McpConnection() {
+  const compact = useMobile();
+  return (
+    <div className="connection-section">
+      <ConnectionPanel
+        label={compact ? "MCP" : "MCP API key"}
+        icon={<ConnectionLogo name="mcp" />}
+        status="API key"
+        headingId="mcp-connection-heading"
+        unmountOnClose
+      >
+        <McpKey />
+      </ConnectionPanel>
+    </div>
+  );
+}
+
 function ConnectionForm({
   integration,
   result,
@@ -729,6 +781,7 @@ export function Connections() {
             <DownloadConnections integrations={query.data} />
           </>
         )}
+        <McpConnection />
       </MobilePanel>
     </MobilePanel>
   );

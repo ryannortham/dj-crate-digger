@@ -12,7 +12,7 @@ from web_helpers import (
 )
 
 
-def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
+def open_review_page(browser, *, phone=False, people=False, auth_on_track=None, second_links=None):
     context = browser.new_context(
         viewport={"width": 390 if phone else 1440, "height": 844 if phone else 1000},
         is_mobile=phone,
@@ -39,6 +39,8 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
         }
         for index in range(1, 13)
     ]
+    if second_links:
+        items[1]["links"] = second_links
     verdicts = {}
     reviews = []
     provider_requests = []
@@ -255,21 +257,42 @@ def test_phone_reviews_are_explicit_and_can_be_cleared(web_browser):
     expect(action.locator(".lucide-circle-minus")).to_be_visible()
     action.click()
     expect(action).to_have_attribute("aria-pressed", "true")
+    expect(action).to_have_text("Pass")
     assert verdicts[1] == "dismiss"
     action.click()
     expect(action).to_have_attribute("aria-pressed", "false")
     assert verdicts[1] is None
     page.locator("#close-detail").click()
     expect(page.locator("#inspector")).to_be_hidden()
+    page.set_viewport_size({"width": 320, "height": 640})
     page.locator(".row-details").nth(1).click()
-    expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
-    like = page.get_by_role("button", name="Like Track 2", exact=True)
-    expect(like).to_have_text("Like")
-    assert like.bounding_box()["height"] >= 44
-    with page.expect_response("**/api/tracks/2/review"):
-        like.click()
-    expect(like).to_have_attribute("aria-pressed", "true")
-    assert verdicts[2] == "up"
+    sheet = page.get_by_role("dialog", name="Track details", exact=True)
+    expect(sheet.get_by_text("No playback", exact=True)).to_be_visible()
+    expect(sheet.get_by_role("button", name="Play this track", exact=True)).to_have_count(0)
+    expect(sheet.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
+    actions = sheet.locator("#sheet-embed .review-actions button")
+    labels = ["Dislike", "Pass", "Like"]
+    expect(actions).to_have_text(labels)
+    page.evaluate("document.fonts.ready")
+    measure = "buttons => buttons.map(b => b.getBoundingClientRect().toJSON())"
+    before = actions.evaluate_all(measure)
+    assert all(b["width"] >= 44 and b["height"] >= 44 for b in before)
+    assert max(b["width"] for b in before) - min(b["width"] for b in before) < 1
+    assert len({b["top"] for b in before}) == 1
+    for label, verdict in [
+        ("Dislike", "down"),
+        ("Dislike", None),
+        ("Pass", "dismiss"),
+        ("Pass", None),
+        ("Like", "up"),
+    ]:
+        action = sheet.get_by_role("button", name=f"{label} Track 2", exact=True)
+        with page.expect_response("**/api/tracks/2/review"):
+            action.tap()
+        expect(action).to_have_attribute("aria-pressed", "true" if verdict else "false")
+        expect(actions).to_have_text(labels)
+        assert verdicts[2] == verdict
+        assert actions.evaluate_all(measure) == before
     assert verdicts[1] is None
     expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
     page.locator("#close-detail").click()

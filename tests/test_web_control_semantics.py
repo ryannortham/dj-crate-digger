@@ -2,7 +2,7 @@
 
 from playwright.sync_api import expect
 from test_web_people_tuning import mock_app
-from web_helpers import check_phone_brand
+from web_helpers import check_phone_brand, check_phone_navigation
 
 
 def test_settings_index_fits_and_supports_keyboard_and_back(browser_page):
@@ -10,11 +10,15 @@ def test_settings_index_fits_and_supports_keyboard_and_back(browser_page):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 945})
     mock_app(page)
-    library = page.get_by_role("navigation", name="Library")
-    settings = library.get_by_role("button", name="Settings", exact=True)
-    settings.click()
+    check_phone_navigation(page)
+    check_phone_brand(page)
+    settings = page.get_by_role("button", name="Settings", exact=True)
+    settings.press("Enter")
     index = page.get_by_role("navigation", name="Settings sections")
-    expect(index.get_by_role("button")).to_have_count(5)
+    expect(page.get_by_role("heading", level=1)).to_have_text("Crate Digger")
+    expect(index.get_by_role("button")).to_have_text(
+        ["Account", "Appearance", "Connections", "Discovery", "Grouping", "Logs"]
+    )
 
     # The fixed header and the scrollable body must use the same gutters,
     # including in browsers where the scrollbar would take up layout space.
@@ -34,26 +38,31 @@ def test_settings_index_fits_and_supports_keyboard_and_back(browser_page):
             const box = tab.getBoundingClientRect();
             return box.width >= 44 && box.height >= 44;
         })""")
-    first = index.get_by_role("button", name="General")
+    first = index.get_by_role("button", name="Account", exact=True)
     first.focus()
     first.press("Tab")
-    expect(index.get_by_role("button", name="Connections")).to_be_focused()
-    first.press("Enter")
-    expect(page.get_by_role("combobox", name="Popularity")).to_be_visible()
-    appearance = page.locator(".appearance-choice summary")
+    appearance = index.get_by_role("button", name="Appearance", exact=True)
+    expect(appearance).to_be_focused()
     appearance.press("Enter")
-    expect(page.get_by_role("radiogroup", name="Appearance")).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Appearance")
+    theme = page.get_by_role("radiogroup", name="Theme", exact=True)
+    expect(theme).to_be_visible()
+    expect(page.get_by_role("radiogroup", name="Accent colour", exact=True)).to_be_visible()
+    check_gutters(page.locator('[data-mobile-panel="content"]:has(#theme-heading)'))
+    check_gutters(page.locator('[data-mobile-panel="content"]:has(#accent-heading)'))
+    expect(page.get_by_role("combobox", name="Popularity")).to_have_count(0)
+    page.get_by_role("button", name="Back to settings").click()
+    index.get_by_role("button", name="Discovery", exact=True).click()
+    expect(page.get_by_role("combobox", name="Popularity")).to_be_visible()
+    expect(theme).to_have_count(0)
     discovery = page.locator('[data-mobile-panel="content"]:has(.discovery-settings)')
     check_gutters(discovery)
-    assert appearance.evaluate("""row => {
-        const body = document.querySelector('.discovery-settings').getBoundingClientRect();
-        const label = row.getBoundingClientRect();
-        return Math.abs(body.left - label.left) < 1 && Math.abs(body.right - label.right) < 1;
-    }""")
-    appearance.press("Space")
-    expect(page.get_by_role("radiogroup", name="Appearance")).to_be_hidden()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Discovery")
+    expect(page.get_by_role("heading", name="Discovery", exact=True)).to_have_count(1)
+    expect(page.get_by_text("Keyboard shortcuts", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Back to settings").click()
-    index.get_by_role("button", name="Account & sign-in").click()
+    first.click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Account")
     expect(index).to_be_hidden()
     password = page.get_by_role("button", name="Change password", exact=True)
     expect(password).to_have_attribute("aria-expanded", "false")
@@ -80,23 +89,29 @@ def test_settings_index_fits_and_supports_keyboard_and_back(browser_page):
     expect(page.get_by_label("New password", exact=True)).to_have_value("not-yet-saved")
     page.go_back()
     expect(index).to_be_visible()
-    for title in ("Connections", "Grouping", "Activity"):
+    for title in ("Connections", "Grouping", "Logs"):
         index.get_by_role("button", name=title).click()
         expect(page.get_by_role("heading", level=1)).to_have_text(title)
         check_phone_brand(page)
         page.get_by_role("button", name="Back to settings").click()
-    # Returning via the selected bottom tab should not insert a second index.
+    # Returning via the header logo should not insert a second index.
     first.click()
     expect(settings).to_have_attribute("aria-current", "page")
     expect(index).to_be_hidden()
-    settings.click()
+    settings.press("Space")
     expect(index).to_be_visible()
     page.get_by_role("button", name="Back", exact=True).click()
     expect(page.locator("#tracks")).to_be_visible()
 
     # Arriving directly at a section has no parent index to pop.
-    page.goto("http://crate.test/?view=discovery#token=fixture-only")
-    page.get_by_role("button", name="Back to settings").click()
-    expect(index).to_be_visible()
-    page.get_by_role("button", name="Back", exact=True).click()
-    expect(page.locator("#tracks")).to_be_visible()
+    for view, title in (
+        ("activity", "Logs"),
+        ("appearance", "Appearance"),
+        ("discovery", "Discovery"),
+    ):
+        page.goto(f"http://crate.test/?view={view}#token=fixture-only")
+        expect(page.get_by_role("heading", level=1)).to_have_text(title)
+        page.get_by_role("button", name="Back to settings").click()
+        expect(index).to_be_visible()
+        page.get_by_role("button", name="Back", exact=True).click()
+        expect(page.locator("#tracks")).to_be_visible()

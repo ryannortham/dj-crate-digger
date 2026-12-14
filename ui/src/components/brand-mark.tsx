@@ -1,16 +1,41 @@
+import { createContext, useContext } from "react";
 import favicon from "@/assets/favicon.svg?no-inline";
+import { Button } from "@/components/ui/button";
 import { useMobile } from "@/hooks/use-mobile";
 
-/** One decorative mark at the trailing edge of a phone screen. */
+export const SettingsNavigation = createContext<{
+  open: () => void;
+  active: boolean;
+} | null>(null);
+
+/** Only the signed-in phone workspace and its sheets can open Settings. */
 export function ScreenBrandMark({
   desktopClassName,
 }: {
   desktopClassName?: string;
 }) {
-  const className = useMobile()
-    ? "brand-logo mobile-brand-mark text-primary"
-    : desktopClassName;
-  return className ? <BrandMark className={className} /> : null;
+  const settings = useContext(SettingsNavigation);
+  if (!useMobile())
+    return desktopClassName ? <BrandMark className={desktopClassName} /> : null;
+  const mark = (
+    <BrandMark className="brand-logo mobile-brand-mark text-primary" />
+  );
+  if (!settings) return mark;
+  return (
+    <Button
+      type="button"
+      size="icon"
+      variant="ghost"
+      tooltip={false}
+      className="mobile-settings-trigger"
+      data-view="settings"
+      aria-label="Settings"
+      aria-current={settings.active ? "page" : undefined}
+      onClick={settings.open}
+    >
+      {mark}
+    </Button>
+  );
 }
 
 export function BrandMark({ className }: { className: string }) {
