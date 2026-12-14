@@ -67,11 +67,27 @@ def local_audio(page, source=None):
     return calls
 
 
+def settle(locator):
+    """Wait for finite animations to end and the element to hold still."""
+    locator.evaluate("""async el => {
+      let last = '';
+      for (let stable = 0; stable < 5;) {
+        await Promise.allSettled(document.getAnimations()
+          .filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished));
+        await new Promise(requestAnimationFrame);
+        const box = JSON.stringify(el.getBoundingClientRect());
+        stable = box === last ? stable + 1 : 0;
+        last = box;
+      }
+    }""")
+
+
 def check_phone_transport(page, action="Play"):
     expect(
         page.locator('[aria-label="Mute"], [aria-label="Unmute"], .volume-control')
     ).to_have_count(0)
     if page.locator('.now-playing-sheet[data-expanded="false"][data-inspecting="false"]').count():
+        settle(page.locator("#sheet-embed .player-sheet"))
         sleeve = page.locator("#sheet-embed .playing-art").locator(".hero-cover, .record-sleeve")
         widths = sleeve.evaluate_all("els => els.map(e => e.getBoundingClientRect().width)")
         assert max(widths) >= 120
@@ -744,6 +760,7 @@ def test_mobile_playback_icons_stay_centred_while_loading(browser_page):
     check_phone_transport(page, "Loading…")
     expect(full).to_have_css("opacity", "1")
     seek = page.locator("#sheet-embed .playback-slider").first
+    settle(seek)
     seek_box = seek.bounding_box()
     page.emulate_media(reduced_motion="reduce")
     expect(full.locator("svg")).to_have_css("animation-name", "none")
