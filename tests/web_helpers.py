@@ -19,6 +19,21 @@ def resize_and_settle(page, width, height):
     )
 
 
+def settle(locator):
+    """Wait for finite animations to end and the element to hold still."""
+    locator.evaluate("""async el => {
+      let last = '';
+      for (let stable = 0; stable < 5;) {
+        await Promise.allSettled(document.getAnimations()
+          .filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished));
+        await new Promise(requestAnimationFrame);
+        const box = JSON.stringify(el.getBoundingClientRect());
+        stable = box === last ? stable + 1 : 0;
+        last = box;
+      }
+    }""")
+
+
 def check_phone_navigation(page, *, downloads=False):
     """The bottom bar has three or four evenly spaced library destinations."""
     nav = page.get_by_role("navigation", name="Library")
@@ -50,6 +65,7 @@ def check_phone_brand(screen, *, centre=30, interactive=True):
     """Check the foreground page or sheet, even when its parent remains mounted."""
     mark = screen.locator(".mobile-brand-mark:visible")
     expect(mark).to_have_count(1)
+    settle(mark)
     # A failed SVG reference still gives the parent a box.
     expect(mark.locator("use")).to_be_visible()
     settings = screen.get_by_role("button", name="Settings", exact=True)

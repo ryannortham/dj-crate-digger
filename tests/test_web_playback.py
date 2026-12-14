@@ -6,7 +6,7 @@ import wave
 
 from playwright.sync_api import expect
 from test_web_browser import open_app
-from web_helpers import resize_and_settle
+from web_helpers import resize_and_settle, settle
 
 
 def item(track_id=1):
@@ -65,21 +65,6 @@ def local_audio(page, source=None):
 
     page.route("**/api/tracks/*/playback*", relay)
     return calls
-
-
-def settle(locator):
-    """Wait for finite animations to end and the element to hold still."""
-    locator.evaluate("""async el => {
-      let last = '';
-      for (let stable = 0; stable < 5;) {
-        await Promise.allSettled(document.getAnimations()
-          .filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished));
-        await new Promise(requestAnimationFrame);
-        const box = JSON.stringify(el.getBoundingClientRect());
-        stable = box === last ? stable + 1 : 0;
-        last = box;
-      }
-    }""")
 
 
 def check_phone_transport(page, action="Play"):
