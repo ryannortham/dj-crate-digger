@@ -98,13 +98,13 @@ const Security = lazy(pageLoaders.security);
 import { Dig, prefetchDig } from "@/features/dig";
 import { People, prefetchPeopleDirectory } from "@/features/people";
 import { Downloads, prefetchDownloads } from "@/features/downloads";
-function preloadView(view: View) {
+function preloadView(view: View, person?: number) {
   if (view === "dig") {
     void prefetchDig().catch(() => {});
     return;
   }
   if (view === "people") {
-    void prefetchPeopleDirectory().catch(() => {});
+    if (person === undefined) void prefetchPeopleDirectory().catch(() => {});
     return;
   }
   if (view === "downloads") {
@@ -472,7 +472,7 @@ function Workspace({
     );
   const navigate = useCallback(
     (target: View, person?: number, restoreTab = false) => {
-      preloadView(target);
+      preloadView(target, person);
       prefetch(target);
       navigateRoute(target, person, restoreTab);
     },

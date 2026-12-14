@@ -1,1 +1,0 @@
-import{n as e}from"./react-r8Fk7oDJ.js";import{ut as t}from"./skeleton-BdtBh3RS.js";import{K as n}from"./index-DtYW-ttz.js";var r=e();function i({className:e,...i}){return(0,r.jsx)(n,{className:t(`text-input-group`,e),...i})}export{i as t};
