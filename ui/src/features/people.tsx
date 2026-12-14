@@ -755,7 +755,6 @@ function Profile({
 }) {
   const alignCards = useAlignedMediaCards();
   const compact = useMobile();
-  const triggers = useRef(new Map<ProfileSection, HTMLButtonElement>());
   const query = useQuery({
     queryKey: ["people", id],
     queryFn: () => getProfile(id),
@@ -1077,26 +1076,6 @@ function Profile({
             >
               Artists
             </ScreenHeading>
-            <nav className="profile-jumps" aria-label="Jump to artist section">
-              {profileSections.map(([key, title]) => (
-                <Button
-                  key={key}
-                  variant="ghost"
-                  disabled={!person}
-                  onClick={() => {
-                    // An explicit jump wins over any pending scroll restoration.
-                    restored.current = true;
-                    const trigger = triggers.current.get(key);
-                    if (!expanded.includes(key)) trigger?.click();
-                    trigger?.focus({ preventScroll: true });
-                    trigger?.scrollIntoView({ block: "start" });
-                  }}
-                >
-                  <span className="sr-only">Go to </span>
-                  {key === "recommendations" ? "Tracks" : title}
-                </Button>
-              ))}
-            </nav>
           </header>
         </WorkspaceHeader>
       )}
@@ -1139,10 +1118,6 @@ function Profile({
                       title={section === "recommendations" ? "Tracks" : title}
                       count={person[section].total}
                       className={`profile-section profile-section-${section}`}
-                      triggerRef={(node) => {
-                        if (node) triggers.current.set(section, node);
-                        else triggers.current.delete(section);
-                      }}
                     >
                       <ProfileRows
                         id={id}

@@ -490,9 +490,7 @@ class Ranker:
                 "Conflicting reviews on equivalent tracks are excluded from learning; run identity repair --dry-run for details."
             )
         intent_spend: dict | None = None
-        candidates = [
-            tid for tid in self.corpus.candidates() if track_ids is None or tid in track_ids
-        ]
+        candidates = self.corpus.candidates(track_ids)
         eligible_ids = [tid for tid in candidates if not self.corpus.producer(tid)[0]]
         judged = self.judgements(eligible_ids) if self.judge else {}
         if intent and self.judge:

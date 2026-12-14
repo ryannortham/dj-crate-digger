@@ -7,7 +7,6 @@ import {
   useArtworkPending,
 } from "@/lib/artwork-pending";
 import { memo, useCallback, useState, useEffect, useRef } from "react";
-import type { CSSProperties } from "react";
 import type { Person, Track, PortraitCrop } from "@/lib/types";
 import { portraitPlacement } from "@/lib/portrait-crop";
 import { cn } from "@/lib/utils";
@@ -47,15 +46,10 @@ export function artworkSources(value?: string) {
           : [url];
 }
 const recovered = new Map<string, string | number>();
-function artworkStyle(name: string) {
-  let hash = 0;
-  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
-  return { "--art-hue": (hash >>> 0) % 360 } as CSSProperties;
-}
 
 export function PlayingArtwork({ track }: { track: Track }) {
   return (
-    <div className="playing-art" style={artworkStyle(track.title)}>
+    <div className="playing-art">
       <Cover track={track} className="hero-cover" />
       <div className="record-sleeve" aria-hidden="true">
         <BrandMark className="playing-art-mark" />
@@ -65,7 +59,6 @@ export function PlayingArtwork({ track }: { track: Track }) {
 }
 
 export const Artwork = memo(function Artwork({
-  name,
   url,
   className,
   pending = false,
@@ -77,7 +70,7 @@ export const Artwork = memo(function Artwork({
   visibilityRef?: React.Ref<HTMLSpanElement>;
   attribution?: string;
   pending?: boolean;
-  name: string;
+  name?: string;
   url?: string;
   className?: string;
 }) {
@@ -126,16 +119,9 @@ export const Artwork = memo(function Artwork({
         aria-hidden="true"
         data-face-aware={faceAware || undefined}
         data-artwork={ready ? "ready" : loading ? "loading" : "missing"}
-        style={artworkStyle(name)}
       >
-        <span>
-          {name
-            .trim()
-            .split(/\s+/)
-            .slice(0, 2)
-            .map((word) => word[0])
-            .join("")
-            .toUpperCase() || "?"}
+        <span className="artwork-fallback">
+          <BrandMark className="artwork-fallback-mark" />
         </span>
         {source && (
           <img

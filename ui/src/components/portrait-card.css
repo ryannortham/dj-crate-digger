@@ -36,12 +36,20 @@
   mask-image: linear-gradient(to right, black 65%, transparent);
 }
 .portrait-card-identity
-  .person-card-image[data-artwork="missing"]
-  > span:first-child {
+  .person-card-image:not([data-artwork="ready"])
+  > .artwork-fallback {
   display: grid;
   bottom: 20%;
-  font-size: 1.75rem;
   opacity: 0.65;
+}
+.portrait-card-identity
+  .person-card-image[data-artwork="loading"]
+  > .artwork-fallback {
+  opacity: 0.35;
+}
+.portrait-card-identity .artwork-fallback-mark {
+  width: 44%;
+  height: 44%;
 }
 .portrait-card-identity .portrait-card-name {
   width: 100%;

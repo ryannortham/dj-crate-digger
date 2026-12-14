@@ -269,7 +269,8 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     expect(app_page.get_by_role("status", name="Loading artist sections")).to_be_visible()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
     toolbar = app_page.locator(".workspace-header .artist-toolbar")
-    expect(toolbar.get_by_role("button", name="Go to Tracks")).to_be_disabled()
+    expect(toolbar.get_by_role("heading", name="Artists", exact=True)).to_be_visible()
+    expect(toolbar.get_by_role("button", name="Back", exact=True)).to_be_enabled()
     toolbar_box = toolbar.bounding_box()
     assert len(profiles) == 1
     portrait = app_page.locator(".mobile-profile-heading .person-card-image")
@@ -303,7 +304,6 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     app_page.get_by_role("button", name="Both", exact=True).click()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
     expect(app_page.get_by_role("status", name="Loading artist sections")).to_have_count(0)
-    expect(toolbar.get_by_role("button", name="Go to Tracks")).to_be_enabled()
     assert toolbar.bounding_box() == pytest.approx(toolbar_box, abs=1)
 
     for section, skeleton_box in skeleton_columns.items():
@@ -2073,7 +2073,7 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
     region = page.get_by_role("region", name="Tracks", exact=True)
     toolbar = page.locator(".workspace-header .artist-toolbar")
     toolbar_box = toolbar.bounding_box()
-    page.get_by_role("button", name="Go to Tracks").click()
+    region.scroll_into_view_if_needed()
     expect(region.locator(".phone-song")).to_have_count(3)
     region.get_by_role("button", name="Show all 45").click()
     region.locator(".phone-song").last.scroll_into_view_if_needed()

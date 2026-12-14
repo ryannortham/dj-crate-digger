@@ -1,5 +1,6 @@
 """Cache biographies for verified provider identities within the enrichment budget."""
 
+import json
 from datetime import UTC, datetime, timedelta
 
 from crate_digger.providers.lookups import lookups
@@ -28,24 +29,31 @@ def primary_providers(providers):
 def pending(db, provider, person_ids, force=False, *, providers=()):
     if not isinstance(provider, BiographyProvider):
         return {}
+    ids = list(dict.fromkeys(person_ids))
+    if not ids:
+        return {}
+    encoded = json.dumps(ids)
     with db.read() as conn:
         stored = {
             r["person_id"]: dict(r)
             for r in conn.execute(
-                "SELECT * FROM person_biographies WHERE provider=?", (provider.name,)
+                "SELECT * FROM person_biographies "
+                "WHERE provider=? AND person_id IN (SELECT value FROM json_each(?))",
+                (provider.name, encoded),
             )
         }
         identities = {
             r["person_id"]: r["external_id"]
             for r in conn.execute(
                 "SELECT person_id, external_id FROM person_artwork "
-                "WHERE provider=? AND external_id IS NOT NULL",
-                (provider.name,),
+                "WHERE provider=? AND external_id IS NOT NULL "
+                "AND person_id IN (SELECT value FROM json_each(?))",
+                (provider.name, encoded),
             )
         }
     return {
         pid: identities[pid]
-        for pid in dict.fromkeys(person_ids)
+        for pid in ids
         if pid in identities and due(stored.get(pid), identities[pid], provider.config, force)
     }
 

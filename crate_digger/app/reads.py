@@ -293,6 +293,16 @@ class LibraryReads:
 
     def recommendation_dates(self, conn):
         # Delivery receipts are written independently of catalogue revisions.
+        key = conn.execute(
+            "SELECT "
+            "(SELECT COALESCE(MAX(rowid), 0) FROM recommendation_exposures), "
+            "(SELECT COALESCE(MAX(rowid), 0) FROM person_searches), "
+            "(SELECT COALESCE(id, 0) FROM runs ORDER BY id DESC LIMIT 1), "
+            "(SELECT COALESCE(finished_at, '') FROM runs ORDER BY id DESC LIMIT 1)"
+        ).fetchone()
+        cached = getattr(self, "_recommendation_dates_cache", None)
+        if cached is not None and cached[0] == tuple(key):
+            return cached[1]
         dates: dict[int, str] = {}
         for exposure in conn.execute(
             "SELECT track_id, MIN(observed_at) AS recommended_at "
@@ -307,6 +317,7 @@ class LibraryReads:
             track_id = self.corpus.identity.representative[exposure["track_id"]]
             stamp = exposure["recommended_at"]
             dates[track_id] = min(dates.get(track_id, stamp), stamp)
+        self._recommendation_dates_cache = (tuple(key), dates)
         return dates
 
     def _load_listening(self, services, conn, people, settings):

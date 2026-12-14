@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from bisect import bisect_left
 from collections import Counter, defaultdict
 
 from crate_digger.db.settings import SettingsRepository
@@ -167,7 +168,10 @@ def profile(snapshot: dict | None, settings, excluded=()) -> dict:
         for t in tracks:
             recent[t] += weight
     cohorts = sorted({r["date_added"] for r in records if r["owned"] and r["date_added"]})
+    cohort_age = {cohort: len(cohorts) - i - 1 for i, cohort in enumerate(cohorts)}
     sizes = Counter(r["date_added"] for r in records if r["owned"])
+    total_sessions = max(sum(session_count.values()), 1)
+    dated_days = [group[0]["played_on"] for _, group in dated]
     role_tracks = defaultdict(set)
     roles = defaultdict(
         lambda: {
@@ -181,23 +185,18 @@ def profile(snapshot: dict | None, settings, excluded=()) -> dict:
     for row in records:
         t = row["track_id"]
         total = max(row["play_count"], history_count[t])
-        age = (
-            len(cohorts) - cohorts.index(row["date_added"]) - 1
-            if row["date_added"] in cohorts
-            else None
-        )
+        date_added = row["date_added"]
+        age = cohort_age.get(date_added)
         acquisition = (
-            0.5 ** (age / settings.activity_addition_half_life) / sizes[row["date_added"]]
+            0.5 ** (age / settings.activity_addition_half_life) / sizes[date_added]
             if row["owned"] and age is not None
             else 0.0
         )
-        established = session_count[t] / max(sum(session_count.values()), 1)
+        established = session_count[t] / total_sessions
         share = settings.activity_established_share
         shrunk = recent[t] * session_count[t] / (session_count[t] + settings.activity_session_prior)
         opportunities = (
-            sum(g[0]["played_on"] >= row["date_added"] for _, g in dated)
-            if row["date_added"]
-            else None
+            len(dated_days) - bisect_left(dated_days, date_added) if date_added else None
         )
         row["activity"] = {
             "history_plays": history_count[t],
@@ -226,20 +225,27 @@ def profile(snapshot: dict | None, settings, excluded=()) -> dict:
             r["review_downs"] += row["review"] == "down"
     # A person gets at most one listening observation per session, however many of
     # their tracks were played. Repeated practice and long sets cannot multiply it.
+    dated_weights = [
+        0.5 ** (lags[i] / settings.activity_session_half_life) for i in range(len(dated))
+    ]
+    track_dated_sessions: dict[int, set[int]] = defaultdict(set)
+    for i, (_, group) in enumerate(dated):
+        for entry in group:
+            track_dated_sessions[entry["track_id"]].add(i)
+    session_denom = max(len(sessions), 1)
     for key, tracks in role_tracks.items():
-        matched = [
-            i
-            for i, (_, group) in enumerate(dated)
-            if tracks.intersection(r["track_id"] for r in group)
-        ]
+        matched: set[int] = set()
+        for t in tracks:
+            if t in track_dated_sessions:
+                matched.update(track_dated_sessions[t])
         count = len(matched)
-        recency = sum(0.5 ** (lags[i] / settings.activity_session_half_life) for i in matched)
+        recency = sum(dated_weights[i] for i in sorted(matched))
         roles[key]["listening_support"] = round(
             (1 - settings.activity_established_share)
             * recency
             * count
             / (count + settings.activity_session_prior)
-            + settings.activity_established_share * count / max(len(sessions), 1),
+            + settings.activity_established_share * count / session_denom,
             6,
         )
         roles[key]["listening_sessions"] = count

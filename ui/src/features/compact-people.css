@@ -215,8 +215,7 @@
   }
   .compact-dig-actions > button,
   .dig-verification a,
-  .dig-selector-sets button,
-  .profile-jumps button {
+  .dig-selector-sets button {
     min-height: 44px;
   }
   .dig-verification {
@@ -242,38 +241,8 @@
     height: 16px;
   }
   .workspace-header > .artist-toolbar {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--touch-target);
-    column-gap: var(--item-inset);
-  }
-  .profile-jumps {
-    justify-self: end;
-    margin-inline-end: var(--mobile-brand-space);
-    display: flex;
-    align-items: center;
-    background: var(--card);
-    border-radius: var(--radius-lg);
-  }
-  .profile-jumps button {
-    padding-inline: var(--item-inset);
-    color: var(--primary);
-    font-size: var(--item-subtitle);
-  }
-  @media (max-width: 431px) {
-    .artist-toolbar .page-heading h1 {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-    .profile-jumps {
-      justify-self: stretch;
-    }
-    .profile-jumps button {
-      flex: 1;
-      padding-inline: 4px;
-    }
   }
   .profile-controls .artist-affinity {
     grid-template-columns: 4.5rem 44px minmax(0, 1fr) 44px;

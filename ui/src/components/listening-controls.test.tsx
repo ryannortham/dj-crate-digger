@@ -52,22 +52,20 @@ it("keeps preview, pause, open and dismiss actions independent", () => {
   expect(open).toHaveBeenCalledOnce();
 });
 
-it("keeps the sleeve colour stable across the player and artwork fallback", () => {
+it("uses the branded app mark fallback across the player and cover", () => {
   const { container } = render(
     <TooltipProvider>
       <PlayingArtwork track={track} />
     </TooltipProvider>,
   );
-  const hue = (selector: string) =>
-    container
-      .querySelector<HTMLElement>(selector)
-      ?.style.getPropertyValue("--art-hue");
-  expect(hue(".playing-art")).toBeTruthy();
-  expect(hue(".playing-art")).toEqual(hue(".track-artwork"));
-  expect(container.querySelector(".hero-cover")).toHaveAttribute(
-    "data-artwork",
-    "missing",
-  );
+  const cover = container.querySelector<HTMLElement>(".hero-cover");
+  expect(cover).toHaveAttribute("data-artwork", "missing");
+  expect(cover?.style.getPropertyValue("--art-hue")).toBe("");
+  expect(cover?.querySelector(".artwork-fallback-mark")).not.toBeNull();
+  expect(
+    container.querySelector(".record-sleeve .playing-art-mark"),
+  ).not.toBeNull();
+  expect(cover?.textContent).toBe("");
   expect(container.querySelector("img")).toBeNull();
 });
 

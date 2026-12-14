@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { Artwork } from "./artwork";
+import { Artwork, Cover, Portrait } from "./artwork";
+import { TooltipProvider } from "./ui/tooltip";
 
 afterEach(cleanup);
 it("keeps the overlay through image download and removes it on load", () => {
@@ -55,4 +56,35 @@ it("uses the same cover at the smaller size when its first rendition fails", () 
     "ready",
   );
   expect(container.querySelector(".artwork-spinner")).toBeNull();
+});
+
+it("keeps the branded not-found artwork behind the spinner for covers and portraits", () => {
+  const url = "https://resources.tidal.com/images/pending/320x320.jpg";
+  const { container } = render(
+    <TooltipProvider>
+      <Cover
+        track={{
+          track_id: 9,
+          title: "Posra (VIP)",
+          artist: "skantia",
+          links: [{ provider: "tidal", artwork_url: url }],
+        }}
+      />
+      <Portrait
+        person={{
+          person_id: 4,
+          name: "Chase & Status",
+          artwork: [{ provider: "tidal", url }],
+        }}
+      />
+    </TooltipProvider>,
+  );
+  for (const selector of [".track-artwork", ".portrait"]) {
+    const artwork = container.querySelector<HTMLElement>(selector)!;
+    expect(artwork).toHaveAttribute("data-artwork", "loading");
+    expect(artwork.style.getPropertyValue("--art-hue")).toBe("");
+    expect(artwork.textContent).toBe("");
+    expect(artwork.querySelector(".artwork-fallback-mark")).not.toBeNull();
+    expect(artwork.querySelector(".artwork-spinner")).not.toBeNull();
+  }
 });

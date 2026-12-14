@@ -990,8 +990,24 @@ main.library-view {
   flex-shrink: 0;
   overflow: hidden;
   border-radius: 7px;
-  background: hsl(var(--art-hue, 210) 18% 32%);
-  color: white;
+}
+.artwork,
+.record-sleeve {
+  --artwork-surface:
+    radial-gradient(
+      circle at 28% 22%,
+      color-mix(in srgb, var(--primary) 16%, transparent),
+      transparent 68%
+    ),
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--muted) 88%, var(--primary) 12%),
+      color-mix(in srgb, var(--background) 85%, var(--muted) 15%)
+    );
+  background: var(--artwork-surface);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--primary) 18%, var(--border));
+  color: color-mix(in srgb, var(--primary) 78%, var(--muted-foreground));
 }
 .artwork > span {
   position: absolute;
@@ -1002,7 +1018,8 @@ main.library-view {
   font-weight: 500;
 }
 .artwork > .artwork-spinner {
-  background: hsl(var(--art-hue, 210) 18% 32% / 0.8);
+  background: color-mix(in srgb, var(--background) 38%, transparent);
+  color: var(--foreground);
 }
 .artwork-spinner svg {
   width: 40%;
@@ -1010,6 +1027,33 @@ main.library-view {
   max-width: 24px;
   max-height: 24px;
   opacity: 0.75;
+}
+.record-sleeve {
+  display: none;
+  aspect-ratio: 1;
+}
+.artwork[data-artwork="ready"],
+.artwork[data-face-aware="true"] {
+  box-shadow: none;
+}
+.artwork .artwork-fallback {
+  transition: opacity var(--motion-content) var(--ease-standard);
+}
+.artwork[data-artwork="ready"] .artwork-fallback {
+  opacity: 0;
+}
+.artwork[data-artwork="loading"] .artwork-fallback {
+  opacity: 0.35;
+}
+.artwork-fallback-mark {
+  width: 52%;
+  height: 52%;
+}
+.hero-cover .artwork-fallback-mark,
+.profile-hero-image .artwork-fallback-mark,
+.playing-art-mark {
+  width: 40%;
+  height: 40%;
 }
 .artwork img {
   position: absolute;
@@ -1683,7 +1727,7 @@ main:has(#workspace[data-view="dig"]) {
   content: "";
   position: absolute;
   inset: 0;
-  background: hsl(var(--art-hue, 210) 18% 32%);
+  background: var(--artwork-surface);
   mask-image: var(--person-artwork-mask);
   mask-composite: intersect;
 }

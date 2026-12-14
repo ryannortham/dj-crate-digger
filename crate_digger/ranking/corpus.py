@@ -185,11 +185,14 @@ class Corpus:
         owned_id = self.identity.owned.get(track_id)
         return self.tracks[owned_id]["date_added"] if owned_id is not None else None
 
-    def candidates(self) -> list[int]:
+    def candidates(self, track_ids=None) -> list[int]:
         """Unowned, unreviewed tracks seen in at least one counted tracklist, in id order."""
+        source = (
+            self.tracks if track_ids is None else (tid for tid in track_ids if tid in self.tracks)
+        )
         return sorted(
             track_id
-            for track_id, track in self.tracks.items()
+            for track_id in source
             if track_id == self.identity.representative[track_id]
             and not self.owned(track_id)
             and track_id not in self.reviewed_ids

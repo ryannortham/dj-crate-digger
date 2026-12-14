@@ -148,45 +148,17 @@
     border-radius: var(--radius-xl);
     box-shadow: 0 12px 26px -10px rgb(0 0 0 / 45%);
   }
-
-  /* Every size uses the same sleeve. Only the player needs the centre mark. */
-  .record-sleeve {
-    display: none;
-    aspect-ratio: 1;
+  .playing-art .record-sleeve,
+  .playing-art .hero-cover:not([data-artwork="ready"]) {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--primary) 18%, var(--border)),
+      0 12px 26px -10px rgb(0 0 0 / 45%);
   }
+
+  /* Every size uses the same branded fallback. */
   .playing-art:has([data-artwork="missing"]) .record-sleeve {
     display: grid;
     place-items: center;
-  }
-  .record-sleeve,
-  .track-artwork[data-artwork="missing"] {
-    --sleeve: oklch(74% 0.15 var(--art-hue));
-    --ink: oklch(33% 0.12 calc(var(--art-hue) + 50));
-    background:
-      radial-gradient(circle, var(--sleeve) 0 14%, transparent 14.3%),
-      radial-gradient(circle, transparent 57%, #fff4 57.3%, transparent 58%),
-      repeating-radial-gradient(
-        circle,
-        transparent 0 1.5%,
-        #ffffff18 1.6% 1.8%,
-        transparent 2% 2.5%
-      ),
-      radial-gradient(circle, #10101877 0 58%, transparent 58.2%),
-      conic-gradient(
-        from 38deg,
-        var(--ink),
-        var(--sleeve),
-        var(--ink),
-        var(--sleeve),
-        var(--ink)
-      );
-  }
-  .track-artwork[data-artwork="missing"] > span:first-child {
-    display: none;
-  }
-  .playing-art-mark {
-    width: 14%;
-    color: var(--ink);
   }
   .now-playing-sheet .play-queue-scroll {
     padding-inline: var(--workspace-gutter);
@@ -518,19 +490,15 @@
     > span:first-child {
     visibility: hidden;
   }
-  :is(.phone-song, .cover-card-artwork) > button.track-number {
+  :is(.phone-song, .cover-card-artwork) > button.track-number,
+  :is(.phone-song, .cover-card-artwork) > button.track-number:hover {
     display: grid;
     place-items: center;
     width: var(--cover-size, var(--touch-target));
     height: var(--cover-size, var(--touch-target));
     z-index: 2;
     border-radius: 7px;
-    background: radial-gradient(
-      circle,
-      #080810aa,
-      #08081055 52%,
-      transparent 85%
-    );
+    background: transparent;
   }
   :is(.phone-song, .cover-card-artwork) button.track-number .track-position {
     display: none;
@@ -538,7 +506,8 @@
   :is(.phone-song, .cover-card-artwork) button.track-number .track-play {
     opacity: 1;
     color: white;
-    filter: drop-shadow(0 1px 3px #000);
+    filter: drop-shadow(0 1px 3px rgb(0 0 0 / 85%))
+      drop-shadow(0 0 1px rgb(0 0 0 / 60%));
   }
   :is(.phone-song, .cover-card-artwork)
     button.track-number[data-playing="true"] {
@@ -792,12 +761,11 @@
   }
   #sheet-detail .related-track .profile-playback-overlay {
     color: white;
-    background: radial-gradient(
-      circle,
-      #080810aa,
-      #08081055 52%,
-      transparent 85%
-    );
+    background: transparent;
+  }
+  #sheet-detail .related-track .profile-playback-overlay .track-play {
+    filter: drop-shadow(0 1px 3px rgb(0 0 0 / 85%))
+      drop-shadow(0 0 1px rgb(0 0 0 / 60%));
   }
   .phone-sheet-heading {
     display: grid;
