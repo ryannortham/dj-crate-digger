@@ -44,11 +44,6 @@
 }
 .portrait-card-identity
   .person-card-image[data-artwork="loading"]
-  > .artwork-fallback {
-  opacity: 0.28;
-}
-.portrait-card-identity
-  .person-card-image[data-artwork="loading"]
   > .artwork-spinner {
   bottom: 20%;
 }

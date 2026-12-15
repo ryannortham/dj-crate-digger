@@ -1023,12 +1023,12 @@ main.library-view {
 }
 .artwork > .artwork-spinner {
   background: transparent;
-  color: color-mix(in srgb, var(--primary) 55%, var(--foreground));
+  color: color-mix(in srgb, var(--primary) 55%, var(--muted-foreground));
 }
 .artwork-spinner svg {
   width: 50%;
   height: 50%;
-  opacity: 0.85;
+  opacity: 0.68;
 }
 .record-sleeve {
   display: none;
@@ -1044,9 +1044,6 @@ main.library-view {
 }
 .artwork[data-artwork="ready"] .artwork-fallback {
   opacity: 0;
-}
-.artwork[data-artwork="loading"] .artwork-fallback {
-  opacity: 0.28;
 }
 .artwork-fallback-mark {
   width: 50%;
