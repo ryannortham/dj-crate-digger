@@ -46,14 +46,13 @@ const samplePerson: Person = {
 };
 
 beforeEach(() => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
+  const observer = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  vi.stubGlobal("ResizeObserver", observer);
+  vi.stubGlobal("IntersectionObserver", observer);
 });
 
 afterEach(() => {
@@ -202,4 +201,48 @@ it("prefetchPeopleDirectory populates the default Artists directory query", asyn
   await prefetchPeopleDirectory();
   expect(queryClient.getQueryData(["people", "dj", "[]"])).toBeDefined();
   expect(requests).toEqual(["/api/people?role=dj&offset=0&limit=12"]);
+});
+
+it("prefetchPeopleDirectory preserves pagination when re-prefetching multi-page data", async () => {
+  const secondPerson: Person = {
+    ...samplePerson,
+    person_id: 8,
+    name: "Overmono",
+  };
+  const observers: ((entries: { isIntersecting: boolean }[]) => void)[] = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
+        observers.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path.startsWith("/api/digs?")) return Response.json(deck);
+    if (path.includes("offset=1"))
+      return Response.json({ items: [secondPerson], total: 2 });
+    return Response.json({ items: [samplePerson], total: 2 });
+  });
+
+  await prefetchPeopleDirectory();
+  mount(
+    <People
+      filters={[]}
+      onProfile={vi.fn()}
+      play={vi.fn()}
+      library={library}
+    />,
+  );
+  await screen.findByRole("button", { name: "Bicep" });
+  observers.forEach((cb) => cb([{ isIntersecting: true }]));
+  await screen.findByRole("button", { name: "Overmono" });
+
+  await queryClient.invalidateQueries({ queryKey: ["people", "dj", "[]"] });
+  await prefetchPeopleDirectory();
+  expect(screen.queryByText(/getNextPageParam/i)).toBeNull();
+  await screen.findByRole("button", { name: "Overmono" });
 });

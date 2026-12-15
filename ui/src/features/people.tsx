@@ -457,13 +457,30 @@ function BiographySkeleton({ compact }: { compact: boolean }) {
   );
 }
 
-export function prefetchPeopleDirectory() {
-  return queryClient.prefetchInfiniteQuery({
-    queryKey: ["people", "dj", "[]"],
+function peopleDirectoryQuery(
+  filters: ArtistFilterChip[],
+  search = JSON.stringify(filters),
+) {
+  return {
+    queryKey: ["people", "dj", search] as const,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      api<Page<Person>>(`/api/people?${artistFilterParams([], pageParam)}`),
-  });
+    queryFn: ({ pageParam }: { pageParam: number }) =>
+      api<Page<Person>>(
+        `/api/people?${artistFilterParams(filters, pageParam)}`,
+      ),
+    getNextPageParam: (
+      last: Page<Person>,
+      _pages: Page<Person>[],
+      offset: number,
+    ) =>
+      last.items.length && offset + last.items.length < last.total
+        ? offset + last.items.length
+        : undefined,
+  };
+}
+
+export function prefetchPeopleDirectory() {
+  return queryClient.prefetchInfiniteQuery(peopleDirectoryQuery([], "[]"));
 }
 function getProfile(id: number, role?: Role, offset = 0) {
   return api<PersonProfile>(
@@ -1203,16 +1220,7 @@ export function People({
       done: false,
     };
   const query = useInfiniteQuery({
-    queryKey: ["people", "dj", search],
-    initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      api<Page<Person>>(
-        `/api/people?${artistFilterParams(filters, pageParam)}`,
-      ),
-    getNextPageParam: (last, _pages, offset) =>
-      last.items.length && offset + last.items.length < last.total
-        ? offset + last.items.length
-        : undefined,
+    ...peopleDirectoryQuery(filters, search),
     enabled: !personId,
   });
   const portraits = useQuery<Record<number, Person>>({
