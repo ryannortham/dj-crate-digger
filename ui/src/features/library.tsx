@@ -100,46 +100,102 @@ const presentationSession = sessionId();
 const initialQueueSize = 12;
 const initialReviewedSize = 15;
 const continuationLibrarySize = 25;
-type LibraryPage = Queue & { scanned: number; exhausted: boolean };
+type LibraryPage = Queue & {
+  scanned: number;
+  exhausted: boolean;
+  hidden?: number[];
+  recheckOnReturn?: boolean;
+};
 function libraryQuery(view: View, search = "", genreId: number | null = null) {
   const queryKey = search ? ["library", view, search] : ["library", view];
   if (genreId != null) queryKey.push(`genre:${genreId}`);
   return {
     queryKey,
-    queryFn: async (): Promise<LibraryPage> => {
-      const data = await readLibraryPage(
+    queryFn: () => {
+      const previous = queryClient.getQueryData<LibraryPage>(queryKey);
+      return readLibraryPage(
         view,
         0,
         search,
         genreId,
         view === "queue" ? initialQueueSize : initialReviewedSize,
+        previous?.recheckOnReturn ? undefined : previous,
       );
-      return {
-        ...data,
-        scanned: data.items.length,
-        exhausted: !data.items.length,
-      };
     },
   };
 }
-function readLibraryPage(
+function hasLink(track: Track) {
+  return !!(track?.links ?? track?.facts?.links)?.length;
+}
+
+function selectedTrack(
+  tracks: Track[],
+  selection: Track | null,
+  hidden?: number[],
+) {
+  if (!selection) return null;
+  if (hidden?.includes(selection.track_id)) return tracks[0] ?? null;
+  return (
+    tracks.find((track) => track.track_id === selection.track_id) ?? selection
+  );
+}
+
+async function readLibraryPage(
   view: View,
   offset: number,
   search = "",
   genreId: number | null = null,
   limit = continuationLibrarySize,
-) {
+  previous?: LibraryPage,
+): Promise<LibraryPage> {
   const filter =
     (search ? `&${search}` : "") +
     (view === "queue" && genreId != null ? `&genre_id=${genreId}` : "");
-  return api<Queue>(
-    view === "reviewed"
-      ? `/api/tracks/reviewed?limit=${limit}&offset=${offset}${filter}`
-      : `/api/queue?limit=${limit}&offset=${offset}${filter}`,
-    view === "queue"
-      ? { headers: { "X-Presentation-Session": presentationSession } }
-      : {},
-  );
+  const hidden: number[] = [];
+  const now = Date.now();
+  for (;;) {
+    const data = await api<Queue>(
+      view === "reviewed"
+        ? `/api/tracks/reviewed?limit=${limit}&offset=${offset}${filter}`
+        : `/api/queue?limit=${limit}&offset=${offset}${filter}`,
+      view === "queue"
+        ? { headers: { "X-Presentation-Session": presentationSession } }
+        : {},
+    );
+    // Only decide visibility on admission. A lookup finishing in this visit
+    // can update links and placeholders but must never remove a loaded row.
+    if (view === "queue" && previous && previous.order_key === data.order_key) {
+      // A background refetch (e.g. reconnecting) must also keep appended pages.
+      const fresh = new Map(data.items.map((track) => [track.track_id, track]));
+      return {
+        ...previous,
+        items: previous.items.map(
+          (track) => fresh.get(track.track_id) ?? track,
+        ),
+      };
+    }
+    const items =
+      view === "queue"
+        ? data.items.filter((track) => {
+            if (
+              track?.artwork_retry_at &&
+              Date.parse(track.artwork_retry_at) > now &&
+              !hasLink(track)
+            ) {
+              hidden.push(track.track_id);
+              return false;
+            }
+            return true;
+          })
+        : data.items;
+    // Offsets count the server's rows, including hidden recommendations.
+    const scanned = offset + data.items.length;
+    const exhausted = !data.items.length || scanned >= (data.total ?? scanned);
+    if (items.length || exhausted)
+      return { ...data, items, scanned, exhausted, hidden };
+    offset = scanned;
+    limit = continuationLibrarySize;
+  }
 }
 async function nextLibraryPage(
   current: LibraryPage,
@@ -147,7 +203,7 @@ async function nextLibraryPage(
   search: string,
   genre: number | null,
 ) {
-  let offset =
+  const offset =
     listView === "reviewed"
       ? current.items.length
       : current.order_key
@@ -167,34 +223,28 @@ async function nextLibraryPage(
   // A review or new dig can reorder the entire queue. Start from its new top
   // so an unseen recommendation cannot move behind our cursor and be skipped.
   if (listView === "queue" && offset && data.order_key !== current.order_key) {
-    offset = 0;
-    data = await readLibraryPage(listView, offset, search, genre, rescanLimit);
+    data = await readLibraryPage(listView, 0, search, genre, rescanLimit);
   }
   const existing = new Set(current.items.map((track) => track.track_id));
+  const hidden = new Set(current.hidden);
   const additions = new Map<number, Track>();
-  let scanned: number;
   for (;;) {
-    scanned = offset;
+    for (const id of data.hidden ?? []) {
+      if (!existing.has(id)) hidden.add(id);
+    }
     for (const track of data.items) {
-      scanned++;
+      hidden.delete(track.track_id);
       if (!existing.has(track.track_id)) additions.set(track.track_id, track);
     }
-    if (
-      listView !== "queue" ||
-      !data.items.length ||
-      additions.size > 0 ||
-      scanned >= data.total
-    )
-      break;
-    offset = scanned;
-    const next = await readLibraryPage(listView, offset, search, genre);
+    if (listView !== "queue" || data.exhausted || additions.size > 0) break;
+    const next = await readLibraryPage(listView, data.scanned, search, genre);
     if (data.order_key && next.order_key !== data.order_key) {
       // Publish the progress already made. The next scroll will reconcile the new order.
       break;
     }
     data = next;
   }
-  return { data, additions, scanned };
+  return { data: { ...data, hidden: [...hidden] }, additions };
 }
 function usePlaybackTracks(
   selection: { track: Track; tracks: Track[]; related: boolean } | null,
@@ -269,7 +319,19 @@ export function useLibrary(view: View) {
   const query = useQuery({
     ...libraryQuery(listView, search, genre),
     enabled: listening,
+    staleTime: (query) => (query.state.data?.recheckOnReturn ? 0 : 30_000),
+    select: (page) => (page.recheckOnReturn ? undefined : page),
   });
+  useEffect(() => {
+    if (view !== "queue") return;
+    const { queryKey } = libraryQuery(view, search, genre);
+    return () => {
+      // Keep the player's queue available, but don't flash unresolved rows on return.
+      const page = queryClient.getQueryData<LibraryPage>(queryKey);
+      if (page?.hidden?.length || page?.items.some((track) => !hasLink(track)))
+        queryClient.setQueryData(queryKey, { ...page, recheckOnReturn: true });
+    };
+  }, [view, search, genre]);
   const tracks =
     !listening && history.length ? history : (query.data?.items ?? []);
   const { playbackTracks, playingRelated } = usePlaybackTracks(
@@ -277,13 +339,16 @@ export function useLibrary(view: View) {
     tracks,
   );
   useEffect(() => {
-    if (view === "queue" && genre == null && query.data)
+    if (view === "queue" && genre == null && query.data && !query.isFetching)
       void requestArtwork(query.data.items);
-  }, [view, query.data, genre]);
+  }, [view, query.data, query.isFetching, genre]);
   const records = useRef(tracks);
   records.current = tracks;
-  const selected =
-    tracks.find((track) => track.track_id === selection?.track_id) ?? selection;
+  const selected = selectedTrack(
+    tracks,
+    selection,
+    view === "queue" ? query.data?.hidden : undefined,
+  );
   const selectedId = selected?.track_id ?? null;
   useEffect(() => {
     if (view === "people") {
@@ -368,10 +433,13 @@ export function useLibrary(view: View) {
       api<Track>(`/api/tracks/${playbackSelection!.track.track_id}`),
     enabled: playbackSelection != null,
   });
-  const prefetch = useCallback((target: View) => {
-    if (target === "queue" || target === "reviewed")
-      void queryClient.prefetchQuery(libraryQuery(target));
-  }, []);
+  const prefetch = useCallback(
+    (target: View) => {
+      if (target !== view && (target === "queue" || target === "reviewed"))
+        void queryClient.prefetchQuery(libraryQuery(target));
+    },
+    [view],
+  );
   const load = useCallback(
     async (more = false) => {
       if (!listening) return;
@@ -387,7 +455,7 @@ export function useLibrary(view: View) {
       fetching.current.add(scope);
       setAppend({ scope, loading: true, error: "" });
       try {
-        const { data, additions, scanned } = await nextLibraryPage(
+        const { data, additions } = await nextLibraryPage(
           current,
           listView,
           search,
@@ -396,8 +464,6 @@ export function useLibrary(view: View) {
         queryClient.setQueryData<LibraryPage>(queryKey, (latest) => ({
           ...data,
           items: [...(latest?.items ?? current.items), ...additions.values()],
-          scanned,
-          exhausted: !data.items.length,
         }));
         setAppend({ scope, loading: false, error: "" });
       } catch (error) {
@@ -554,8 +620,14 @@ export function useLibrary(view: View) {
     };
   }
   function listState() {
+    const page = query.data;
     return {
-      queue: query.data ?? null,
+      queue: page?.hidden?.length
+        ? {
+            ...page,
+            total: Math.max(page.items.length, page.total - page.hidden.length),
+          }
+        : (page ?? null),
       loading: query.isFetching || (append.scope === scope && append.loading),
       listPending: !query.data,
       hasMore:

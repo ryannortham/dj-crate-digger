@@ -15,7 +15,13 @@ from crate_digger.app.services import Services
 
 @pytest.fixture
 def library_page(tmp_path, browser_page):
-    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    # Keep these navigation fixtures offline. An unauthenticated lookup would
+    # put both sample tracks on cooldown before the next search or reload.
+    services = Services(
+        AppConfig.model_validate(
+            {"database": {"path": str(tmp_path / "db")}, "providers": {"tidal": {"enabled": False}}}
+        )
+    )
     add_set(services.db, "https://test/alpha", ["Alpha"], ["Beta - First"])
     add_set(services.db, "https://test/beta", ["Beta"], ["Other - Second"])
     services.settings_set("intent_weight", 1.33)

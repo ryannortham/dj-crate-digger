@@ -12,6 +12,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "@/lib/api";
 import type { Track } from "@/lib/types";
 import { TrackList, useLibrary } from "./library";
+import { applyArtwork } from "./artwork-loader";
 import { adjacentPlayableTrack, isQueuedTrack } from "./playback";
 
 afterEach(() => {
@@ -173,6 +174,103 @@ it.each(["up", "down", "dismiss"] as const)(
     expect(notify).not.toHaveBeenCalled();
   },
 );
+
+it("keeps a missed lookup in place through pagination and hides it on the next visit", async () => {
+  const song = {
+    track_id: 501,
+    artist: "Producer",
+    title: "Missing",
+    links: [],
+  };
+  const linked = {
+    ...song,
+    track_id: 502,
+    title: "Linked",
+    links: [{ provider: "tidal" }],
+  };
+  const fresh = { ...linked, track_id: 503, title: "Fresh" };
+  let retry: string | undefined;
+  const ids = () => result.current.tracks.map((track) => track.track_id);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.startsWith("/api/queue?")) {
+        const items = [
+          { ...song, artwork_retry_at: retry },
+          { ...linked, artwork_retry_at: retry },
+        ];
+        return Response.json({
+          items: url.includes("limit=12&") ? items : [...items, fresh],
+          total: 3,
+        });
+      }
+      if (url === "/api/runs") return Response.json({ status: "done" });
+      return Response.json({ items: [], people: [] });
+    }),
+  );
+  const { result, rerender } = renderHook(
+    ({ view }: { view: "queue" | "reviewed" }) => useLibrary(view),
+    {
+      initialProps: { view: "queue" },
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    },
+  );
+  await vi.waitFor(() => expect(ids()).toEqual([501, 502]));
+  retry = new Date(Date.now() + 3_600_000).toISOString();
+  act(() => applyArtwork({ items: [song], people: [] }));
+  await act(() => result.current.load(true));
+  expect(ids()).toEqual([501, 502, 503]);
+  await act(() =>
+    queryClient.refetchQueries({ queryKey: ["library", "queue"] }),
+  );
+  expect(ids()).toEqual([501, 502, 503]);
+  rerender({ view: "reviewed" });
+  rerender({ view: "queue" });
+  expect(ids()).not.toContain(501);
+  await vi.waitFor(() => expect(ids()).toEqual([502]));
+  expect(result.current.selected?.track_id).toBe(502);
+  retry = new Date(Date.now() - 1).toISOString();
+  await act(() => result.current.load());
+  await vi.waitFor(() => expect(ids()).toEqual([501, 502]));
+});
+
+it("scans past fully hidden queue pages and advances by the raw offset", async () => {
+  const offsets: number[] = [];
+  const retry = new Date(Date.now() + 3_600_000).toISOString();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (!url.startsWith("/api/queue?")) return Response.json({});
+      const offset = Number(
+        new URL(url, "https://test").searchParams.get("offset"),
+      );
+      offsets.push(offset);
+      const items = [offset, offset + 1].map((index) => ({
+        track_id: index + 600,
+        title: "Track " + index,
+        artist: "Producer",
+        artwork_retry_at: retry,
+        links: index === 3 ? [{ provider: "tidal" }] : [],
+      }));
+      return Response.json({ items, total: 6, order_key: "stable" });
+    }),
+  );
+  const { result } = renderHook(() => useLibrary("queue"), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  });
+  await vi.waitFor(() => expect(result.current.tracks[0]?.track_id).toBe(603));
+  expect(result.current.hasMore).toBe(true);
+  await act(() => result.current.load(true));
+  expect(offsets).toEqual([0, 2, 4]);
+  expect(result.current.hasMore).toBe(false);
+  expect(result.current.queue?.total).toBe(1);
+});
 
 it("requests 15 reviewed tracks initially and 25 on continuation", async () => {
   const firstPage = Array.from({ length: 15 }, (_, index) => ({

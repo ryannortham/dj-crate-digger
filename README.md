@@ -657,6 +657,9 @@ Listen loads missing covers and portraits in the background on first load
 and as more tracks are loaded. Refreshing Listen waits at least an hour before repeating
 the same song lookup on the same provider. Each provider and each portrait has its own
 clock. New songs and lookups deferred by the request budget remain eligible immediately.
+If a search finds no listening link, the song keeps its place and placeholder cover for
+the rest of the visit. On the next load, Listen hides it until a provider can try again.
+Songs with a listening link stay visible even when their cover is missing.
 Images appear as each lookup completes, preserving list order,
 scroll position and reviews. Requests wait for any active run and use independent provider enrichment
 budgets. Repeated pages reuse stored results: genuine misses retry after the provider's
