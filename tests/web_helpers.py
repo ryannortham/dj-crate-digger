@@ -1,6 +1,7 @@
 """Interactions shared by the shadcn/Radix browser acceptance tests."""
 
 import copy
+import re
 from functools import cache
 from mimetypes import guess_type
 from pathlib import Path
@@ -167,6 +168,25 @@ class PreparedDigDouble:
         for person in self.people() if callable(self.people) else self.people:
             self.add(person)
         page.route("**/api/digs**", self.route)
+        page.route(re.compile(r"/api/people/\d+\?"), self.profile)
+
+    def profile(self, route):
+        # Hovering or focusing an On Deck card prefetches its profile.
+        pid = int(urlsplit(route.request.url).path.rsplit("/", 1)[-1])
+        person = next((row for row in self.rows if row["person_id"] == pid), None)
+        if not person:
+            return route.fallback()
+        empty = {"items": [], "total": 0}
+        route.fulfill(
+            json={
+                "person_id": pid,
+                "name": person["name"],
+                "role": "dj",
+                "collection": empty,
+                "tracklists": empty,
+                "recommendations": empty,
+            }
+        )
 
     def add(self, person):
         row = next(

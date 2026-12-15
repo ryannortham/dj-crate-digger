@@ -858,7 +858,8 @@ main.library-view {
   align-self: end;
   overflow-wrap: anywhere;
 }
-.person-name::after {
+.person-name::after,
+.dig-selector-heading a::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -866,10 +867,12 @@ main.library-view {
   border-radius: inherit;
   cursor: pointer;
 }
-.person-name:focus-visible {
+.person-name:focus-visible,
+.dig-selector-heading a:focus-visible {
   box-shadow: none;
 }
-.person-name:focus-visible::after {
+.person-name:focus-visible::after,
+.dig-selector-heading a:focus-visible::after {
   outline: 1px solid var(--primary);
   outline-offset: -1px;
   box-shadow: inset 0 0 0 3px
@@ -1777,6 +1780,13 @@ main:has(#workspace[data-view="dig"]) {
   grid-column: 3;
   grid-row: 1;
   align-self: start;
+  position: relative;
+  z-index: 2;
+}
+.dig-selector .dig-set-link,
+.dig-selector-error :is(a, button) {
+  position: relative;
+  z-index: 2;
 }
 .dig-person-name {
   color: var(--foreground);
@@ -1838,9 +1848,6 @@ main:has(#workspace[data-view="dig"]) {
   }
   .dig-selector-sets > .dig-selector-genres {
     grid-column: 1 / -1;
-  }
-  .dig-selector-heading .review-actions {
-    z-index: 1;
   }
 }
 .dig-prepared-set {
@@ -2021,11 +2028,17 @@ main:has(#workspace[data-view="dig"]) {
   margin-top: --spacing(2);
   color: var(--foreground);
 }
+.dig-selector,
 .dig-history-person {
   overflow: hidden;
   transition: background-color var(--motion-content) var(--ease-standard);
 }
+.dig-selector:has(a.dig-person-name, .portrait-card-select):is(
+    :hover,
+    :focus-within
+  ),
 .dig-history-person:hover,
+.dig-history-person:focus-within,
 .dig-history-person[data-selected="true"] {
   background-color: color-mix(in srgb, var(--card), var(--accent) 50%);
 }
@@ -4739,6 +4752,9 @@ button.profile-track-select::after {
   [data-segmented] [data-slot="tabs-trigger"] {
     padding-inline: 6px;
     font-size: var(--caption);
+  }
+  .dig-page-header [data-segmented] [data-slot="tabs-trigger"] {
+    padding-inline: 4px;
   }
   .compact-dig-actions > button {
     padding-inline: 10px;

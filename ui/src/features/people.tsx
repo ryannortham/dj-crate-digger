@@ -49,6 +49,7 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query";
 import { api, queryClient } from "@/lib/api";
+import { getProfile, prefetchProfile, profilePageSize } from "@/lib/people";
 import { DigToggle, DigSelectionError, useDigSelection } from "./dig-toggle";
 import { dateLabel, labels, safeUrl } from "@/lib/format";
 import type {
@@ -79,7 +80,6 @@ const profileSections = [
   ["collection", "Collection"],
   ["tracklists", "Sets"],
 ] as const;
-const profilePageSize = 20;
 function GenreTagsSkeleton() {
   return (
     <ul className="profile-genre-tags" aria-hidden="true">
@@ -497,11 +497,6 @@ function peopleDirectoryQuery(
 export function prefetchPeopleDirectory() {
   return queryClient.prefetchInfiniteQuery(peopleDirectoryQuery([], "[]"));
 }
-function getProfile(id: number, role?: Role, offset = 0) {
-  return api<PersonProfile>(
-    `/api/people/${id}?${new URLSearchParams({ ...(role ? { role } : {}), limit: String(profilePageSize), offset: String(offset), include_recommendations: "false" })}`,
-  );
-}
 function getProfileRecommendations(id: number, role?: Role, offset = 0) {
   return api<Page<Track>>(
     `/api/people/${id}/recommendations?${new URLSearchParams({ ...(role ? { role } : {}), limit: String(profilePageSize), offset: String(offset) })}`,
@@ -533,13 +528,6 @@ function ProfileTracksSkeleton({
       )}
     </div>
   );
-}
-function prefetchProfile(id?: number) {
-  if (id)
-    void queryClient.prefetchQuery({
-      queryKey: ["people", id],
-      queryFn: () => getProfile(id),
-    });
 }
 function PhoneTrackFacts({
   section,

@@ -87,7 +87,13 @@ function draft(selectors: ReturnType<typeof selector>[]) {
     selector_count: 1,
   };
 }
-function TestDig({ inlineControls }: { inlineControls: boolean }) {
+function TestDig({
+  inlineControls,
+  onPerson = vi.fn(),
+}: {
+  inlineControls: boolean;
+  onPerson?: (id: number) => void;
+}) {
   const visit = useDigVisit(true);
   return (
     <Dig
@@ -99,7 +105,7 @@ function TestDig({ inlineControls }: { inlineControls: boolean }) {
       play={vi.fn()}
       onPresetConsumed={vi.fn()}
       onHistorySelect={vi.fn()}
-      onPerson={vi.fn()}
+      onPerson={onPerson}
     />
   );
 }
@@ -108,6 +114,7 @@ function mount(
   handle?: (url: string, options: RequestInit) => Response | undefined,
   inlineControls = true,
 ) {
+  const onPerson = vi.fn();
   const fetch = vi.fn<typeof window.fetch>(async (path, options = {}) => {
     if (typeof path !== "string") throw new Error("Expected an API path");
     const url = path;
@@ -121,14 +128,14 @@ function mount(
         <RunsProvider onComplete={vi.fn()}>
           <WorkspacePanel>
             <main id="workspace" data-view="dig">
-              <TestDig inlineControls={inlineControls} />
+              <TestDig inlineControls={inlineControls} onPerson={onPerson} />
             </main>
           </WorkspacePanel>
         </RunsProvider>
       </TooltipProvider>
     </QueryClientProvider>,
   );
-  return { ...view, fetch };
+  return { ...view, fetch, onPerson };
 }
 
 function revealOptions(name: string) {
@@ -807,3 +814,27 @@ it("releases activeDraft if a non-dig run completes instead of a dig", async () 
     await screen.findByRole("button", { name: "Start dig" }),
   ).toBeEnabled();
 });
+
+it.each([true, false])(
+  "opens the artist profile from On Deck (inline controls %s)",
+  async (inlineControls) => {
+    const artist = selector(7, "Odd Mob");
+    const profile = { person_id: 7, name: "Odd Mob", role: "dj" };
+    const { onPerson } = mount(
+      draft([artist]),
+      (url) =>
+        url.startsWith("/api/people/7?") ? Response.json(profile) : undefined,
+      inlineControls,
+    );
+    const link = await screen.findByRole("link", { name: artist.name });
+    expect(link).toHaveAttribute("href", "?view=people&person=7");
+    if (inlineControls) fireEvent.focus(link);
+    else fireEvent.pointerEnter(link);
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["people", 7])).toEqual(profile),
+    );
+    expect(onPerson).not.toHaveBeenCalled();
+    fireEvent.click(link);
+    expect(onPerson).toHaveBeenCalledWith(7);
+  },
+);

@@ -11,6 +11,22 @@ from test_web_browser import open_app
 from web_helpers import PreparedDigDouble, fulfil_web_response, resize_and_settle
 
 
+def _click_card_body(page, card):
+    """Click away from the name, set links and controls, then check the workspace fade."""
+    page.wait_for_function("!document.activeViewTransition")
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-content', '600ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    expect(card).to_have_css("transition-duration", "0.6s")
+    box = card.bounding_box()
+    card.click(position={"x": box["width"] * 0.55, "y": box["height"] * 0.85})
+    page.wait_for_function("""() => ['screen-in', 'screen-out'].every(name =>
+        document.getAnimations().some(a => a.animationName === name &&
+            a.effect.getTiming().duration === 600 && a.effect.getTiming().easing === 'linear'))""")
+    page.wait_for_function("!document.activeViewTransition")
+
+
 def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 320, "height": 568})
@@ -57,7 +73,8 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
     expect(page.get_by_role("button", name="Show more", exact=True)).to_have_count(0)
     toggle = cards.first.locator(".dig-history-select")
     expect(toggle).to_have_attribute("aria-pressed", "false")
-    toggle.click()
+    page.emulate_media(reduced_motion="no-preference")
+    _click_card_body(page, cards.first)
     expect(page.get_by_role("button", name="Sets checked", exact=True)).to_have_attribute(
         "aria-expanded", "false"
     )
@@ -66,6 +83,8 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
     assert reads == [("", 0)]
     page.get_by_role("button", name="Back to history").click()
     expect(toggle).to_be_focused()
+    page.wait_for_function("!document.activeViewTransition")
+    page.emulate_media(reduced_motion="reduce")
     cards.last.scroll_into_view_if_needed()
     expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
         "Request failed."
@@ -315,6 +334,8 @@ def test_removing_cards_collapses_the_gap_and_preserves_feedback(browser_page):
     page.get_by_role("button", name="Dislike Selector 2", exact=True).click()
     expect(cards).to_have_count(1)
     assert draft.rows[1]["verdict"] == "down"
+    _click_card_body(page, cards.first)
+    expect(page.locator("#person-heading")).to_have_text(draft.rows[2]["name"])
 
 
 def test_dig_panel_hosts_controls_progress_and_results(browser_page):
@@ -397,6 +418,9 @@ def test_two_column_removal_moves_cards_across_columns(browser_page):
     assert new_first["x"] < old_second["x"]
     assert draft.rows[0]["removed"]
     assert draft.rows[0]["verdict"] is None
+    cards.first.locator(".dig-set-link").click(trial=True)
+    _click_card_body(page, cards.first)
+    expect(page.locator("#person-heading")).to_have_text("Selector 2")
 
 
 def test_active_dig_restores_progress_after_navigation_and_reload(browser_page):

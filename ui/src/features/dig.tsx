@@ -53,6 +53,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { api, ApiError, json, queryClient } from "@/lib/api";
+import { prefetchProfile } from "@/lib/people";
 import { isDigRun, isForegroundRun } from "@/lib/runs";
 import {
   cacheDig,
@@ -146,25 +147,31 @@ function PersonLink({
   person,
   onPerson,
   className,
+  overlay = false,
 }: {
   person: Pick<Person, "name" | "person_id">;
   onPerson: (id: number) => void;
   className?: string;
+  overlay?: boolean;
 }) {
-  if (person.person_id == null)
-    return <span className={className}>{person.name}</span>;
+  const { person_id: id, name } = person;
+  if (id == null)
+    return overlay ? null : <span className={className}>{name}</span>;
   return (
     <a
       className={className}
-      href={`?view=people&person=${person.person_id}`}
+      href={`?view=people&person=${id}`}
+      aria-label={overlay ? name : undefined}
+      onPointerEnter={() => prefetchProfile(id)}
+      onFocus={() => prefetchProfile(id)}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
           return;
         event.preventDefault();
-        onPerson(person.person_id!);
+        onPerson(id);
       }}
     >
-      {person.name}
+      {!overlay && name}
     </a>
   );
 }
@@ -331,13 +338,8 @@ function DeckArtist({
         className="dig-selector"
         data-person-id={person.person_id}
         person={person}
-        identity={
-          <PersonLink
-            person={person}
-            onPerson={onPerson}
-            className="dig-person-name"
-          />
-        }
+        identity={<span className="dig-person-name">{person.name}</span>}
+        selection={<PersonLink person={person} onPerson={onPerson} overlay />}
         summary={<DeckStatus sets={person.sets} status={status} />}
         actions={(tileClass) =>
           !frozen && (
@@ -812,6 +814,19 @@ function historyLocation(): HistoryLocation | null {
   const state = history.state as { digHistory?: HistoryLocation } | null;
   return state?.digHistory ?? null;
 }
+function useTransitionedPhoneLayer(key: string) {
+  const [layer, setLayer] = usePhoneLayer(key);
+  const [committed, setCommitted] = useState(layer);
+  const commit = useScreenTransition(committed, setCommitted);
+  useEffect(() => {
+    if (layer === committed) return;
+    // Leave popstate/external-store commits before starting a ViewTransition.
+    const frame = requestAnimationFrame(() => commit(layer));
+    return () => cancelAnimationFrame(frame);
+  }, [layer, committed, commit]);
+  return [committed, setLayer] as const;
+}
+
 function RecentSearches({
   onEmpty,
   source,
@@ -819,6 +834,7 @@ function RecentSearches({
   search,
   sidebarTarget,
   inlineControls,
+  open,
   onSelect,
   onPerson,
   returnState,
@@ -832,6 +848,7 @@ function RecentSearches({
   search: string;
   sidebarTarget: HTMLElement | null;
   inlineControls: boolean;
+  open: boolean;
   onSelect: () => void;
   onPerson: (id: number) => void;
   returnState: HistoryLocation | null;
@@ -849,8 +866,6 @@ function RecentSearches({
   const [selected, setSelected] = useState<number | string | null>(
     restored?.selected ?? null,
   );
-  const [historyLayer, changeLayer] = usePhoneLayer("lastDig");
-  const open = inlineControls && !!historyLayer;
   const listScroll = useRef(restored?.scrollTop ?? 0);
   const showingDetail = useRef(false);
   const [sections, setSections] = useState(
@@ -1074,7 +1089,6 @@ function RecentSearches({
                   if (inlineControls) {
                     listScroll.current =
                       list.current?.closest("main")?.scrollTop ?? 0;
-                    changeLayer("open");
                   }
                   onSelect();
                 }}
@@ -1252,7 +1266,7 @@ export function Dig({
     setEnabled: setFiltersOpen,
     appliedFilters,
   } = useFilterWorkflow(historyFilters);
-  const [lastDig, setLastDig] = usePhoneLayer("lastDig");
+  const [lastDig, setLastDig] = useTransitionedPhoneLayer("lastDig");
   const inHistoryDetail = historyDetailOpen(inlineControls, tab, lastDig);
   const [artistQuery, setArtistQuery] = useState(defaults.artistQuery);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -2237,7 +2251,11 @@ export function Dig({
       play={play}
       sidebarTarget={sidebarTarget}
       inlineControls={inlineControls}
-      onSelect={onHistorySelect}
+      open={inHistoryDetail}
+      onSelect={() => {
+        if (inlineControls) setLastDig("open");
+        onHistorySelect();
+      }}
       onPerson={onPerson}
       returnState={historyState.current}
       active={tab === "history"}
