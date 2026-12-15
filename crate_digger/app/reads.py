@@ -237,6 +237,12 @@ class LibraryReads:
 
         return detail(self.artist_evidence, person_id, name) if self.artist_evidence else None
 
+    def person_role(self, person_id: int, role: str | None) -> str:
+        row = next(iter(self.directory(role, None, "", only_person_id=person_id)), None)
+        if row is None:
+            raise KeyError(f"No {role + ' ' if role else ''}person {person_id}")
+        return row["role"]
+
     def person(self, person_id: int, role: str | None, limit: int, offset: int) -> dict:
         row = next(iter(self.directory(role, None, "", only_person_id=person_id)), None)
         if row is None:

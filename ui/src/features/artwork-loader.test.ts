@@ -178,7 +178,7 @@ it("updates artist collection and recommendation pages without losing metadata o
   applyArtwork(snapshot(2));
   expect(
     queryClient.getQueryData<PersonProfile>(["people", 7, "dj"])!
-      .recommendations.items[0],
+      .recommendations?.items[0],
   ).toMatchObject({ verdict: "up", links: [{ artwork_url: cover }] });
 });
 

@@ -397,9 +397,21 @@ def _register_people(app: FastAPI, services: Services) -> None:
 
     @app.get("/api/people/{person_id}")
     def people_show(
+        person_id: int,
+        role: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        include_recommendations: bool = True,
+    ) -> dict:
+        return services.people_show(
+            person_id, role, limit, offset, include_recommendations=include_recommendations
+        )
+
+    @app.get("/api/people/{person_id}/recommendations")
+    def people_recommendations(
         person_id: int, role: str | None = None, limit: int = 50, offset: int = 0
     ) -> dict:
-        return services.people_show(person_id, role, limit, offset)
+        return services.people_recommendations(person_id, role, limit, offset)
 
 
 def _register_digs(app: FastAPI, services: Services, runner: Runner) -> None:

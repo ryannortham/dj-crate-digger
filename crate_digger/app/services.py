@@ -811,19 +811,16 @@ class Services:
             result["filter_options"] = options
         return result
 
-    def people_show(
-        self, person_id: int, role: str | None = None, limit: int = 50, offset: int = 0
+    def _people_recommendations(
+        self,
+        reads: LibraryReads,
+        recommended_at: dict[int, str],
+        person_id: int,
+        role: str,
+        limit: int,
+        offset: int,
     ) -> dict:
-        from crate_digger.db.names import person_id as canonical_person_id
-
-        with self.db.read() as conn:
-            person_id = canonical_person_id(conn, person_id)
-            reads = self._library_cache.people(conn)
-            result = reads.person(person_id, role, limit, offset)
-            recommended_at = reads.recommendation_dates(conn)
-            if result["role"] == "dj":
-                result["search_waits"] = LibraryReads.current_waits(self, conn)[person_id]
-        tracks = reads.person_tracks[result["role"]][person_id]
+        tracks = reads.person_tracks[role][person_id]
         with self._library_cache.ranking() as ranker:
             recommendations = ranker.queue(track_ids=tracks)["items"]
             reviewed = sorted(tracks & ranker.corpus.reviewed_ids & recommended_at.keys())
@@ -855,8 +852,46 @@ class Services:
         for item in recommendations:
             item["recommended_at"] = recommended_at.get(item["track_id"])
             item["reviewed_at"] = reviewed_at.get(item["track_id"])
-        result["recommendations"] = page(
-            [item for item in recommendations if item["recommended_at"]], limit, offset
+        return page([item for item in recommendations if item["recommended_at"]], limit, offset)
+
+    def people_recommendations(
+        self, person_id: int, role: str | None = None, limit: int = 50, offset: int = 0
+    ) -> dict:
+        from crate_digger.db.names import person_id as canonical_person_id
+
+        with self.db.read() as conn:
+            person_id = canonical_person_id(conn, person_id)
+            reads = self._library_cache.people(conn)
+            resolved_role = reads.person_role(person_id, role)
+            recommended_at = reads.recommendation_dates(conn)
+        return self._people_recommendations(
+            reads, recommended_at, person_id, resolved_role, limit, offset
+        )
+
+    def people_show(
+        self,
+        person_id: int,
+        role: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        *,
+        include_recommendations: bool = True,
+    ) -> dict:
+        from crate_digger.db.names import person_id as canonical_person_id
+
+        with self.db.read() as conn:
+            person_id = canonical_person_id(conn, person_id)
+            reads = self._library_cache.people(conn)
+            result = reads.person(person_id, role, limit, offset)
+            recommended_at = reads.recommendation_dates(conn) if include_recommendations else None
+            if result["role"] == "dj":
+                result["search_waits"] = LibraryReads.current_waits(self, conn)[person_id]
+        result["recommendations"] = (
+            self._people_recommendations(
+                reads, recommended_at, person_id, result["role"], limit, offset
+            )
+            if include_recommendations and recommended_at is not None
+            else None
         )
         providers = {p.name: p for p in self.providers()}
         return (

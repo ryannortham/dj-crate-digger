@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { People, prefetchPeopleDirectory } from "./people";
+import { PlaybackProvider } from "./playback";
 import type { LibraryState } from "./library";
 import { queryClient } from "@/lib/api";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -21,6 +22,8 @@ vi.mock("./runs", () => ({ useRuns: () => ({ busy: false }) }));
 const library = {
   review: vi.fn(),
   clear: vi.fn(),
+  pending: new Set<number>(),
+  uncertain: new Set<number>(),
 } as unknown as LibraryState;
 const deck = { source: "fixture", sources: [{}], selectors: [] };
 const samplePerson: Person = {
@@ -67,7 +70,11 @@ afterEach(() => {
 function mount(node: ReactNode) {
   return render(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>{node}</TooltipProvider>
+      <TooltipProvider>
+        <PlaybackProvider track={null} autoplay={0}>
+          {node}
+        </PlaybackProvider>
+      </TooltipProvider>
     </QueryClientProvider>,
   );
 }
@@ -245,4 +252,68 @@ it("prefetchPeopleDirectory preserves pagination when re-prefetching multi-page 
   await prefetchPeopleDirectory();
   expect(screen.queryByText(/getNextPageParam/i)).toBeNull();
   await screen.findByRole("button", { name: "Overmono" });
+});
+
+it("renders fast artist profile sections before recommendations resolve", async () => {
+  let resolveRecs!: (value: Response) => void;
+  const pendingRecs = new Promise<Response>((resolve) => {
+    resolveRecs = resolve;
+  });
+
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path.startsWith("/api/digs?")) return Response.json(deck);
+    if (path.startsWith("/api/people/7/recommendations?")) return pendingRecs;
+    if (path.startsWith("/api/people/7?")) {
+      expect(path).toContain("include_recommendations=false");
+      return Response.json({
+        ...samplePerson,
+        role: "dj",
+        recommendations: null,
+        collection: {
+          items: [
+            { track_id: 101, artist: "Bicep", title: "Glue", owned: true },
+          ],
+          total: 1,
+        },
+        tracklists: {
+          items: [
+            {
+              tracklist_id: 10,
+              title: "Bicep @ Printworks",
+              url: "https://example.test/set-10",
+              recorded_at: "2026-10-18",
+            },
+          ],
+          total: 1,
+        },
+      });
+    }
+    return Response.json({ items: [], total: 0 });
+  });
+
+  mount(
+    <People
+      filters={[]}
+      personId={7}
+      onProfile={vi.fn()}
+      play={vi.fn()}
+      library={library}
+    />,
+  );
+
+  // Header, Collection, and Sets render immediately while Tracks shows its own skeleton.
+  await screen.findByRole("heading", { name: "Bicep" });
+  expect(screen.getByText("Glue")).toBeTruthy();
+  expect(screen.getByText("Bicep @ Printworks")).toBeTruthy();
+  expect(screen.getByRole("status", { name: "Loading tracks" })).toBeTruthy();
+
+  resolveRecs(
+    Response.json({
+      items: [{ track_id: 202, artist: "Bicep", title: "Apricots" }],
+      total: 1,
+    }),
+  );
+
+  await screen.findByText("Apricots");
+  expect(screen.queryByRole("status", { name: "Loading tracks" })).toBeNull();
 });

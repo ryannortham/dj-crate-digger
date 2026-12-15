@@ -167,7 +167,7 @@ export interface PersonProfile extends Omit<Person, "tracklists"> {
   last_played?: string | null;
   last_played_track?: Pick<Track, "track_id" | "artist" | "title"> | null;
   tracklists: Page<Appearance>;
-  recommendations: Page<Track>;
+  recommendations: Page<Track> | null;
   collection: Page<Track>;
 }
 export interface HistoryPerson extends Person {

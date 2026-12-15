@@ -2,6 +2,7 @@ import { notifyRunnerComplete, waitForRunner } from "@/lib/runner-wait";
 import { api, ApiError, json, queryClient } from "@/lib/api";
 import { replaceEqualDeep, type InfiniteData } from "@tanstack/react-query";
 import type {
+  Appearance,
   HistoryPerson,
   Link,
   Page,
@@ -81,16 +82,20 @@ export function applyArtwork(snapshot: ArtworkSnapshot) {
   );
   const profile = (value: PersonProfile): PersonProfile => ({
     ...person(value),
-    recommendations: {
-      ...value.recommendations,
-      items: value.recommendations.items.map(track),
-    },
+    recommendations: value.recommendations
+      ? {
+          ...value.recommendations,
+          items: value.recommendations.items.map(track),
+        }
+      : value.recommendations,
     collection: {
       ...value.collection,
       items: value.collection.items.map(track),
     },
   });
-  queryClient.setQueriesData<PersonProfile | InfiniteData<PersonProfile>>(
+  queryClient.setQueriesData<
+    PersonProfile | InfiniteData<PersonProfile | Page<Track | Appearance>>
+  >(
     {
       queryKey: ["people"],
       predicate: (query) => typeof query.queryKey[1] === "number",
@@ -99,7 +104,19 @@ export function applyArtwork(snapshot: ArtworkSnapshot) {
       !data
         ? data
         : "pages" in data
-          ? { ...data, pages: data.pages.map(profile) }
+          ? {
+              ...data,
+              pages: data.pages.map((page) =>
+                "items" in page
+                  ? {
+                      ...page,
+                      items: page.items.map((item) =>
+                        "track_id" in item ? track(item) : item,
+                      ),
+                    }
+                  : profile(page),
+              ),
+            }
           : profile(data),
   );
   queryClient.setQueriesData<InfiniteData<Page<HistoryPerson>>>(

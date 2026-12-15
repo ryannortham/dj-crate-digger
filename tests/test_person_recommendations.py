@@ -1,5 +1,6 @@
 import pytest
 from auth_helpers import create_owner_app as create_app
+from auth_helpers import login_owner
 from conftest import add_set, cache_assessments, own, review, track_id
 from fastapi.testclient import TestClient
 
@@ -161,3 +162,33 @@ def test_person_recommendation_date_can_come_from_a_completed_dig(tmp_path):
     assert item["recommended_at"] == "2026-10-20"
     review(db, "Artist - Song", "up")
     assert services.people_show(person_id, "dj")["recommendations"]["total"] == 1
+
+
+def test_people_show_can_defer_recommendations_to_dedicated_endpoint(tmp_path):
+    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    db = services.db
+    add_set(db, "https://test/bicep", ["Bicep"], ["Artist - Song"])
+    cache_assessments(services)
+    services.delivered({"items": [{"track_id": track_id(db, "Artist - Song")}]}, "web")
+    with db.connect() as conn:
+        person_id = db.people.find(conn, "Bicep")["id"]
+
+    full = services.people_show(person_id, "dj")
+    fast = services.people_show(person_id, "dj", include_recommendations=False)
+    recs = services.people_recommendations(person_id, "dj")
+
+    assert fast["recommendations"] is None
+    assert fast["collection"] == full["collection"]
+    assert fast["tracklists"] == full["tracklists"]
+    assert recs == full["recommendations"]
+    assert recs["total"] == 1
+
+    client = TestClient(create_app(services))
+    login_owner(client)
+    fast_res = client.get(f"/api/people/{person_id}?role=dj&include_recommendations=false")
+    recs_res = client.get(f"/api/people/{person_id}/recommendations?role=dj")
+    assert fast_res.status_code == 200
+    assert fast_res.json()["recommendations"] is None
+    assert recs_res.status_code == 200
+    assert recs_res.json() == full["recommendations"]
+    assert client.get("/api/people/99999/recommendations").status_code == 404

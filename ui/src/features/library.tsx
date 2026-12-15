@@ -31,6 +31,7 @@ import { api, json, queryClient } from "@/lib/api";
 import { dateLabel } from "@/lib/format";
 import type {
   Appearance,
+  Page,
   Person,
   PersonProfile,
   Queue,
@@ -444,14 +445,26 @@ export function useLibrary(view: View) {
                 },
               }
             : data;
-        queryClient.setQueriesData<PersonProfile | InfiniteData<PersonProfile>>(
-          { queryKey: ["people"] },
-          (data) =>
-            !data
-              ? data
-              : "pages" in data
-                ? { ...data, pages: data.pages.map(profile) }
-                : profile(data),
+        queryClient.setQueriesData<
+          PersonProfile | InfiniteData<PersonProfile | Page<Track | Appearance>>
+        >({ queryKey: ["people"] }, (data) =>
+          !data
+            ? data
+            : "pages" in data
+              ? {
+                  ...data,
+                  pages: data.pages.map((page) =>
+                    "items" in page
+                      ? {
+                          ...page,
+                          items: page.items.map((item) =>
+                            "track_id" in item ? change(item) : item,
+                          ),
+                        }
+                      : profile(page),
+                  ),
+                }
+              : profile(data),
         );
         setSelection((item) => (item ? change(item) : item));
         setPlaybackSelection((item) =>
