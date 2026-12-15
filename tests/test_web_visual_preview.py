@@ -22,8 +22,14 @@ HOST = "127.0.0.1"
 
 
 def preview_app(directory: Path, origin: str):
+    # Keep sample tracks available on repeat visits without a provider login.
     services = Services(
-        AppConfig.model_validate({"database": {"path": str(directory / "sample.sqlite")}})
+        AppConfig.model_validate(
+            {
+                "database": {"path": str(directory / "sample.sqlite")},
+                "providers": {"tidal": {"enabled": False}},
+            }
+        )
     )
     add_set(
         services.db,
