@@ -1,20 +1,18 @@
 """Track list and player geometry remain stable when data arrives."""
 
-import pytest
 from playwright.sync_api import expect
-from test_web_people_tuning import filter_controls, mock_app
+from test_web_browser import mock_routes
+from test_web_people_tuning import filter_controls
 
 
-@pytest.mark.parametrize(
-    ("width", "view", "playable"),
-    [(390, "reviewed", False), (2135, "queue", True)],
-)
-def test_track_loading_columns_and_player_identity_match_loaded_content(
-    browser_page, width, view, playable
-):
-    page = browser_page
+def test_track_loading_columns_and_player_identity_match_loaded_content(browser_page):
+    mock_routes(browser_page)
+    for width, view, playable in [(390, "reviewed", False), (2135, "queue", True)]:
+        _check_track_loading(browser_page, width, view, playable)
+
+
+def _check_track_loading(page, width, view, playable):
     page.set_viewport_size({"width": width, "height": 1000})
-    mock_app(page)
     endpoint = "**/api/queue?*" if view == "queue" else "**/api/tracks/reviewed?*"
     held = []
     page.route(endpoint, lambda route: held.append(route))
@@ -89,8 +87,6 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(
         assert abs(identity.bounding_box()["x"] - player_x) < 1
         assert abs(page.locator(".player").bounding_box()["height"] - player_height) < 1
     for selector, before in player_controls.items():
-        if not playable and selector in {".transport", ".playback-progress"}:
-            continue
         after = page.locator(f".player {selector}").bounding_box()
         for dimension in ("x", "y", "width", "height"):
             assert abs(before[dimension] - after[dimension]) < 1, (selector, dimension)

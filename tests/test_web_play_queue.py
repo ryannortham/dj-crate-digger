@@ -64,18 +64,13 @@ def test_play_queue_dismissal_and_selection(browser_page):
     expect(drawer).not_to_be_visible()
     expect(trigger).to_be_focused()
 
-
-def test_play_queue_preserves_player_shortcuts(browser_page):
-    page = browser_page
+    # Verify player and review shortcuts while the phone play queue drawer is open.
+    page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 390, "height": 844})
-    open_app(page, queue={"items": [item(), item(2)]})
-    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
-    local_audio(page)
     page.get_by_role("button", name="Play Discovery 1", exact=True).click()
     page.get_by_role("button", name="Pause", exact=True).click()
     page.locator(".mini-identity").click()
     page.get_by_role("button", name="Play queue", exact=True).click()
-    drawer = page.get_by_role("dialog", name="Play queue", exact=True)
     expect(drawer).to_be_focused()
     page.keyboard.press("Space")
     page.wait_for_function(

@@ -13,6 +13,7 @@ import { PlaybackProvider } from "./playback";
 import type { LibraryState } from "./library";
 import { queryClient } from "@/lib/api";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { toast } from "@/components/ui/toast";
 import type { Page, Person } from "@/lib/types";
 import { type ReactNode } from "react";
 
@@ -316,4 +317,151 @@ it("renders fast artist profile sections before recommendations resolve", async 
 
   await screen.findByText("Apricots");
   expect(screen.queryByRole("status", { name: "Loading tracks" })).toBeNull();
+});
+
+it("renders profile biography as plain text and opens the shared read-more dialog", async () => {
+  const biography =
+    "A producer and DJ. ".repeat(40) +
+    "\n\nA second paragraph. <script>bad()</script>";
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path.startsWith("/api/digs?")) return Response.json(deck);
+    if (path.startsWith("/api/people/1?")) {
+      return Response.json({
+        person_id: 1,
+        name: "Both",
+        role: "dj",
+        affinities: {
+          person_id: 1,
+          name: "Both",
+          roles: {
+            producer: { value: 0.25, automatic: 0.25, adjustment: 0 },
+            selector: { value: -0.2, automatic: -0.2, adjustment: 0 },
+          },
+          collection_song_count: 6,
+          average_plays_per_song: 2,
+          applied: false,
+        },
+        last_played: "2026-10-03",
+        last_played_track: {
+          track_id: 12,
+          artist: "Both",
+          title: "Latest collected song",
+        },
+        genre_tags: ["Dance", "Tech House", "Garage", "Bass House"],
+        liked_tracks: 2,
+        skipped_tracks: 1,
+        disliked_tracks: 0,
+        search_waits: [{ source: "Catalogue", until: "2026-10-28T12:00:00Z" }],
+        collection: { items: [], total: 6 },
+        recommendations: { items: [], total: 3 },
+        tracklists: { items: [], total: 4 },
+        artwork: [
+          {
+            provider: "tidal",
+            provider_label: "Tidal",
+            profile_url: "https://tidal.com/artist/1",
+            url: "https://resources.tidal.com/images/profile-fixture.jpg",
+            biography,
+            biography_source: "Editorial staff",
+          },
+          {
+            provider: "beatport",
+            provider_label: "Beatport",
+            profile_url: "https://www.beatport.com/artist/both/2",
+          },
+        ],
+      });
+    }
+    return Response.json({ items: [], total: 0 });
+  });
+
+  const { container } = mount(
+    <People
+      filters={[]}
+      personId={1}
+      onProfile={vi.fn()}
+      play={vi.fn()}
+      library={library}
+    />,
+  );
+
+  await screen.findByRole("heading", { level: 1, name: "Both" });
+  expect(
+    screen.getByRole("meter", { name: "Producer affinity for Both" }),
+  ).toHaveAttribute("aria-valuetext", "+0.25");
+  expect(
+    screen.getByRole("meter", { name: "Selector affinity for Both" }),
+  ).toHaveAttribute("aria-valuetext", "-0.2");
+  expect(screen.getByRole("heading", { name: "Reviews" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Trust Settings" })).toBeVisible();
+  const facts = container.querySelector(".profile-facts")!;
+  expect(
+    Array.from(facts.querySelectorAll("dt"), (el) => el.textContent),
+  ).toEqual(["Liked:", "Skipped:", "Disliked:", "Cooldown until:"]);
+  expect(
+    Array.from(facts.querySelectorAll("dd"), (el) => el.textContent).slice(
+      0,
+      3,
+    ),
+  ).toEqual(["2", "1", "0"]);
+  expect(
+    container.querySelector('time[datetime="2026-10-28T12:00:00Z"]'),
+  ).not.toBeNull();
+  expect(facts.querySelector("a")).toBeNull();
+  expect(document.body).not.toHaveTextContent("Collection:");
+  expect(document.body).not.toHaveTextContent("Last Played:");
+  expect(document.body).not.toHaveTextContent("Latest collected song");
+  expect(document.body).not.toHaveTextContent("Editorial staff");
+  expect(document.body).not.toHaveTextContent("average lifetime plays");
+  expect(document.body).not.toHaveTextContent("collected recordings");
+  expect(container.querySelector(".profile-biography script")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Bio" })).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "Read more" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).getByRole("heading", { name: "Bio of Both" }),
+  ).toBeVisible();
+  expect(
+    within(dialog).getByText("A second paragraph. <script>bad()</script>"),
+  ).toBeVisible();
+  expect(dialog.querySelector("script")).toBeNull();
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("recovers the artist directory in place without leaking backend details", async () => {
+  const notify = vi.spyOn(toast, "add");
+  let fail = true;
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path.startsWith("/api/digs?")) return Response.json(deck);
+    if (path.startsWith("/api/people?") && fail) {
+      return Response.json(
+        { detail: "RuntimeError: /var/tmp/local.sqlite" },
+        { status: 502 },
+      );
+    }
+    return Response.json({ items: [], total: 0 });
+  });
+
+  mount(
+    <People
+      filters={[]}
+      onProfile={vi.fn()}
+      play={vi.fn()}
+      library={library}
+    />,
+  );
+
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(retry).toBeVisible();
+  expect(document.body).not.toHaveTextContent("local.sqlite");
+  expect(notify).not.toHaveBeenCalled();
+
+  fail = false;
+  fireEvent.click(retry);
+  expect(
+    await screen.findByText("Sync your collection to see your artists."),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });

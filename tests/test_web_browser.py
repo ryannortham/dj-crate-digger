@@ -3,7 +3,6 @@
 import json
 from urllib.parse import parse_qs, urlsplit
 
-import pytest
 from playwright.sync_api import expect
 from web_helpers import (
     PreparedDigDouble,
@@ -485,9 +484,24 @@ def test_recommendations_load_on_scroll_and_retry_without_losing_tracks(
     assert requests == finished_requests
 
 
-def test_short_recommendation_page_fills_viewport_and_stops_at_empty_page(browser_page):
+def test_crash_reloads_into_short_queue_and_stops_at_empty_page(browser_page):
     page = browser_page
-    open_app(page)
+    mock_routes(page)
+    page.set_viewport_size({"width": 390, "height": 900})
+    # A malformed item fails in the workspace hook, outside section boundaries.
+    page.route("**/api/queue?*", lambda route: route.fulfill(json={"items": [None]}))
+    page.goto("http://crate.test/?view=queue")
+    recovery = page.get_by_role("region", name="Error recovery")
+    check_phone_brand(page, interactive=False)
+    expect(recovery.locator("pre")).not_to_be_visible()
+    recovery.get_by_text("Technical details", exact=True).click()
+    expect(recovery.locator("pre")).to_contain_text("Component trace")
+    for width in (390, 1440):
+        page.set_viewport_size({"width": width, "height": 900})
+        bounds = recovery.bounding_box()
+        assert bounds["x"] >= 24 and bounds["x"] + bounds["width"] <= width - 24
+        assert page.locator("body").evaluate("el => el.scrollWidth") <= width
+    page.unroute("**/api/queue?*")
     first = {"track_id": 1, "title": "Discovery", "artist": "Producer", "facts": {}}
     requests = []
 
@@ -504,18 +518,17 @@ def test_short_recommendation_page_fills_viewport_and_stops_at_empty_page(browse
             and parse_qs(urlsplit(response.url).query).get("offset") == ["1"]
         )
     ):
-        page.reload()
+        recovery.get_by_role("button", name="Reload").click()
+    expect(recovery).to_have_count(0)
     expect(page.locator(".track-row")).to_have_count(1)
     expect(page.get_by_role("status").filter(has_text="Loading more tracks…")).to_have_count(0)
     page.wait_for_timeout(250)
     assert requests == [0, 0, 1]
 
 
-@pytest.mark.parametrize(("view", "width"), [("queue", 1440), ("reviewed", 390)])
-def test_recommendation_location_survives_refresh(browser_page, view, width):
+def test_recommendation_location_survives_refresh(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    open_app(page)
+    mock_routes(page)
     items = [
         {"track_id": i, "title": f"Track {i}", "artist": "Producer", "facts": {}, "links": []}
         for i in range(1, 81)
@@ -528,80 +541,53 @@ def test_recommendation_location_survives_refresh(browser_page, view, width):
     page.route("**/api/queue?*", listing)
     page.route("**/api/tracks/reviewed?*", listing)
     page.route("**/api/tracks/65", lambda r: r.fulfill(json={**items[64], "appearances": []}))
-    page.goto(f"http://crate.test/?view={view}")
-    expect(page.locator(".track-row")).to_have_count(50)
-    if width >= 850:
-        heading_top = page.locator(".list-heading").bounding_box()["y"]
-        assert abs(heading_top - page.locator("main").bounding_box()["y"]) < 1
-    page.locator("main").evaluate("e => e.scrollTop = e.scrollHeight")
-    expect(page.locator(".track-row")).to_have_count(80)
-    if width >= 850:
-        assert abs(page.locator(".list-heading").bounding_box()["y"] - heading_top) < 1
-    selected = page.locator('.track-select[data-track-id="65"]')
-    selected.click()
-    if width < 850:
-        page.get_by_role("button", name="Close", exact=True).click()
-    scroll = page.locator("main").evaluate("e => e.scrollTop")
-    page.wait_for_function(
-        "({view, scroll}) => Math.abs(JSON.parse(sessionStorage.getItem(`crate-digger-library-${view}`)).scrollTop - scroll) < 2",
-        arg={"view": view, "scroll": scroll},
-    )
-    page.reload()
-    expect(page.locator(".track-row")).to_have_count(80)
-    expect(selected).to_have_attribute("aria-current", "true")
-    page.wait_for_function(
-        "value => Math.abs(document.querySelector('main').scrollTop - value) < 2", arg=scroll
-    )
-    if width < 850:
+    for view, width in [("queue", 1440), ("reviewed", 390)]:
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(f"http://crate.test/?view={view}")
+        expect(page.locator(".track-row")).to_have_count(50)
+        if width >= 850:
+            heading_top = page.locator(".list-heading").bounding_box()["y"]
+            assert abs(heading_top - page.locator("main").bounding_box()["y"]) < 1
+        page.locator("main").evaluate("e => e.scrollTop = e.scrollHeight")
+        expect(page.locator(".track-row")).to_have_count(80)
+        if width >= 850:
+            assert abs(page.locator(".list-heading").bounding_box()["y"] - heading_top) < 1
+        selected = page.locator('.track-select[data-track-id="65"]')
         selected.click()
+        if width < 850:
+            page.get_by_role("button", name="Close", exact=True).click()
+        scroll = page.locator("main").evaluate("e => e.scrollTop")
+        page.wait_for_function(
+            "({view, scroll}) => Math.abs(JSON.parse(sessionStorage.getItem(`crate-digger-library-${view}`)).scrollTop - scroll) < 2",
+            arg={"view": view, "scroll": scroll},
+        )
         page.reload()
-        expect(page.get_by_role("button", name="Close", exact=True)).to_be_visible()
-        page.get_by_role("button", name="Close", exact=True).click()
-        # The search field collapses when browsing deep in the list.
-        page.get_by_role("button", name="Listen", exact=True).click()
-        page.wait_for_function("document.querySelector('main').scrollTop === 0")
-        expect(page.get_by_role("tab", name="Reviewed")).to_have_attribute("aria-selected", "true")
-    else:
-        expect(page.locator("#inspector h2")).to_have_text("Track 65")
-    page.get_by_role("combobox", name="Search tracks", exact=True).fill("Track")
-    if width >= 850:
-        page.get_by_role("option", name="Contains “Track”", exact=True).click()
-    page.wait_for_function(
-        "view => JSON.parse(sessionStorage.getItem(`crate-digger-library-${view}`)).search === 'contains=Track'",
-        arg=view,
-    )
-    page.reload()
-    expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_have_value(
-        "Track" if width < 850 else ""
-    )
-
-
-def test_app_crash_has_branded_recovery_and_bounded_diagnostics(browser_page):
-    page = browser_page
-    width = 390
-    page.set_viewport_size({"width": width, "height": 900})
-    open_app(page)
-    # A malformed library item fails in the workspace hook, outside section boundaries.
-    page.route("**/api/queue?*", lambda route: route.fulfill(json={"items": [None]}))
-    page.reload()
-    recovery = page.get_by_role("region", name="Error recovery")
-    expect(recovery.get_by_role("heading", level=1)).to_have_text("Crate Digger")
-    expect(recovery.get_by_role("link", name="Crate Digger")).to_be_visible()
-    check_phone_brand(page, interactive=False)
-    expect(recovery.get_by_role("button", name="Reload")).to_be_visible()
-    expect(recovery.locator("pre")).not_to_be_visible()
-    bounds = recovery.bounding_box()
-    assert bounds["x"] >= 24
-    assert bounds["x"] + bounds["width"] <= width - 24
-    recovery.get_by_text("Technical details", exact=True).click()
-    expect(recovery.locator("pre")).to_contain_text("Component trace")
-    assert page.locator("body").evaluate("el => el.scrollWidth") <= width
-    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
-    page.set_viewport_size({"width": 1440, "height": 900})
-    bounds = recovery.bounding_box()
-    assert bounds["x"] >= 24 and bounds["x"] + bounds["width"] <= 1440 - 24
-    assert page.locator("body").evaluate("el => el.scrollWidth") <= 1440
-    page.unroute("**/api/queue?*")
-    recovery.get_by_role("button", name="Reload").click()
-    expect(page.locator(".track-row")).to_have_count(1)
-    expect(recovery).to_have_count(0)
+        expect(page.locator(".track-row")).to_have_count(80)
+        expect(selected).to_have_attribute("aria-current", "true")
+        page.wait_for_function(
+            "value => Math.abs(document.querySelector('main').scrollTop - value) < 2", arg=scroll
+        )
+        if width < 850:
+            selected.click()
+            page.reload()
+            expect(page.get_by_role("button", name="Close", exact=True)).to_be_visible()
+            page.get_by_role("button", name="Close", exact=True).click()
+            # The search field collapses when browsing deep in the list.
+            page.get_by_role("button", name="Listen", exact=True).click()
+            page.wait_for_function("document.querySelector('main').scrollTop === 0")
+            expect(page.get_by_role("tab", name="Reviewed")).to_have_attribute(
+                "aria-selected", "true"
+            )
+        else:
+            expect(page.locator("#inspector h2")).to_have_text("Track 65")
+        page.get_by_role("combobox", name="Search tracks", exact=True).fill("Track")
+        if width >= 850:
+            page.get_by_role("option", name="Contains “Track”", exact=True).click()
+        page.wait_for_function(
+            "view => JSON.parse(sessionStorage.getItem(`crate-digger-library-${view}`)).search === 'contains=Track'",
+            arg=view,
+        )
+        page.reload()
+        expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_have_value(
+            "Track" if width < 850 else ""
+        )

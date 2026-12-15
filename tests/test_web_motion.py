@@ -1,6 +1,5 @@
 """Motion and layout continuity with local fixtures and real browser animation."""
 
-import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
 
@@ -15,17 +14,21 @@ def test_panels_toggle_reverse_and_drag_without_lag(browser_page):
         original_width = panel.bounding_box()["width"]
         button = page.locator(f"#{button_id}")
         samples = button.evaluate(
-            """async (button, id) => {
+            """(button, id) => {
             const panel = document.getElementById(id);
             const heading = panel.querySelector('.sidebar-heading, .inspector-heading');
-            const samples = [];
-            const start = performance.now();
             button.click();
-            await new Promise(resolve => requestAnimationFrame(function sample(now) {
-                samples.push([panel.getBoundingClientRect().width, heading.getBoundingClientRect().height]);
-                if (now - start < 300) requestAnimationFrame(sample);
-                else resolve();
-            }));
+            // Seek both flex siblings together. A busy worker can miss every intermediate frame.
+            const transitions = panel.parentElement.getAnimations({subtree: true}).filter(
+                a => a instanceof CSSTransition && a.transitionProperty === 'flex-grow'
+            );
+            for (const transition of transitions) transition.pause();
+            const samples = [0, 0.2, 0.4, 0.6, 0.8, 1].map(progress => {
+                for (const transition of transitions)
+                    transition.currentTime = progress * transition.effect.getTiming().duration;
+                return [panel.getBoundingClientRect().width, heading.getBoundingClientRect().height];
+            });
+            for (const transition of transitions) transition.finish();
             return samples;
         }""",
             panel_id,
@@ -59,69 +62,65 @@ def test_panels_toggle_reverse_and_drag_without_lag(browser_page):
     handle.dispatch_event("pointerup", {"pointerId": 1, "button": 0})
 
 
-@pytest.mark.parametrize("reduced", [False, True])
-def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_page, reduced):
+def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_page):
     page = browser_page
-    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     open_app(page)
     # An override proves the browser uses the shared token, not a JS duration.
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '240ms')")
-    for target in [
-        page.get_by_role("button", name="Settings", exact=True),
-        page.get_by_role("tab", name="Logs", exact=True),
-    ]:
-        page.wait_for_function("!document.activeViewTransition")
-        frames = target.evaluate("""async button => {
-            const frames = [];
-            button.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));
-            button.click();
-            for (let frame = 0; frame < 30; frame++) {
-                await new Promise(requestAnimationFrame);
-                frames.push({
-                    nav: document.getElementById('nav').getBoundingClientRect().width,
-                    footer: document.querySelector('.player').getBoundingClientRect().height,
-                    animations: document.getAnimations().filter(a =>
-                        ['screen-in', 'screen-out'].includes(a.animationName)
-                    ).map(a => ({
-                        name: a.animationName,
-                        duration: a.effect.getTiming().duration,
-                        progress: a.effect.getComputedTiming().progress,
-                        frames: a.effect.getKeyframes().map(f => ({opacity: f.opacity, transform: f.transform})),
-                    })),
-                });
-            }
-            return frames;
-        }""")
-        assert max(f["nav"] for f in frames) - min(f["nav"] for f in frames) < 1
-        assert max(f["footer"] for f in frames) - min(f["footer"] for f in frames) < 1
-        animations = [a for frame in frames for a in frame["animations"]]
+    for reduced in (False, True):
+        page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
         if reduced:
-            assert not animations
-        else:
-            assert {a["name"] for a in animations} == {"screen-in", "screen-out"}, (
-                target.inner_text()
-            )
-            assert all(a["duration"] == 240 for a in animations)
-            assert any(0 < a["progress"] < 1 for a in animations if a["progress"] is not None)
-            for animation in animations:
-                expected = {"0", "1"} if animation["name"] == "screen-in" else {"1"}
-                assert {frame["opacity"] for frame in animation["frames"]} == expected
-                assert all(frame["transform"] in (None, "none") for frame in animation["frames"])
+            page.get_by_role("button", name="Listen", exact=True).click()
+            expect(page.locator(".track-row").first).to_be_visible()
+        for target in [
+            page.get_by_role("button", name="Settings", exact=True),
+            page.get_by_role("tab", name="Logs", exact=True),
+        ]:
+            page.wait_for_function("!document.activeViewTransition")
+            frames = target.evaluate("""async button => {
+                const frames = [];
+                button.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));
+                button.click();
+                for (let frame = 0; frame < 30; frame++) {
+                    await new Promise(requestAnimationFrame);
+                    frames.push({
+                        nav: document.getElementById('nav').getBoundingClientRect().width,
+                        footer: document.querySelector('.player').getBoundingClientRect().height,
+                        animations: document.getAnimations().filter(a =>
+                            ['screen-in', 'screen-out'].includes(a.animationName)
+                        ).map(a => ({
+                            name: a.animationName,
+                            duration: a.effect.getTiming().duration,
+                            progress: a.effect.getComputedTiming().progress,
+                            frames: a.effect.getKeyframes().map(f => ({opacity: f.opacity, transform: f.transform})),
+                        })),
+                    });
+                }
+                return frames;
+            }""")
+            assert max(f["nav"] for f in frames) - min(f["nav"] for f in frames) < 1
+            assert max(f["footer"] for f in frames) - min(f["footer"] for f in frames) < 1
+            animations = [a for frame in frames for a in frame["animations"]]
+            if reduced:
+                assert not animations
+            else:
+                assert {a["name"] for a in animations} == {"screen-in", "screen-out"}, (
+                    target.inner_text()
+                )
+                assert all(a["duration"] == 240 for a in animations)
+                assert any(0 < a["progress"] < 1 for a in animations if a["progress"] is not None)
+                for animation in animations:
+                    expected = {"0", "1"} if animation["name"] == "screen-in" else {"1"}
+                    assert {frame["opacity"] for frame in animation["frames"]} == expected
+                    assert all(
+                        frame["transform"] in (None, "none") for frame in animation["frames"]
+                    )
 
 
-@pytest.mark.parametrize(
-    ("width", "reduced", "navigation", "group", "destination", "origin"),
-    [
-        (1440, False, "Settings", "Settings", "Logs", "Account"),
-        (390, True, "New Dig", "Dig views", "History", "On Deck"),
-    ],
-)
 def test_settings_or_dig_tab_group_uses_shared_motion_and_handles_interrupted_switches(
-    browser_page, width, reduced, navigation, group, destination, origin
+    browser_page,
 ):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     track = {
         "track_id": 1,
         "artist": "Producer",
@@ -148,68 +147,77 @@ def test_settings_or_dig_tab_group_uses_shared_motion_and_handles_interrupted_sw
             }
         ),
     )
-    page.get_by_role("button", name=navigation, exact=True).click()
-    tabs = page.get_by_role("tablist", name=group, exact=True)
-    expect(tabs.get_by_role("tab", name=origin, exact=True)).to_have_attribute(
-        "aria-selected", "true"
-    )
-    if group == "Settings":
-        # Start measuring once Account has mounted.
-        expect(page.get_by_role("button", name="Change username", exact=True)).to_be_visible()
-    page.wait_for_function("!document.activeViewTransition")
-    page.evaluate("""() => {
-        window.originalAudio = document.querySelector('audio');
-        document.documentElement.style.setProperty('--motion-content', '240ms');
-        document.documentElement.style.setProperty('--ease-standard', 'linear');
-    }""")
-    assert page.evaluate("window.originalAudio !== null")
-    for label in [destination, origin]:
-        frames = tabs.get_by_role("tab", name=label, exact=True).evaluate("""async tab => {
-            tab.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
-            const frames = [];
-            for (let frame = 0; frame < 26; frame++) {
-                await new Promise(requestAnimationFrame);
-                frames.push({
-                    width: document.querySelector('main').getBoundingClientRect().width,
-                    footer: document.querySelector('.player').getBoundingClientRect().height,
-                    animations: document.getAnimations().filter(a =>
-                        ['screen-in', 'screen-out'].includes(a.animationName)
-                    ).map(a => ({
-                        name: a.animationName,
-                        duration: a.effect.getTiming().duration,
-                        easing: a.effect.getTiming().easing,
-                    })),
-                });
-            }
-            return frames;
-        }""")
-        expect(tabs.get_by_role("tab", name=label, exact=True)).to_have_attribute(
+    scenarios = [
+        (1440, False, "Settings", "Settings", "Logs", "Account"),
+        (390, True, "New Dig", "Dig views", "History", "On Deck"),
+    ]
+    for width, reduced, navigation, group, destination, origin in scenarios:
+        page.set_viewport_size({"width": width, "height": 900})
+        page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+        page.get_by_role("button", name=navigation, exact=True).click()
+        tabs = page.get_by_role("tablist", name=group, exact=True)
+        expect(tabs.get_by_role("tab", name=origin, exact=True)).to_have_attribute(
             "aria-selected", "true"
         )
-        assert max(f["width"] for f in frames) - min(f["width"] for f in frames) < 1
-        assert max(f["footer"] for f in frames) - min(f["footer"] for f in frames) < 1
-        animations = [a for frame in frames for a in frame["animations"]]
-        if reduced:
-            assert not animations
-        else:
-            assert {a["name"] for a in animations} == {"screen-in", "screen-out"}
-            assert all(a["duration"] == 240 and a["easing"] == "linear" for a in animations)
+        if group == "Settings":
+            # Start measuring once Account has mounted.
+            expect(page.get_by_role("button", name="Change username", exact=True)).to_be_visible()
         page.wait_for_function("!document.activeViewTransition")
+        page.evaluate("""() => {
+            window.originalAudio = document.querySelector('audio');
+            document.documentElement.style.setProperty('--motion-content', '240ms');
+            document.documentElement.style.setProperty('--ease-standard', 'linear');
+        }""")
+        assert page.evaluate("window.originalAudio !== null")
+        for label in [destination, origin]:
+            frames = tabs.get_by_role("tab", name=label, exact=True).evaluate("""async tab => {
+                tab.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+                const frames = [];
+                for (let frame = 0; frame < 26; frame++) {
+                    await new Promise(requestAnimationFrame);
+                    frames.push({
+                        width: document.querySelector('main').getBoundingClientRect().width,
+                        footer: document.querySelector('.player').getBoundingClientRect().height,
+                        animations: document.getAnimations().filter(a =>
+                            ['screen-in', 'screen-out'].includes(a.animationName)
+                        ).map(a => ({
+                            name: a.animationName,
+                            duration: a.effect.getTiming().duration,
+                            easing: a.effect.getTiming().easing,
+                        })),
+                    });
+                }
+                return frames;
+            }""")
+            expect(tabs.get_by_role("tab", name=label, exact=True)).to_have_attribute(
+                "aria-selected", "true"
+            )
+            assert max(f["width"] for f in frames) - min(f["width"] for f in frames) < 1
+            assert max(f["footer"] for f in frames) - min(f["footer"] for f in frames) < 1
+            animations = [a for frame in frames for a in frame["animations"]]
+            if reduced:
+                assert not animations
+            else:
+                assert {a["name"] for a in animations} == {"screen-in", "screen-out"}
+                assert all(a["duration"] == 240 and a["easing"] == "linear" for a in animations)
+            page.wait_for_function("!document.activeViewTransition")
 
-    page.evaluate("document.documentElement.style.setProperty('--motion-content', '700ms')")
-    tabs.get_by_role("tab", name=destination, exact=True).dispatch_event("mousedown", {"button": 0})
-    expect(tabs.get_by_role("tab", name=destination, exact=True)).to_have_attribute(
-        "aria-selected", "true"
-    )
-    if not reduced:
-        page.wait_for_function("!!document.activeViewTransition")
-    tabs.get_by_role("tab", name=origin, exact=True).dispatch_event("mousedown", {"button": 0})
-    expect(tabs.get_by_role("tab", name=origin, exact=True)).to_have_attribute(
-        "aria-selected", "true"
-    )
-    page.wait_for_function("!document.activeViewTransition")
-    assert page.evaluate("document.querySelector('audio') === window.originalAudio")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.evaluate("document.documentElement.style.setProperty('--motion-content', '700ms')")
+        tabs.get_by_role("tab", name=destination, exact=True).dispatch_event(
+            "mousedown", {"button": 0}
+        )
+        expect(tabs.get_by_role("tab", name=destination, exact=True)).to_have_attribute(
+            "aria-selected", "true"
+        )
+        if not reduced:
+            page.wait_for_function("!!document.activeViewTransition")
+        tabs.get_by_role("tab", name=origin, exact=True).dispatch_event("mousedown", {"button": 0})
+        expect(tabs.get_by_role("tab", name=origin, exact=True)).to_have_attribute(
+            "aria-selected", "true"
+        )
+        page.wait_for_function("!document.activeViewTransition")
+        assert page.evaluate("document.querySelector('audio') === window.originalAudio")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def test_loading_transition_crossfades_with_shared_tokens(browser_page):

@@ -13,37 +13,6 @@ from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 
 
-def test_activity_opens_stored_progress_safely_without_starting_a_run(library_page):
-    page, services = library_page
-    page.set_viewport_size({"width": 390, "height": 844})
-    with services.db.connect() as conn:
-        run_id = services.db.runs.start(conn, "tracklists-fetch", {})
-        services.db.runs.record(
-            conn,
-            run_id,
-            "set_loading",
-            3.5,
-            '<img src=x onerror="window.progressExecuted=true"> source page',
-            {},
-        )
-        services.db.runs.finish(conn, run_id, "failed", error="Source unavailable")
-    page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("button", name="Logs", exact=True).click()
-    expect(page.locator("#workspace")).to_contain_text("Source unavailable")
-    page.get_by_role("article").filter(has_text="Find tracklists").get_by_role(
-        "button", name="Details for Find tracklists", exact=True
-    ).click()
-    expect(page.locator("#workspace")).to_contain_text("source page")
-    assert page.evaluate("window.progressExecuted") is None
-    assert page.locator("#workspace img[src=x]").count() == 0
-    page.get_by_role("button", name="Details for Find tracklists", exact=True).click()
-    with services.db.connect() as conn:
-        assert (
-            conn.execute("SELECT COUNT(*) FROM runs WHERE kind != 'artwork-enrich'").fetchone()[0]
-            == 1
-        )
-
-
 @pytest.fixture
 def library_page(tmp_path, browser_page):
     services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))

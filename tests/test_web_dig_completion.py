@@ -1,23 +1,38 @@
 """Completion stays on deck; only an explicit next step or navigation advances it."""
 
-import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
 from test_web_playback import item, local_audio
 from test_web_run_trace import bind_trace, trace_run
 
 
-@pytest.mark.parametrize(
-    ("width", "reduced", "advance"),
-    [(1440, False, "button"), (390, True, "navigation"), (390, False, "button")],
-)
-def test_completed_dig_results_next_batch_and_motion(browser_page, width, reduced, advance):
+def test_completed_dig_results_next_batch_and_motion(browser_page):
     page = browser_page
     page.clock.install()
+    open_app(page)
+    page.evaluate("document.documentElement.style.setProperty('--motion-content', '400ms')")
+    page.evaluate("""() => {
+        window.digAnimations = [];
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function(...args) {
+            const animation = animate.apply(this, args);
+            window.digAnimations.push(animation);
+            return animation;
+        };
+    }""")
+    scenarios = [
+        (1440, False, "button"),
+        (390, False, "button"),
+        (390, True, "navigation"),
+    ]
+    for run_id, (width, reduced, advance) in enumerate(scenarios, start=1):
+        _check_completed_dig(page, run_id, width, reduced, advance)
+
+
+def _check_completed_dig(page, run_id, width, reduced, advance):
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     page.set_viewport_size({"width": width, "height": 1000})
-    open_app(page)
-    run = trace_run()
+    run = trace_run() | {"id": run_id}
     run["events"] = [{"line": "Old progress that belongs in Activity"}]
     draft = bind_trace(page, run)
     snapshot = draft.snapshot
@@ -41,22 +56,14 @@ def test_completed_dig_results_next_batch_and_motion(browser_page, width, reduce
 
     page.route("**/api/digs/prepare", prepare)
     page.locator("#sync").click()
+    expect(page.locator(".dig-selector .dig-person-name")).to_have_text(["Selector"])
     page.get_by_role("button", name="Start dig", exact=True).click()
     if width == 390:
         expect(page.locator("main #run")).to_be_in_viewport()
         expect(page.get_by_role("button", name="Start dig", exact=True)).to_have_count(0)
     else:
         expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
-    page.evaluate("document.documentElement.style.setProperty('--motion-content', '400ms')")
-    page.evaluate("""() => {
-        window.digAnimations = [];
-        const animate = Element.prototype.animate;
-        Element.prototype.animate = function(...args) {
-            const animation = animate.apply(this, args);
-            window.digAnimations.push(animation);
-            return animation;
-        };
-    }""")
+    page.evaluate("window.digAnimations = []")
     tracks = [{**item(i), "title": f"New track {i}", "model_fit": 0.9} for i in range(1, 13)]
     run.update(
         status="done",
@@ -124,6 +131,9 @@ def test_completed_dig_results_next_batch_and_motion(browser_page, width, reduce
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     assert state["prepared"] == 1
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if advance == "button":
+        page.get_by_role("button", name="Listen", exact=True).click()
+        expect(page.locator(".track-row").first).to_be_visible()
 
 
 def check_playback_through_history(page, tracks):

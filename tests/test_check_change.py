@@ -68,13 +68,16 @@ def test_selected_test_and_extra_node_are_preserved():
 
 
 def test_browser_test_edits_check_ci_browser_limit_before_running():
-    files = ["tests/test_web_motion.py"]
-    commands = CHECK["commands"](CHECK["make_plan"](files), files)
-    assert any(
-        "--collect-only" in command and "--suite" in command and "browser" in command
-        for command in commands
-    )
-    assert "tests/test_web_motion.py" in commands[-1]
+    for path in ("tests/test_web_motion.py", "tests/test_tracklists_1001.py"):
+        files = [path]
+        commands = CHECK["commands"](CHECK["make_plan"](files), files)
+        collect_index = next(
+            index
+            for index, command in enumerate(commands)
+            if "--collect-only" in command and "--suite" in command and "browser" in command
+        )
+        assert collect_index < len(commands) - 1
+        assert path in commands[-1]
 
 
 def test_discovery_and_connections_features_include_control_motion():

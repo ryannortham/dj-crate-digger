@@ -300,29 +300,18 @@ def test_phone_reviews_are_explicit_and_can_be_cleared(web_browser):
     assert errors == []
 
 
-def test_external_tidal_fallback_opens_link_only_when_requested(web_browser):
-    page, _, _, provider_requests, errors = open_review_page(web_browser, phone=True)
-    page.locator(".mini-identity").click()
-    link = page.get_by_role("link", name="Open in Tidal", exact=True)
-    expect(link).to_have_attribute("href", "https://tidal.com/browse/track/123")
-    expect(link).to_have_attribute("rel", "noopener noreferrer")
-    assert provider_requests == []
-    assert page.locator("iframe").count() == 0
-    with page.expect_popup() as opened:
-        link.click()
-    popup = opened.value
-    expect(popup).to_have_title("Fixture provider")
-    assert provider_requests == ["https://tidal.com/browse/track/123"]
-    popup.close()
-    page.locator("#close-detail").click()
-    page.locator(".track-select").nth(1).click()
-    expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
-    expect(page.get_by_role("heading", name="Track details")).to_be_visible()
-    assert errors == []
-
-
 def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browser):
-    page, _, _, _, errors = open_review_page(web_browser, phone=True)
+    preview = {
+        "provider": "beatport",
+        "label": "Beatport",
+        "url": "https://www.beatport.com/track/track/7",
+        "playback_mode": "preview",
+    }
+    page, _, _, provider_requests, errors = open_review_page(
+        web_browser, phone=True, second_links=[preview]
+    )
+    audio = page.locator("audio").element_handle()
+    original = audio.evaluate("node => node.src")
     first = page.locator(".mini-identity")
     first.click()
     expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
@@ -332,6 +321,14 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
         assert page.evaluate(
             "document.querySelector('#inspector').contains(document.activeElement)"
         )
+    # The provider must only see a request when the owner explicitly opens a new tab.
+    assert provider_requests == []
+    with page.expect_popup() as opened:
+        page.get_by_role("link", name="Open in Tidal", exact=True).click()
+    popup = opened.value
+    expect(popup).to_have_title("Fixture provider")
+    assert provider_requests == ["https://tidal.com/browse/track/123"]
+    popup.close()
     page.locator("#detail-actions").get_by_role("button", name="Like Track 1", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Track 1")
     page.wait_for_function("document.querySelector('#inspector').contains(document.activeElement)")
@@ -340,6 +337,54 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     page.keyboard.press("Escape")
     expect(page.locator("#inspector")).to_be_hidden()
     expect(first).to_be_focused()
+
+    # Tapping a phone row background opens track details without stealing playback controls.
+    row = page.locator(".track-row").nth(1)
+    selected = page.locator(".track-row.selected").first
+    cover = selected.locator(".row-cover").bounding_box()
+    highlight = selected.bounding_box()
+    assert cover["x"] - highlight["x"] >= 8
+    assert cover["y"] - highlight["y"] >= 8
+    assert highlight["y"] - page.locator("main").bounding_box()["y"] >= 8
+    assert cover["x"] == row.locator(".row-cover").bounding_box()["x"]
+    overlay = """button => {
+        const style = getComputedStyle(button);
+        const icon = getComputedStyle(button.querySelector('.track-play'));
+        return [style.backgroundImage, style.backgroundColor, icon.color, icon.fill];
+    }"""
+    listen = row.get_by_role("button", name="Play Track 2", exact=True)
+    expect(listen).to_have_accessible_description("Preview")
+    expect(row).not_to_contain_text("Preview")
+    listen_style = listen.evaluate(overlay)
+    # The rounded corner is outside the row's hit area; use its left padding.
+    assert row.evaluate("node => node.scrollWidth <= node.clientWidth")
+    row.click(position={"x": 2, "y": row.bounding_box()["height"] / 2})
+    sheet = page.get_by_role("dialog", name="Track details", exact=True)
+    expect(sheet).to_be_visible()
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
+    expect(sheet.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
+    play = sheet.get_by_role("button", name="Play this track", exact=True)
+    expect(play).to_be_enabled()
+    expect(play).to_have_accessible_description("Preview")
+    expect(sheet.get_by_text("Preview", exact=True)).to_have_count(0)
+    bounds = play.bounding_box()
+    assert bounds["width"] == bounds["height"] >= 44
+    assert bounds == sheet.locator("#detail-heading .cover-card-artwork").bounding_box()
+    expect(play.locator(".track-play")).to_be_visible()
+    assert play.evaluate(overlay) == listen_style
+    assert audio.evaluate("node => node.paused && node.src") == original
+    page.locator("#close-detail").click()
+    expect(page.locator('[data-track-id="2"]')).to_be_focused()
+    row.get_by_role("button", name="Track details: Track 2", exact=True).tap()
+    play.tap()
+    expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
+    expect(page.locator("#playing strong")).to_have_text("Track 2")
+    page.wait_for_function("!document.querySelector('audio').paused")
+    expect(page.locator("audio")).to_have_count(1)
+    assert audio.evaluate("node => node === document.querySelector('audio')")
+    assert audio.evaluate("node => node.src") != original
+    page.locator("#close-detail").click()
+
     page.locator('[data-track-id="1"]').click()
     expect(page.locator("#inspector")).to_have_attribute("aria-modal", "true")
     assert page.locator("[data-aria-hidden=true]").count() > 0
@@ -357,7 +402,7 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
 
 
 def test_inspector_profile_back_returns_to_recommendations(web_browser):
-    page, _, _, _, errors = open_review_page(web_browser, phone=True, people=True)
+    page, _, _, _, errors = open_review_page(web_browser, phone=True, people=True, auth_on_track=2)
     page.locator(".row-details").first.click()
     page.get_by_role("link", name="Selector", exact=True).click()
     expect(page).to_have_url("http://crate.test/?view=people&person=7")
@@ -376,11 +421,8 @@ def test_inspector_profile_back_returns_to_recommendations(web_browser):
     expect(page).to_have_url("http://crate.test/?view=queue")
     expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     expect(page.get_by_role("link", name="Selector", exact=True)).to_be_visible()
-    assert errors == []
-
-
-def test_expired_owner_session_hides_phone_inspector_and_offers_login(web_browser):
-    page, _, _, _, errors = open_review_page(web_browser, phone=True, auth_on_track=2)
+    # The next track request expires the owner session, including the phone inspector.
+    page.locator("#close-detail").click()
     page.locator('[data-track-id="1"]').focus()
     page.keyboard.press("ArrowDown")
     expect(page.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()

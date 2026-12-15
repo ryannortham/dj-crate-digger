@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ErrorBoundary } from "./error-boundary";
 import { Toaster } from "./ui/toast";
@@ -21,14 +27,17 @@ it("shows branded recovery with collapsed real diagnostics and no duplicate toas
       </ErrorBoundary>
     </>,
   );
-  expect(screen.getByRole("link", { name: "Crate Digger" })).toHaveAttribute(
+  const recovery = within(
+    screen.getByRole("region", { name: "Error recovery" }),
+  );
+  expect(recovery.getByRole("link", { name: "Crate Digger" })).toHaveAttribute(
     "href",
     "?view=queue",
   );
-  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+  expect(recovery.getByRole("heading", { level: 1 })).toHaveTextContent(
     "Crate Digger",
   );
-  expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+  expect(recovery.getByRole("button", { name: "Reload" })).toBeEnabled();
   const trigger = screen.getByRole("button", { name: "Technical details" });
   expect(trigger).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText(/Error: Render fixture failed/)).toBeNull();

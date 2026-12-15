@@ -185,41 +185,12 @@ def _assert_deck_artist_alignment(row, *, wrapped):
         assert max(values) - min(values) < 0.5, (key, values)
 
 
-def test_blocked_deck_groups_verification_and_keeps_artist_actions_available(browser_page):
-    page = browser_page
-    page.set_viewport_size({"width": 390, "height": 844})
-    open_app(page)
-    genres = ["Dance", "Tech House", "House", "Bass House"]
-    draft = PreparedDigDouble(
-        page,
-        [
-            {
-                "person_id": i,
-                # Each word fits the narrowest portrait. Together they exceed
-                # the widest one even with narrower system fonts.
-                "name": "Warehouse Collective" if i == 3 else f"Artist {i}",
-                "status": "failed" if i == 1 else "blocked",
-                "sets": [],
-                "genre_tags": genres[:1] if i == 3 else genres,
-            }
-            for i in range(1, 16)
-        ],
-    )
-    snapshot = draft.snapshot
-    draft.snapshot = lambda: snapshot() | {"verification_url": "https://example.test/unblock"}
-    page.get_by_role("button", name="New Dig", exact=True).click()
-    expect(page.get_by_text("14 artists waiting", exact=True)).to_be_visible()
-    expect(page.get_by_role("link", name="Verify access")).to_have_count(1)
-    expect(page.get_by_text("Couldn’t check sets", exact=True)).to_have_count(1)
-    summary = page.get_by_role("region", name="Dig summary")
-    start = summary.get_by_role("button", name="Start dig", exact=True)
-    expect(start).to_be_disabled()
-    expect(summary.locator("dd")).to_have_text(["0", "0"])
-    expect(page.get_by_role("button", name="Retry", exact=False)).to_have_count(0)
+def _check_phone_deck_layout(page, genres):
+    start = page.get_by_role("button", name="Start dig", exact=True)
     row = page.locator("[data-media-card=portrait]").nth(1)
     tags = row.get_by_role("list", name="Genres").locator("[data-genre-tag]")
-    options = row.get_by_role("button", name="Options for Artist 2")
-    remove = row.get_by_role("button", name="Remove Artist 2 from this dig")
+    options = row.get_by_role("button", name="Options for Selector 2")
+    remove = row.get_by_role("button", name="Remove Selector 2 from this dig")
     expect(remove).to_have_attribute("aria-pressed", "true")
     expect(remove.locator(".lucide-pickaxe")).to_be_visible()
     for width in (390, 320, 430):
@@ -265,17 +236,12 @@ def test_blocked_deck_groups_verification_and_keeps_artist_actions_available(bro
         for control in (options, remove):
             assert min(control.bounding_box()[side] for side in ("width", "height")) >= 44
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    options.click()
-    expect(row.get_by_role("button", name="Retry Artist 2")).to_be_enabled()
-    expect(remove).to_be_enabled()
-    expect(row.get_by_role("button", name="Dislike Artist 2")).to_be_enabled()
 
 
 def test_removing_cards_collapses_the_gap_and_preserves_feedback(browser_page):
     width = 390
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
-    page.emulate_media(reduced_motion="no-preference")
     open_app(page)
     draft = PreparedDigDouble(page, [{"person_id": i, "name": f"Selector {i}"} for i in (1, 2, 3)])
     dated_title = "Selector 2 @ Test Venue 2026-10-18"
@@ -283,7 +249,12 @@ def test_removing_cards_collapses_the_gap_and_preserves_feedback(browser_page):
     draft.rows[1]["sets"].append(
         {"title": "Selector 2 @ Another venue", "url": "https://example.test/extra"}
     )
-    draft.rows[2].update(status="empty", sets=[], manual=True)
+    genres = ["Dance", "Tech House", "House", "Bass House"]
+    draft.rows[1]["genre_tags"] = genres
+    # Each word fits the narrowest portrait. Together they wrap even at 430px.
+    draft.rows[2].update(
+        name="Warehouse Collective", status="empty", sets=[], manual=True, genre_tags=genres[:1]
+    )
     page.get_by_role("button", name="New Dig", exact=True).click()
     page.evaluate("""() => {
         document.documentElement.style.setProperty('--motion-panel', '600ms');
@@ -295,6 +266,9 @@ def test_removing_cards_collapses_the_gap_and_preserves_feedback(browser_page):
     expect(cards.locator('a[href^="https://"]')).to_have_count(0)
     expect(cards.first.get_by_role("link", name="Selector 1")).to_be_visible()
     expect(cards.locator(".portrait-card-summary")).to_have_text(["1 set", "2 sets", "0 sets"])
+    _check_phone_deck_layout(page, genres)
+    page.emulate_media(reduced_motion="no-preference")
+    resize_and_settle(page, width, 900)
     first = cards.first.bounding_box()
     next_y = cards.nth(1).bounding_box()["y"]
     toggle = page.get_by_role(

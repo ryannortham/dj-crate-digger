@@ -227,7 +227,7 @@ def test_highlighting_preserves_audio_until_double_click_or_play(browser_page):
     expect(page.locator("#detail-heading h2")).to_have_text("Discovery 2")
 
 
-def test_owned_player_uses_detail_date_and_ignores_review_shortcuts(browser_page):
+def test_owned_player_uses_detail_date_and_keyboard_shortcuts(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 1000})
     calls = open_app(page, queue={"items": [item(), item(2)]})
@@ -235,9 +235,37 @@ def test_owned_player_uses_detail_date_and_ignores_review_shortcuts(browser_page
         "**/api/tracks/2",
         lambda route: route.fulfill(json={**item(2), "owned": True, "date_added": "2026-09-01"}),
     )
-    local_audio(page)
-    page.locator(".track-number").first.click()
-    page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    playback_calls = local_audio(page)
+    page.locator(".track-select").first.focus()
+    page.keyboard.press("Space")
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    page.keyboard.down("Space")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    page.keyboard.down("Space")  # Holding the key must not resume playback.
+    page.keyboard.up("Space")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Play", exact=True).press("Space")
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Pause", exact=True).press("Space")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+
+    page.get_by_role("button", name="Like Discovery 1", exact=True).first.press("Space")
+    expect(page.locator("#detail-actions .review-up")).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    field = page.get_by_role("combobox", name="Search tracks", exact=True)
+    expect(field).to_be_visible()
+    field.fill("two")
+    field.press("Space")
+    expect(field).to_have_value("two ")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    field.evaluate("node => node.blur()")
+    page.keyboard.press("Control+Space")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    page.keyboard.press("Space")
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    assert playback_calls.preparations.count("/api/tracks/1/playback") == 1
+    field.fill("")
+
     page.locator(".track-number").nth(1).click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
     actions = page.locator("#detail-actions")
@@ -260,6 +288,7 @@ def test_owned_player_uses_detail_date_and_ignores_review_shortcuts(browser_page
         "Added to rekordbox: 1 Sept 2026"
     )
     page.keyboard.press("Escape")
+    calls.clear()
     for key in ("l", "s", "d"):
         page.keyboard.press(key)
     assert not [call for call in calls if call[1].endswith("/review")]
@@ -270,6 +299,9 @@ def test_owned_player_uses_detail_date_and_ignores_review_shortcuts(browser_page
 
 def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser_page):
     page = browser_page
+    page.add_init_script(
+        "if (!localStorage.getItem('crate-digger-volume')) localStorage.setItem('crate-digger-volume', 'NaN')"
+    )
     page.set_viewport_size({"width": 1800, "height": 900})
     dated_track = {**item(), "facts": {"last_seen": "2026-10-23"}}
     open_app(page, queue={"items": [dated_track, item(2)]})
@@ -279,6 +311,7 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
     slider = control.get_by_role("slider", name="Volume", exact=True)
     bar = control.locator('[data-slot="slider"]')
     reviews = page.locator(".player-tools .review-actions")
+    expect(slider).to_have_attribute("aria-valuenow", "1")
 
     def check_geometry(width):
         resize_and_settle(page, width, 900)
@@ -353,17 +386,7 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
     assert page.locator("audio").evaluate("node => node.volume") == level
     check_slider_focus(page, "Volume")
 
-
-def test_volume_and_mute_are_restored_after_reload(browser_page):
-    page = browser_page
-    page.add_init_script(
-        "if (!localStorage.getItem('crate-digger-volume')) localStorage.setItem('crate-digger-volume', 'NaN')"
-    )
-    open_app(page, queue={"items": [item(), item(2)]})
-    control = page.get_by_role("group", name="Volume control")
-    slider = control.get_by_role("slider", name="Volume", exact=True)
-    expect(slider).to_have_attribute("aria-valuenow", "1")
-    assert page.locator("audio").evaluate("node => node.volume") == 1
+    # Volume and mute persist across reload and restore cleanly between desktop and phone.
     slider.focus()
     slider.press("Home")
     slider.press("ArrowRight")
@@ -382,8 +405,6 @@ def test_volume_and_mute_are_restored_after_reload(browser_page):
     control.get_by_role("button", name="Mute", exact=True).click()
     audio = page.locator("audio").element_handle()
     page.set_viewport_size({"width": 390, "height": 900})
-    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
-    local_audio(page)
     page.get_by_role("button", name="Play Discovery 1", exact=True).click()
     page.get_by_role("button", name="Pause", exact=True).click()
     page.locator(".mini-identity").click()
@@ -454,6 +475,9 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     expect(page.locator(".duration")).to_be_empty()
     expect(page.get_by_role("button", name="Play", exact=True)).to_have_css("border-width", "0px")
     assert not calls
+    desktop = page.viewport_size
+    check_mobile_playback_icons(page)
+    resize_and_settle(page, desktop["width"], desktop["height"])
     page.get_by_role("button", name="Play", exact=True).click()
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
@@ -515,38 +539,59 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     expect(page.locator(".track-row.selected")).to_contain_text("Discovery 1")
 
 
-def test_space_toggles_playback_without_stealing_control_keys(browser_page):
-    page = browser_page
-    open_app(page, queue={"items": [item()]})
-    calls = local_audio(page)
-    page.locator(".track-select").first.focus()
-    page.keyboard.press("Space")
-    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
-    page.keyboard.down("Space")
-    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
-    page.keyboard.down("Space")  # Holding the key must not resume playback.
-    page.keyboard.up("Space")
-    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Play", exact=True).press("Space")
-    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Pause", exact=True).press("Space")
-    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+def check_mobile_playback_icons(page):
+    """Hold the first preparation while checking the mini and expanded controls."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.emulate_media(reduced_motion="no-preference")
+    pending = []
+    page.route("**/api/tracks/1/playback", lambda route: pending.append(route))
+    row = page.locator("#tracks button.track-number").first
+    mini = page.locator(".mobile-mini [data-playback-toggle]")
+    full = page.locator("#sheet-embed [data-playback-toggle]")
 
-    page.get_by_role("button", name="Like Discovery 1", exact=True).first.press("Space")
-    expect(page.locator("#detail-actions .review-up")).to_have_attribute("aria-pressed", "true")
-    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
-    field = page.get_by_role("combobox", name="Search tracks", exact=True)
-    expect(field).to_be_visible()
-    field.fill("two")
-    field.press("Space")
-    expect(field).to_have_value("two ")
-    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
-    field.evaluate("node => node.blur()")
-    page.keyboard.press("Control+Space")
-    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
-    page.keyboard.press("Space")
-    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
-    assert calls.count("POST") == 1
+    def check_icon(button, icon):
+        glyph = button.locator("svg")
+        expect(glyph).to_have_count(1)
+        expect(glyph).to_have_class(re.compile(rf"\blucide-{icon}\b"))
+        expect(glyph).to_have_css("fill", "none")
+        assert button.evaluate("""button => {
+          const box = button.getBoundingClientRect();
+          const icon = button.querySelector('svg').getBoundingClientRect();
+          return [box.left + box.width / 2 - icon.left - icon.width / 2,
+            box.top + box.height / 2 - icon.top - icon.height / 2]
+            .every(delta => Math.abs(delta) < 1)
+        }""")
+
+    check_icon(row, "play")
+    row.click()
+    for button in (row, mini):
+        check_icon(button, "loader-circle")
+        expect(button).to_be_disabled()
+        expect(button).to_have_css("opacity", "1")
+        expect(button.locator("svg")).to_have_css("animation-name", "spin")
+    anchor = mini.bounding_box()
+    page.locator(".mini-identity").click()
+    check_icon(full, "loader-circle")
+    check_phone_transport(page, "Loading…")
+    expect(full).to_have_css("opacity", "1")
+    sheet_seek = page.locator("#sheet-embed .playback-slider").first
+    settle(sheet_seek)
+    seek_box = sheet_seek.bounding_box()
+    page.emulate_media(reduced_motion="reduce")
+    expect(full.locator("svg")).to_have_css("animation-name", "none")
+    page.unroute("**/api/tracks/1/playback")
+    pending[0].fallback()
+    check_icon(full, "pause")
+    check_phone_transport(page, "Pause")
+    expect(page.locator("#sheet-embed .duration")).to_have_text("1:15")
+    assert sheet_seek.bounding_box() == seek_box
+    page.locator("#close-detail").click()
+    for button in (mini, row):
+        check_icon(button, "pause")
+    mini.click()
+    for button in (mini, row):
+        check_icon(button, "play")
+    assert mini.bounding_box() == anchor
 
 
 def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
@@ -703,63 +748,3 @@ def test_media_session_controls_native_playback(browser_page):
     page.evaluate("window.mediaActions.previoustrack({action: 'previoustrack'})")
     expect(page.locator("#playing strong")).to_have_text("Discovery 1")
     assert page.evaluate("document.querySelector('audio') === window.originalAudio")
-
-
-def test_mobile_playback_icons_stay_centred_while_loading(browser_page):
-    page = browser_page
-    page.set_viewport_size({"width": 390, "height": 844})
-    page.emulate_media(reduced_motion="no-preference")
-    track = item()
-    open_app(page, queue={"items": [track]})
-    page.route("**/api/tracks/1", lambda route: route.fulfill(json=track))
-    local_audio(page)
-    pending = []
-    page.route("**/api/tracks/1/playback", lambda route: pending.append(route))
-    row = page.locator("#tracks button.track-number")
-    mini = page.locator(".mobile-mini [data-playback-toggle]")
-    full = page.locator("#sheet-embed [data-playback-toggle]")
-
-    def check(button, icon):
-        glyph = button.locator("svg")
-        expect(glyph).to_have_count(1)
-        expect(glyph).to_have_class(re.compile(rf"\blucide-{icon}\b"))
-        expect(glyph).to_have_css("fill", "none")
-        assert button.evaluate("""button => {
-          const box = button.getBoundingClientRect();
-          const icon = button.querySelector('svg').getBoundingClientRect();
-          return [box.left + box.width / 2 - icon.left - icon.width / 2,
-            box.top + box.height / 2 - icon.top - icon.height / 2]
-            .every(delta => Math.abs(delta) < 1)
-        }""")
-
-    check(row, "play")
-    row.click()
-    for button in (row, mini):
-        check(button, "loader-circle")
-        expect(button).to_be_disabled()
-        expect(button).to_have_css("opacity", "1")
-        expect(button.locator("svg")).to_have_css("animation-name", "spin")
-    anchor = mini.bounding_box()
-    page.locator(".mini-identity").click()
-    check(full, "loader-circle")
-    check_phone_transport(page, "Loading…")
-    expect(full).to_have_css("opacity", "1")
-    seek = page.locator("#sheet-embed .playback-slider").first
-    settle(seek)
-    seek_box = seek.bounding_box()
-    page.emulate_media(reduced_motion="reduce")
-    expect(full.locator("svg")).to_have_css("animation-name", "none")
-    page.unroute("**/api/tracks/1/playback")
-    local_audio(page)
-    pending[0].fulfill(json={"url": "/api/tracks/1/playback"})
-    check(full, "pause")
-    check_phone_transport(page, "Pause")
-    expect(page.locator("#sheet-embed .duration")).to_have_text("1:15")
-    assert seek.bounding_box() == seek_box
-    page.locator("#close-detail").click()
-    for button in (mini, row):
-        check(button, "pause")
-    mini.click()
-    for button in (mini, row):
-        check(button, "play")
-    assert mini.bounding_box() == anchor

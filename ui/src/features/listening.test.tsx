@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LibraryTrackRow } from "@/components/library-track-row";
 import { TrackList, type LibraryState } from "./library";
-import { PlaybackProvider } from "./playback";
+import { PlaybackProvider, PlayerProviderLink } from "./playback";
 
 afterEach(() => {
   cleanup();
@@ -192,4 +192,25 @@ it("keeps playback and details independent on a compact track card", () => {
   fireEvent.click(details);
   expect(select).toHaveBeenCalledOnce();
   expect(play).toHaveBeenCalledOnce();
+});
+
+it("offers a safe external Tidal link without contacting the provider", () => {
+  const open = vi.fn();
+  const fetch = vi.fn();
+  vi.stubGlobal("open", open);
+  vi.stubGlobal("fetch", fetch);
+  const url = "https://tidal.com/browse/track/123";
+  const { container, rerender } = render(
+    <PlayerProviderLink link={{ provider: "tidal", label: "Tidal", url }} />,
+    { wrapper: TooltipProvider },
+  );
+  const link = screen.getByRole("link", { name: "Open in Tidal" });
+  expect(link).toHaveAttribute("href", url);
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(container.querySelector("iframe")).toBeNull();
+  expect(open).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  rerender(<PlayerProviderLink />);
+  expect(screen.queryByRole("link")).toBeNull();
 });

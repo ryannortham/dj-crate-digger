@@ -73,11 +73,88 @@ def download_page(tmp_path, browser_page, monkeypatch):
         page.context.close()
 
 
+def check_phone_download_tabs(page):
+    page.set_viewport_size({"width": 320, "height": 568})
+    page.emulate_media(reduced_motion="no-preference")
+    page.goto("http://crate.test/?view=downloads#token=fixture")
+    tabs = page.get_by_role("tablist", name="Downloads", exact=True)
+    expect(page.get_by_role("heading", level=1)).to_have_text("Downloads")
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
+    assert page.get_by_role("heading", level=1).evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert tabs.evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.set_viewport_size({"width": 390, "height": 900})
+    page.wait_for_function("!document.activeViewTransition")
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-content', '240ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    frames = tabs.get_by_role("tab", name="History", exact=True).evaluate("""async tab => {
+        tab.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+        const frames = [];
+        for (let i = 0; i < 30; i++) {
+            await new Promise(requestAnimationFrame);
+            frames.push(...document.getAnimations().filter(a =>
+                ['screen-in', 'screen-out'].includes(a.animationName)
+            ).map(a => ({name: a.animationName, ...a.effect.getTiming()})));
+        }
+        return frames;
+    }""")
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("History")
+    assert {a["name"] for a in frames} == {"screen-in", "screen-out"}
+    assert all(a["duration"] == 240 and a["easing"] == "linear" for a in frames)
+    page.reload()
+    expect(tabs.get_by_role("tab", name="History", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("History")
+    page.wait_for_function("!document.activeViewTransition")
+    page.evaluate("document.documentElement.style.setProperty('--motion-content', '700ms')")
+    tabs.get_by_role("tab", name="Queue", exact=True).dispatch_event("mousedown", {"button": 0})
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
+    tabs.get_by_role("tab", name="History", exact=True).dispatch_event("mousedown", {"button": 0})
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("History")
+    page.wait_for_function("!document.activeViewTransition")
+    tabs.get_by_role("tab", name="Queue", exact=True).click()
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
+    page.reload()
+    expect(tabs.get_by_role("tab", name="Queue", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def check_interrupted_history_load(page):
+    page.emulate_media(reduced_motion="reduce")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    expect(page.locator(".downloads-list .track-row")).to_have_count(1)
+    page.wait_for_function("!document.activeViewTransition")
+    held = []
+    page.route("**/api/downloads?tab=history&**", lambda route: held.append(route))
+    history_tab = page.get_by_role("tab", name="History", exact=True)
+    queue_tab = page.get_by_role("tab", name="Queue", exact=True)
+    with page.expect_request("**/api/downloads?tab=history&**"):
+        history_tab.dispatch_event("mousedown", {"button": 0})
+    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
+    expect(page.locator(".downloads-list .track-row")).to_have_count(1)
+    queue_tab.dispatch_event("mousedown", {"button": 0})
+    with page.expect_response("**/api/downloads?tab=history&**"):
+        held.pop().fulfill(json={"items": [], "total": 0})
+    page.unroute("**/api/downloads?tab=history&**")
+    page.wait_for_function("() => !document.activeViewTransition")
+    expect(queue_tab).to_have_attribute("aria-selected", "true")
+    history_tab.click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("History")
+    expect(page.locator(".downloads-list .empty-state")).to_be_visible()
+    expect(page.locator(".downloads-list .track-row-skeleton")).to_have_count(0)
+    queue_tab.click()
+
+
 def test_on_deck_history_and_progress_sidebar(download_page):
     page, services, tid = download_page
+    check_phone_download_tabs(page)
+    check_interrupted_history_load(page)
     page.set_viewport_size({"width": 1800, "height": 900})
-    page.emulate_media(reduced_motion="reduce")
-    page.goto("http://crate.test/?view=downloads#token=fixture")
     expect(page.get_by_role("tab", name="Queue", exact=True)).to_be_visible()
     expect(page.get_by_role("tab", name="History", exact=True)).to_be_visible()
     assert page.get_by_role("tab", name="Active", exact=True).count() == 0
@@ -184,231 +261,109 @@ def test_on_deck_history_and_progress_sidebar(download_page):
     check_history_filters(page)
 
 
-def test_download_toggle_updates_navigation_and_persists(download_page):
-    page, services, _ = download_page
-    services.config.acquisition.enabled = False
-    page.goto("http://crate.test/?view=downloads#token=fixture")
-    expect(page.get_by_role("button", name="Downloads", exact=True)).to_have_count(0)
-    toggle = page.get_by_role("switch", name="Enable Downloads", exact=True)
-    expect(toggle).not_to_be_checked()
-    with services.operation_lock:
-        toggle.check()
-        expect(page.get_by_role("button", name="Downloads", exact=True)).to_be_visible()
-        assert services.config.acquisition.enabled
-    resize_and_settle(page, 390, 1000)
-    card = page.locator("fieldset").filter(
-        has=page.get_by_role("heading", name="Downloads", exact=True)
-    )
-    expect(card).to_be_visible()
-    expect(card.get_by_role("button", name="Sign in to Streamrip")).to_have_count(0)
-    expect(card.get_by_role("button", name="Reconnect Streamrip")).to_have_count(0)
-    expect(card.get_by_label("Saved Streamrip configuration")).to_have_count(0)
-    page.get_by_role("button", name="Tidal settings", exact=True).click()
-    page.get_by_role("button", name="Downloads settings", exact=True).click()
-    expect(page.get_by_role("button", name="Sign in to Tidal", exact=True)).to_be_visible()
-    expect(card.get_by_role("switch")).to_have_count(1)
-    expect(toggle).to_be_checked()
-    expect(page.get_by_role("heading", name="Streamrip", exact=True)).to_have_count(0)
-    expect(page.get_by_role("heading", name="Beets", exact=True)).to_have_count(0)
-    expect(page.get_by_label("Beets configuration", exact=True)).to_have_count(0)
-    expect(page.get_by_label("Beets database", exact=True)).to_have_count(0)
-    expect(
-        card.get_by_text("Available quality depends on the track and your Tidal plan.", exact=True)
-    ).to_have_count(0)
-    expect(
-        card.get_by_text("Where completed downloads are saved after tagging.", exact=True)
-    ).to_have_count(0)
-    quality = card.get_by_role("radiogroup", name="Streamrip quality", exact=True)
-    expect(quality.get_by_role("radio")).to_have_text(
-        ["256kbps AAC", "320kbps AAC", "16/44.1 FLAC", "24/44.1 FLAC"]
-    )
-    expect(quality.get_by_role("radio", name="320kbps AAC", exact=True)).to_be_checked()
-    with page.expect_response(
-        lambda r: r.request.method == "PATCH" and "/api/integrations/downloader/" in r.url
-    ):
-        quality.get_by_role("radio", name="16/44.1 FLAC", exact=True).click()
-    assert services.config.downloaders["streamrip"].quality == 2
-    expect(card.get_by_label("Download location", exact=True)).to_have_value(
-        str(services.config.importers["beets"].library)
-    )
-    expect(card.get_by_role("button", name="Browse download location", exact=True)).to_be_visible()
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.set_viewport_size({"width": 1440, "height": 1000})
-    page.reload()
-    expect(quality.get_by_role("radio", name="16/44.1 FLAC", exact=True)).to_be_checked()
-    expect(toggle).to_be_checked()
-    with services.operation_lock:
-        toggle.uncheck()
-        expect(page.get_by_role("button", name="Downloads", exact=True)).to_have_count(0)
-        assert not services.config.acquisition.enabled
-    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
-
-
-@pytest.mark.parametrize("width", [320, 390, 430])
-def test_phone_headers_share_segmented_tabs(download_page, width):
+def test_phone_headers_share_segmented_tabs(download_page):
     page, _, _ = download_page
     PreparedDigDouble(page)
-    page.set_viewport_size({"width": width, "height": 844})
+    page.set_viewport_size({"width": 320, "height": 844})
     page.goto("http://crate.test/?view=queue#token=fixture")
     nav = page.get_by_role("navigation", name="Library")
     tabs = page.get_by_role("tablist")
-    reference = None
+    references = {}
     for title, first, second in (
         ("Listen", "New", "Reviewed"),
         ("New Dig", "On Deck", "History"),
         ("Downloads", "Queue", "History"),
     ):
         if title != "Listen":
+            resize_and_settle(page, 320, 844)
             nav.get_by_role("button", name=title, exact=True).click()
         expect(page.get_by_role("heading", level=1)).to_have_text(title)
         expect(tabs.get_by_role("tab", selected=True)).to_have_text(first)
-        if title == "New Dig":
-            expect(page.get_by_role("button", name="Search artists", exact=True)).to_be_visible()
         page.evaluate("document.fonts.ready")
-        check_phone_navigation(page, downloads=True)
-        original = tabs.bounding_box()
-        for label in (first, second):
-            if label == second and width == 390:
-                tabs.get_by_role("tab", name=first, exact=True).press("ArrowRight")
-                focused = tabs.get_by_role("tab", name=second, exact=True)
-                expect(focused).to_be_focused()
-                assert focused.evaluate("""tab => {
-                    const swatch = document.createElement("span");
-                    swatch.style.color = "var(--primary)";
-                    tab.append(swatch);
-                    const primary = getComputedStyle(swatch).color;
-                    swatch.remove();
-                    const ring = getComputedStyle(tab, "::before");
-                    return ring.borderColor === primary && ring.boxShadow.includes(primary);
+        for width in (320, 390, 430):
+            if width != 320:
+                resize_and_settle(page, width, 844)
+                tabs.get_by_role("tab", name=first, exact=True).click()
+                expect(tabs.get_by_role("tab", selected=True)).to_have_text(first)
+            if title == "New Dig":
+                expect(
+                    page.get_by_role("button", name="Search artists", exact=True)
+                ).to_be_visible()
+            check_phone_navigation(page, downloads=True)
+            original = tabs.bounding_box()
+            for label in (first, second):
+                if label == second and width == 390:
+                    tabs.get_by_role("tab", name=first, exact=True).press("ArrowRight")
+                    focused = tabs.get_by_role("tab", name=second, exact=True)
+                    expect(focused).to_be_focused()
+                    assert focused.evaluate("""tab => {
+                        const swatch = document.createElement("span");
+                        swatch.style.color = "var(--primary)";
+                        tab.append(swatch);
+                        const primary = getComputedStyle(swatch).color;
+                        swatch.remove();
+                        const ring = getComputedStyle(tab, "::before");
+                        return ring.borderColor === primary && ring.boxShadow.includes(primary);
+                    }""")
+                elif label == second:
+                    tabs.get_by_role("tab", name=label, exact=True).click()
+                    page.mouse.move(0, 0)
+                expect(tabs.get_by_role("tab", selected=True)).to_have_text(label)
+                assert tabs.bounding_box() == original
+                check_phone_brand(page)
+                metrics = tabs.evaluate("""list => {
+                    const header = list.closest("header");
+                    const heading = header.querySelector("h1");
+                    const search = header.querySelector('button[aria-label="Search artists"]');
+                    const buttons = [...list.querySelectorAll('[role="tab"]')];
+                    const active = buttons.find(el => el.ariaSelected === "true");
+                    const rect = el => el.getBoundingClientRect();
+                    const controls = [heading, search, list].filter(el => el?.offsetWidth);
+                    const style = getComputedStyle(active);
+                    const fill = getComputedStyle(active, "::before");
+                    const inset = side => parseFloat(fill[side])
+                        + parseFloat(style.getPropertyValue('border-' + side + '-width'));
+                    const outer = rect(list);
+                    const hit = rect(active);
+                    return {
+                        fits: [...controls, ...buttons].every(el => el.scrollWidth <= el.clientWidth)
+                            && controls.every((el, i) => !i || rect(controls[i-1]).right <= rect(el).left)
+                            && outer.right <= innerWidth,
+                        targets: buttons.map(el => [rect(el).width, rect(el).height]),
+                        insets: [
+                            hit.top - outer.top + inset("top"),
+                            outer.bottom - hit.bottom + inset("bottom"),
+                            active === buttons[0]
+                                ? hit.left - outer.left + inset("left")
+                                : outer.right - hit.right + inset("right"),
+                        ],
+                        top: outer.top,
+                        right: innerWidth - outer.right,
+                        height: outer.height,
+                        titleFont: getComputedStyle(heading).fontSize,
+                        font: style.fontSize,
+                        radius: fill.borderRadius,
+                        group: getComputedStyle(list).backgroundColor,
+                        selected: fill.backgroundColor,
+                    };
                 }""")
-            elif label == second:
-                tabs.get_by_role("tab", name=label, exact=True).click()
-                page.mouse.move(0, 0)
-            expect(tabs.get_by_role("tab", selected=True)).to_have_text(label)
-            assert tabs.bounding_box() == original
-            check_phone_brand(page)
-            metrics = tabs.evaluate("""list => {
-                const header = list.closest("header");
-                const heading = header.querySelector("h1");
-                const search = header.querySelector('button[aria-label="Search artists"]');
-                const buttons = [...list.querySelectorAll('[role="tab"]')];
-                const active = buttons.find(el => el.ariaSelected === "true");
-                const rect = el => el.getBoundingClientRect();
-                const controls = [heading, search, list].filter(el => el?.offsetWidth);
-                const style = getComputedStyle(active);
-                const fill = getComputedStyle(active, "::before");
-                const inset = side => parseFloat(fill[side])
-                    + parseFloat(style.getPropertyValue('border-' + side + '-width'));
-                const outer = rect(list);
-                const hit = rect(active);
-                return {
-                    fits: [...controls, ...buttons].every(el => el.scrollWidth <= el.clientWidth)
-                        && controls.every((el, i) => !i || rect(controls[i-1]).right <= rect(el).left)
-                        && outer.right <= innerWidth,
-                    targets: buttons.map(el => [rect(el).width, rect(el).height]),
-                    insets: [
-                        hit.top - outer.top + inset("top"),
-                        outer.bottom - hit.bottom + inset("bottom"),
-                        active === buttons[0]
-                            ? hit.left - outer.left + inset("left")
-                            : outer.right - hit.right + inset("right"),
-                    ],
-                    top: outer.top,
-                    right: innerWidth - outer.right,
-                    height: outer.height,
-                    titleFont: getComputedStyle(heading).fontSize,
-                    font: style.fontSize,
-                    radius: fill.borderRadius,
-                    group: getComputedStyle(list).backgroundColor,
-                    selected: fill.backgroundColor,
-                };
-            }""")
-            targets = metrics.pop("targets")
-            assert all(min(target) >= 44 for target in targets), (title, label, targets)
-            assert metrics["insets"] == pytest.approx([3, 3, 3], abs=0.5), (title, label, metrics)
-            assert metrics["fits"], (title, label, metrics)
-            assert metrics["group"] != "rgba(0, 0, 0, 0)"
-            assert metrics["selected"] not in ("rgba(0, 0, 0, 0)", metrics["group"])
-            reference = reference or metrics
-            assert metrics == reference, (title, label, metrics)
-
-
-def test_download_tabs_restore_titles_and_shared_motion(download_page):
-    page, _, _ = download_page
-    page.set_viewport_size({"width": 320, "height": 568})
-    page.emulate_media(reduced_motion="no-preference")
-    page.goto("http://crate.test/?view=downloads#token=fixture")
-    tabs = page.get_by_role("tablist", name="Downloads", exact=True)
-    expect(page.get_by_role("heading", level=1)).to_have_text("Downloads")
-    expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
-    assert page.get_by_role("heading", level=1).evaluate("el => el.scrollWidth <= el.clientWidth")
-    assert tabs.evaluate("el => el.scrollWidth <= el.clientWidth")
-    page.set_viewport_size({"width": 390, "height": 900})
-    page.wait_for_function("!document.activeViewTransition")
-    page.evaluate("""() => {
-        document.documentElement.style.setProperty('--motion-content', '240ms');
-        document.documentElement.style.setProperty('--ease-standard', 'linear');
-    }""")
-    frames = tabs.get_by_role("tab", name="History", exact=True).evaluate("""async tab => {
-        tab.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
-        const frames = [];
-        for (let i = 0; i < 30; i++) {
-            await new Promise(requestAnimationFrame);
-            frames.push(...document.getAnimations().filter(a =>
-                ['screen-in', 'screen-out'].includes(a.animationName)
-            ).map(a => ({name: a.animationName, ...a.effect.getTiming()})));
-        }
-        return frames;
-    }""")
-    expect(tabs.get_by_role("tab", selected=True)).to_have_text("History")
-    assert {a["name"] for a in frames} == {"screen-in", "screen-out"}
-    assert all(a["duration"] == 240 and a["easing"] == "linear" for a in frames)
-    page.reload()
-    expect(tabs.get_by_role("tab", name="History", exact=True)).to_have_attribute(
-        "aria-selected", "true"
-    )
-    expect(tabs.get_by_role("tab", selected=True)).to_have_text("History")
-    page.wait_for_function("!document.activeViewTransition")
-    page.evaluate("document.documentElement.style.setProperty('--motion-content', '700ms')")
-    tabs.get_by_role("tab", name="Queue", exact=True).dispatch_event("mousedown", {"button": 0})
-    expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
-    tabs.get_by_role("tab", name="History", exact=True).dispatch_event("mousedown", {"button": 0})
-    expect(tabs.get_by_role("tab", selected=True)).to_have_text("History")
-    page.wait_for_function("!document.activeViewTransition")
-    tabs.get_by_role("tab", name="Queue", exact=True).click()
-    expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
-    page.reload()
-    expect(tabs.get_by_role("tab", name="Queue", exact=True)).to_have_attribute(
-        "aria-selected", "true"
-    )
-    expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-
-
-def test_download_tab_waits_for_list_and_cancels_superseded_navigation(download_page):
-    page, _, _ = download_page
-    page.set_viewport_size({"width": 1440, "height": 900})
-    page.goto("http://crate.test/?view=downloads#token=fixture")
-    expect(page.locator(".downloads-list .track-row")).to_have_count(1)
-    page.wait_for_function("!document.activeViewTransition")
-    held = []
-    page.route("**/api/downloads?tab=history&**", lambda route: held.append(route))
-    history = page.get_by_role("tab", name="History", exact=True)
-    queue = page.get_by_role("tab", name="Queue", exact=True)
-    history.dispatch_event("mousedown", {"button": 0})
-    page.wait_for_timeout(150)
-    assert held
-    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
-    expect(page.locator(".downloads-list .track-row")).to_have_count(1)
-    queue.dispatch_event("mousedown", {"button": 0})
-    held.pop().fulfill(json={"items": [], "total": 0})
-    page.unroute("**/api/downloads?tab=history&**")
-    page.wait_for_timeout(150)
-    expect(queue).to_have_attribute("aria-selected", "true")
-    history.click()
-    expect(page.get_by_role("heading", level=1)).to_have_text("History")
-    expect(page.locator(".downloads-list .empty-state")).to_be_visible()
-    expect(page.locator(".downloads-list .track-row-skeleton")).to_have_count(0)
+                targets = metrics.pop("targets")
+                assert all(min(target) >= 44 for target in targets), (width, title, label, targets)
+                assert metrics["insets"] == pytest.approx([3, 3, 3], abs=0.5), (
+                    width,
+                    title,
+                    label,
+                    metrics,
+                )
+                assert metrics["fits"], tabs.evaluate("""list =>
+                    [...list.closest("header").querySelectorAll("h1,button,[role=tablist]")].map(
+                        el => [el.textContent || el.ariaLabel, el.scrollWidth, el.clientWidth,
+                               el.getBoundingClientRect().left, el.getBoundingClientRect().right])
+                """)
+                assert metrics["group"] != "rgba(0, 0, 0, 0)"
+                assert metrics["selected"] not in ("rgba(0, 0, 0, 0)", metrics["group"])
+                reference = references.setdefault(width, metrics)
+                assert metrics == reference, (width, title, label, metrics)
 
 
 def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
@@ -567,19 +522,20 @@ def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page):
     expect(download).to_be_enabled()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
+    page.unroute("**/api/downloads?*", listing)
+    check_history_pagination(page)
 
-def test_download_lists_automatically_load_all_pages(download_page):
-    page, _, _ = download_page
-    page.set_viewport_size({"width": 390, "height": 900})
+
+def check_history_pagination(page):
     offsets = []
     held = []
-    tracks = [item(i) | {"downloadable": True} for i in range(1, 106)]
+    paged_tracks = [item(i) | {"downloadable": True} for i in range(1, 106)]
 
-    def listing(route):
+    def paged_listing(route):
         query = parse_qs(urlsplit(route.request.url).query)
         offset = int(query["offset"][0])
         offsets.append(offset)
-        items = tracks[offset : offset + 50]
+        items = paged_tracks[offset : offset + 50]
         if query["tab"][0] == "history":
             items = [
                 {
@@ -591,13 +547,13 @@ def test_download_lists_automatically_load_all_pages(download_page):
                 }
                 for track in items
             ]
-        payload = {"items": items, "total": len(tracks)}
+        payload = {"items": items, "total": len(paged_tracks)}
         if offset:
             held.append((route, payload))
         else:
             route.fulfill(json=payload)
 
-    page.route("**/api/downloads?*", listing)
+    page.route("**/api/downloads?*", paged_listing)
     page.goto("http://crate.test/?view=downloads&tab=history#token=fixture")
     rows = page.locator(".downloads-list .track-row")
     expect(rows).to_have_count(50)
@@ -669,6 +625,7 @@ def download_check_page(download_page, tmp_path, monkeypatch):
     page, services, _ = download_page
     folder = tmp_path / "downloads"
     folder.mkdir()
+    services.config.acquisition.enabled = False
     services.config.importers["beets"].library = folder
     services.config.importers["beets"].python = Path(sys.executable)
     services.config._path.write_text(
@@ -698,8 +655,16 @@ def download_check_page(download_page, tmp_path, monkeypatch):
 def test_download_location_has_one_combined_connection_check(download_check_page, tmp_path):
     page, services, folder, calls = download_check_page
     page.set_viewport_size({"width": 1440, "height": 1000})
-    page.goto("http://crate.test/?view=connections#token=fixture")
+    page.goto("http://crate.test/?view=downloads#token=fixture")
+    # Disabled downloads redirect to Connections. Enabling them reveals the real navigation.
+    toggle = page.get_by_role("switch", name="Enable Downloads", exact=True)
+    nav = page.get_by_role("button", name="Downloads", exact=True)
+    expect(toggle).not_to_be_checked()
+    expect(nav).to_have_count(0)
+    toggle.check()
+    expect(nav).to_be_visible()
     field = page.get_by_label("Download location", exact=True)
+    expect(field).to_have_value(str(folder))
     button = page.get_by_role("button", name="Test Downloads connection", exact=True)
     destination = tmp_path / "finished"
     destination.mkdir()
@@ -726,13 +691,27 @@ def test_download_location_has_one_combined_connection_check(download_check_page
 
     check_alignment()
     resize_and_settle(page, 390, 1000)
+    page.get_by_role("button", name="Tidal settings", exact=True).click()
     page.get_by_role("button", name="Downloads settings", exact=True).click()
+    expect(page.get_by_role("button", name="Sign in to Tidal", exact=True)).to_be_visible()
     check_alignment(mobile=True)
     resize_and_settle(page, 320, 568)
     check_alignment(mobile=True)
     field.fill(str(folder))
     expect(button).to_have_attribute("data-test-status", "idle")
     field.press("Enter")
+    quality = page.get_by_role("radio", name="16/44.1 FLAC", exact=True)
+    with page.expect_response(
+        lambda r: r.request.method == "PATCH" and "/api/integrations/downloader/" in r.url
+    ):
+        quality.click()
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.reload()
+    expect(quality).to_be_checked()
+    expect(toggle).to_be_checked()
+    toggle.uncheck()
+    expect(nav).to_have_count(0)
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
 
 
 def test_track_table_adapts_as_each_panel_closes(download_page):

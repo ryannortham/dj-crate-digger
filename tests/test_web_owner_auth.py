@@ -2,7 +2,6 @@
 
 from urllib.parse import urlsplit
 
-import pytest
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from web_helpers import check_phone_brand, fulfil_web_asset, fulfil_web_response
@@ -14,8 +13,7 @@ from crate_digger.interfaces.api.app import create_app
 PASSWORD = "browser fixture password"
 
 
-@pytest.mark.parametrize("theme", ["dark", "light"])
-def test_phone_autofill_matches_typed_sign_in_fields(browser_page, theme):
+def test_phone_autofill_matches_typed_sign_in_fields(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 390, "height": 844})
     page.route("**/*", fulfil_web_asset)
@@ -29,8 +27,6 @@ def test_phone_autofill_matches_typed_sign_in_fields(browser_page, theme):
     password = page.get_by_label("Password", exact=True)
     username.fill("owner")
     password.fill("fixture")
-    # The signed-out form defaults to dark. Exercise both shared input palettes.
-    page.evaluate("theme => document.documentElement.className = theme", theme)
 
     def appearance(field):
         field.focus()
@@ -48,22 +44,32 @@ def test_phone_autofill_matches_typed_sign_in_fields(browser_page, theme):
         }""")
         return ink, swatch
 
-    # Trigger Chromium's actual autofill CSS without saving credentials.
-    typed_username = appearance(username)
-    typed_password = appearance(password)
     cdp = page.context.new_cdp_session(page)
     cdp.send("DOM.enable")
     cdp.send("CSS.enable")
     root = cdp.send("DOM.getDocument")["root"]["nodeId"]
     fields = cdp.send("DOM.querySelectorAll", {"nodeId": root, "selector": "input[autocomplete]"})
-    for node in fields["nodeIds"]:
-        cdp.send("CSS.forcePseudoState", {"nodeId": node, "forcedPseudoClasses": ["autofill"]})
-    expect(page.locator("input:autofill")).to_have_count(2)
-    assert appearance(username) == typed_username
-    assert appearance(password) == typed_password
-    page.get_by_role("button", name="Show password").click()
-    expect(password).to_have_attribute("type", "text")
-    assert appearance(password) == typed_password
+
+    # The signed-out form defaults to dark. Exercise both shared input palettes.
+    for theme in ("dark", "light"):
+        page.emulate_media(color_scheme=theme)
+        page.evaluate("theme => document.documentElement.className = theme", theme)
+        for node in fields["nodeIds"]:
+            cdp.send("CSS.forcePseudoState", {"nodeId": node, "forcedPseudoClasses": []})
+        expect(page.locator("input:autofill")).to_have_count(0)
+        # Trigger Chromium's actual autofill CSS without saving credentials.
+        typed_username = appearance(username)
+        typed_password = appearance(password)
+        for node in fields["nodeIds"]:
+            cdp.send("CSS.forcePseudoState", {"nodeId": node, "forcedPseudoClasses": ["autofill"]})
+        expect(page.locator("input:autofill")).to_have_count(2)
+        assert appearance(username) == typed_username
+        assert appearance(password) == typed_password
+        page.get_by_role("button", name="Show password").click()
+        expect(password).to_have_attribute("type", "text")
+        assert appearance(password) == typed_password
+        page.get_by_role("button", name="Hide password").click()
+        expect(password).to_have_attribute("type", "password")
 
 
 def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):

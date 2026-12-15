@@ -289,6 +289,42 @@ it("groups verification by source and retries one lookup before requesting more"
   );
 });
 
+it("disables Start dig when all deck artists are blocked or failed while keeping actions available", async () => {
+  const state = {
+    ...draft([
+      selector(1, "Artist 1", "failed"),
+      selector(2, "Artist 2", "blocked"),
+      selector(3, "Artist 3", "blocked"),
+    ]),
+    verification_url: "https://example.test/unblock",
+  };
+  mount(state);
+  expect(await screen.findByText("2 artists waiting")).toBeVisible();
+  expect(screen.getAllByRole("link", { name: "Verify access" })).toHaveLength(
+    1,
+  );
+  expect(screen.getAllByText("Couldn’t check sets")).toHaveLength(1);
+  const summary = screen.getByRole("region", { name: "Dig summary" });
+  expect(
+    within(summary).getByRole("button", { name: "Start dig" }),
+  ).toBeDisabled();
+  expect(summary).toHaveTextContent("Ready0Sets0");
+  expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
+
+  const remove = screen.getByRole("button", {
+    name: "Remove Artist 2 from this dig",
+  });
+  expect(remove).toHaveAttribute("aria-pressed", "true");
+  expect(remove).toBeEnabled();
+
+  revealOptions("Artist 2");
+  expect(screen.getByRole("button", { name: "Retry Artist 2" })).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: "Dislike Artist 2" }),
+  ).toBeEnabled();
+  expect(remove).toBeEnabled();
+});
+
 it.each([200, 500])(
   "keeps empty manual results removable after a committed DELETE returns %i",
   async (status) => {

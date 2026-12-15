@@ -1,15 +1,12 @@
 """Artwork bounds and the single player across responsive layouts, without live media."""
 
-import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
+from test_web_playback import check_phone_transport, local_audio
 
 
-@pytest.mark.parametrize(("width", "theme"), [(390, "dark"), (1440, "light")])
-def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, theme):
+def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    page.add_init_script(f'localStorage.setItem("crate-digger-theme", "{theme}")')
     link = {
         "provider": "tidal",
         "label": "Tidal",
@@ -18,9 +15,45 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         "embed_url": "https://embed.tidal.com/tracks/7",
     }
     item = {"track_id": 1, "artist": "Producer", "title": "Discovery", "facts": {}, "links": [link]}
-    # Artwork is fulfilled locally; playback requires an explicit Play.
-    open_app(page, queue={"items": [item]})
     url = link["artwork_url"]
+
+    page.set_viewport_size({"width": 390, "height": 900})
+    open_app(page, queue={"items": [item]})
+    expect(page.locator(".mini-identity")).to_have_count(0)
+    local_audio(page)
+    sets = [
+        {
+            "kind": "set",
+            "title": f"Selector @ Tour, {city}, France 2026-10-{day}",
+            "recorded_at": f"2026-10-{day}",
+            "url": f"https://example.com/{city.lower()}",
+        }
+        for city, day in [("Paris", 20), ("Lyon", 18)]
+    ]
+    signal = {"source": "1001tracklists", "name": "plays", "label": "Plays", "value": 49}
+    detail = {
+        **item,
+        "appearances": sets,
+        "facts": {"signals": [signal]},
+        "primary_genre": {"id": 1, "label": "House", "basis": "collection"},
+    }
+    page.route("**/api/tracks/1", lambda route: route.fulfill(json=detail))
+    page.evaluate("""() => sessionStorage.setItem(
+        "crate-digger-playback",
+        JSON.stringify({trackId: 1, time: 0, playing: false})
+    )""")
+
+    for width, theme in [(390, "dark"), (1440, "light")]:
+        page.set_viewport_size({"width": width, "height": 900})
+        page.emulate_media(color_scheme=theme)
+        page.evaluate("theme => localStorage.setItem('crate-digger-theme', theme)", theme)
+        if width == 1440:
+            # pagehide persists the phone session, so clear it on the new document.
+            page.add_init_script("sessionStorage.removeItem('crate-digger-playback')")
+        _check_artwork_bounds(page, width, url, sets)
+
+
+def _check_artwork_bounds(page, width, url, sets):
     requests = []
 
     def image_route(route):
@@ -33,32 +66,8 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
                 content_type="image/svg+xml",
             )
 
-    if width <= 850:
-        from test_web_playback import check_phone_transport, local_audio
-
-        expect(page.locator(".mini-identity")).to_have_count(0)
-        local_audio(page)
-        sets = [
-            {
-                "kind": "set",
-                "title": f"Selector @ Tour, {city}, France 2026-10-{day}",
-                "recorded_at": f"2026-10-{day}",
-                "url": f"https://example.com/{city.lower()}",
-            }
-            for city, day in [("Paris", 20), ("Lyon", 18)]
-        ]
-        signal = {"source": "1001tracklists", "name": "plays", "label": "Plays", "value": 49}
-        detail = {
-            **item,
-            "appearances": sets,
-            "facts": {"signals": [signal]},
-            "primary_genre": {"id": 1, "label": "House", "basis": "collection"},
-        }
-        page.route("**/api/tracks/1", lambda route: route.fulfill(json=detail))
-        page.add_init_script("""sessionStorage.setItem("crate-digger-playback",
-            JSON.stringify({trackId:1, time:0, playing:false}))""")
     page.route("https://resources.tidal.com/**", image_route)
-    page.reload()
+    page.goto("http://crate.test/?view=queue")
     expect(page.locator(".track-row .row-cover")).to_have_attribute("data-artwork", "ready")
     expect(page.locator(".row-cover img")).to_have_attribute(
         "src", url.replace("320x320", "160x160")
@@ -114,16 +123,16 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         expect(page.get_by_role("heading", name="Selector", exact=True)).to_be_visible()
         expect(page.get_by_role("heading", name="Tour", exact=True)).to_be_visible()
         for entry in sets:
-            link = page.get_by_role("link", name=entry["title"], exact=True)
-            expect(link).to_have_attribute("href", entry["url"])
-            assert link.bounding_box()["height"] >= 44
-            assert link.evaluate("node => node.scrollWidth <= node.clientWidth")
+            entry_link = page.get_by_role("link", name=entry["title"], exact=True)
+            expect(entry_link).to_have_attribute("href", entry["url"])
+            assert entry_link.bounding_box()["height"] >= 44
+            assert entry_link.evaluate("node => node.scrollWidth <= node.clientWidth")
         collapse.click()
         expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
         expect(cover).to_be_in_viewport(ratio=1)
         page.set_viewport_size({"width": width, "height": 900})
         page.locator("#close-detail").click()
-    page.route("https://resources.tidal.com/**", lambda r: r.abort())
+    page.unroute("https://resources.tidal.com/**", image_route)
     page.reload()
     expect(page.locator("#playing strong")).to_have_text("Discovery")
     expect(row.locator("img")).to_have_count(0)

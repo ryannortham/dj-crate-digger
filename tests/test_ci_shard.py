@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from scripts import ci_shard
 from scripts.ci_shard import includes, pytest_collection_modifyitems, uses_browser
 
 
@@ -56,6 +57,14 @@ def test_focused_extra_matches_only_complete_selector():
     assert not includes(node, "tests/test_example.py::test_pla")
 
 
+def assert_budget_guidance(message):
+    assert "Vitest" in message and "ui/src/**/*.test.{ts,tsx}" in message
+    assert "backend pytest" in message
+    assert "set_viewport_size" in message and "emulate_media" in message
+    assert "@pytest.mark.parametrize" in message
+    assert "Do not raise BROWSER_LIMIT without owner approval" in message
+
+
 def test_browser_ceiling_counts_parameters_before_sharding(monkeypatch):
     monkeypatch.setenv("SHARD_COUNT", "12")
     monkeypatch.setenv("SHARD_INDEX", "0")
@@ -63,10 +72,43 @@ def test_browser_ceiling_counts_parameters_before_sharding(monkeypatch):
         getoption={"suite": "browser", "also": []}.get,
         hook=SimpleNamespace(pytest_deselected=lambda items: None),
     )
-    cases = [Case(f"test_ui.py::test_view[{i}]", "engine_page") for i in range(149)]
+    # Keep the approved upper bound independent of the plugin's setting.
+    limit = ci_shard.BROWSER_LIMIT
+    assert limit <= 115, "Do not raise BROWSER_LIMIT without owner approval"
+    cases = [Case(f"test_ui.py::test_view_{i // 2}[{i % 2}]", "engine_page") for i in range(limit)]
     pytest_collection_modifyitems(config, cases.copy())
-    with pytest.raises(pytest.UsageError, match="150 browser cases before sharding, limit 149"):
+    with pytest.raises(pytest.UsageError) as exc_info:
         pytest_collection_modifyitems(config, [*cases, Case("test_direct", marked=True)])
+    message = str(exc_info.value)
+    assert f"{limit + 1} browser cases before sharding, limit {limit}" in message
+    assert_budget_guidance(message)
+
+
+def test_browser_parametrization_limit_rejects_excess_cases_unless_allowlisted(monkeypatch):
+    monkeypatch.delenv("SHARD_INDEX", raising=False)
+    monkeypatch.delenv("SHARD_COUNT", raising=False)
+    config = SimpleNamespace(
+        getoption={"suite": "browser", "also": []}.get,
+        hook=SimpleNamespace(pytest_deselected=lambda items: None),
+    )
+    two_cases = [
+        Case("test_ui.py::test_layout[desktop]", "web_playwright"),
+        Case("test_ui.py::test_layout[phone]", "web_playwright"),
+    ]
+    backend_cases = [Case(f"test_api.py::test_contract[{i}]") for i in range(4)]
+    pytest_collection_modifyitems(config, [*two_cases, *backend_cases])
+
+    three_cases = [*two_cases, Case("test_ui.py::test_layout[tablet]", "web_playwright")]
+    with pytest.raises(pytest.UsageError) as exc_info:
+        pytest_collection_modifyitems(config, three_cases.copy())
+    message = str(exc_info.value)
+    assert "test_ui.py::test_layout (3)" in message
+    assert_budget_guidance(message)
+
+    monkeypatch.setattr(ci_shard, "BROWSER_PARAM_ALLOWLIST", {"test_ui.py::test_layout"})
+    items = three_cases.copy()
+    pytest_collection_modifyitems(config, items)
+    assert len(items) == 3
 
 
 def test_report_checks_inventory_and_junit_before_aggregating(tmp_path, capsys):
@@ -97,8 +139,6 @@ def test_report_checks_inventory_and_junit_before_aggregating(tmp_path, capsys):
 
 
 def test_long_browser_cases_are_distributed_before_unmeasured_ones():
-    from scripts import ci_shard
-
     cases = [Case(name) for name in ("short", "long", "other", "longest", "new")]
     estimates = {"longest": 30, "long": 20}
     assert ci_shard.browser_shard(cases, 0, 2, estimates) == [cases[3], cases[4]]

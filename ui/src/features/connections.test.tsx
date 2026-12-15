@@ -6,12 +6,14 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { toast } from "@/components/ui/toast";
 import { clearDrafts } from "@/lib/autosave";
 import { queryClient } from "@/lib/api";
+import { SetupPrompt } from "@/components/setup";
 import { Connections } from "./connections";
 
 const start = vi.hoisted(() => vi.fn());
@@ -23,10 +25,6 @@ vi.mock("./runs", () => ({
   }),
 }));
 vi.mock("./collection-hosts", () => ({ CollectionHosts: () => null }));
-vi.mock("@/components/setup", () => ({
-  SetupChecklist: () => null,
-  useSetup: () => ({ data: { setup: { needed: false, steps: [] } } }),
-}));
 vi.mock("@/components/ui/toast", () => ({
   toast: { add: vi.fn(), close: vi.fn() },
 }));
@@ -72,24 +70,14 @@ function show(
       enabled: false,
       capabilities: ["login"],
     },
-    {
-      kind: "downloader",
-      name: "streamrip",
-      label: "Streamrip",
-      fields: [{ ...enabled, key: "acquisition.enabled" }],
-    },
-    {
-      kind: "importer",
-      name: "beets",
-      label: "Beets",
-      fields: [{ ...folder, key: "library", label: "Download location" }],
-    },
   ].map((row) => ({ capabilities: [], hints: [], enabled: true, ...row }));
   vi.stubGlobal(
     "fetch",
     vi.fn(async (path: string, options: RequestInit) => {
       if (path === "/api/auth/state")
         return Response.json({ authenticated: true, username: "owner" });
+      if (path === "/api/status")
+        return Response.json({ setup: { needed: false, steps: [] } });
       if (path === "/api/integrations")
         return Response.json(integrations ?? rows);
       if (path === "/api/settings" && options?.method !== "PATCH")
@@ -118,7 +106,9 @@ it.each([200, 500])(
       ),
     );
     fireEvent.click(
-      await screen.findByRole("button", { name: "Test rekordbox connection" }),
+      await screen.findByLabelText("Test rekordbox connection", {
+        selector: "button",
+      }),
     );
     await waitFor(() =>
       expect(toast.add).toHaveBeenCalledWith(
@@ -134,6 +124,50 @@ it.each([200, 500])(
   },
 );
 
+function downloadConnections() {
+  return [
+    {
+      kind: "downloader",
+      name: "streamrip",
+      label: "Streamrip",
+      fields: [
+        {
+          key: "acquisition.enabled",
+          type: "boolean",
+          value: true,
+          label: "Use this connection",
+        },
+        {
+          key: "quality",
+          type: "choice",
+          value: 1,
+          label: "Streamrip quality",
+          options: [
+            [0, "256kbps AAC"],
+            [1, "320kbps AAC"],
+            [2, "16/44.1 FLAC"],
+            [3, "24/44.1 FLAC"],
+          ],
+        },
+      ],
+    },
+    {
+      kind: "importer",
+      name: "beets",
+      label: "Beets",
+      fields: [
+        {
+          key: "library",
+          label: "Download location",
+          directory: true,
+          value: "/initial",
+          type: "text",
+        },
+      ],
+    },
+  ].map((row) => ({ capabilities: [], hints: [], enabled: true, ...row }));
+}
+
 it.each([
   ["streamrip", "Streamrip runtime unavailable."],
   ["beets", "Download location is not writable."],
@@ -148,7 +182,7 @@ it.each([
           ? { status: "failed", message }
           : { status: "done", message: "Ready." },
       );
-    });
+    }, downloadConnections());
     const button = await screen.findByRole("button", {
       name: "Test Downloads connection",
     });
@@ -570,6 +604,10 @@ it("renders non-judge connection forms immediately while settings are still pend
         return Promise.resolve(
           Response.json({ authenticated: true, username: "owner" }),
         );
+      if (path === "/api/status")
+        return Promise.resolve(
+          Response.json({ setup: { needed: false, steps: [] } }),
+        );
       if (path === "/api/integrations")
         return Promise.resolve(Response.json(rows));
       if (path === "/api/settings")
@@ -617,4 +655,99 @@ it("renders non-judge connection forms immediately while settings are still pend
       name: "Loading OpenAI Decisions settings…",
     }),
   ).toBeNull();
+});
+
+it("opens setup and updates the checklist as connections become ready", async () => {
+  const onConnections = vi.fn();
+  const prompt = render(
+    <SetupPrompt onConnections={onConnections} onSkip={vi.fn()} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open Connections" }));
+  expect(onConnections).toHaveBeenCalledOnce();
+  prompt.unmount();
+
+  const step = {
+    kind: judge.kind,
+    name: judge.name,
+    label: judge.label,
+    configured: false,
+  };
+  const setSetup = (needed: boolean, configured: boolean) =>
+    queryClient.setQueryData(["status"], {
+      setup: { needed, steps: [{ ...step, configured }] },
+    });
+  setSetup(true, false);
+  show(vi.fn(), [judge]);
+  const checklist = await screen.findByRole("region", {
+    name: "Getting started",
+  });
+  expect(checklist).toHaveTextContent("Needs setup");
+  expect(await screen.findByLabelText("API key")).toBeEnabled();
+  setSetup(true, true);
+  await waitFor(() => expect(checklist).toHaveTextContent("Configured"));
+  setSetup(false, true);
+  await waitFor(() => expect(checklist).not.toBeInTheDocument());
+  expect(start).not.toHaveBeenCalled();
+});
+
+it("saves download settings and updates the navigation cache after each toggle", async () => {
+  const writes: unknown[] = [];
+  const rows = downloadConnections();
+  show(async (path, options) => {
+    const update = JSON.parse(options.body as string) as {
+      field: string;
+      value: boolean | number;
+    };
+    writes.push([path, options.method, update.field, update.value]);
+    const downloader = rows.find((row) => row.kind === "downloader")!;
+    const field = downloader.fields.find((item) => item.key === update.field)!;
+    field.value = update.value;
+    return Response.json(downloader);
+  }, rows);
+  const toggle = await screen.findByLabelText("Enable Downloads");
+  const card = within(toggle.closest("fieldset")!);
+  expect(toggle).toBeChecked();
+  expect(card.getAllByRole("switch")).toHaveLength(1);
+  expect(screen.queryByRole("heading", { name: /Streamrip|Beets/ })).toBeNull();
+  expect(
+    card.queryByRole("button", {
+      name: /Sign in to Streamrip|Reconnect Streamrip/,
+    }),
+  ).toBeNull();
+  expect(
+    card.queryByLabelText(
+      /Saved Streamrip configuration|Beets configuration|Beets database/,
+    ),
+  ).toBeNull();
+  expect(
+    card.queryByText(
+      /Available quality depends|Where completed downloads are saved/,
+    ),
+  ).toBeNull();
+  expect(card.getByLabelText("Download location")).toHaveValue("/initial");
+  expect(
+    card.getByRole("button", { name: "Browse download location" }),
+  ).toBeVisible();
+  const quality = within(
+    card.getByRole("radiogroup", { name: "Streamrip quality" }),
+  );
+  expect(
+    quality.getAllByRole("radio").map((option) => option.textContent),
+  ).toEqual(["256kbps AAC", "320kbps AAC", "16/44.1 FLAC", "24/44.1 FLAC"]);
+  expect(quality.getByRole("radio", { name: "320kbps AAC" })).toBeChecked();
+  fireEvent.click(quality.getByRole("radio", { name: "16/44.1 FLAC" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  for (const enabled of [false, true]) {
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["downloads-enabled"])).toBe(enabled),
+    );
+    expect(toggle).toHaveAttribute("aria-checked", String(enabled));
+  }
+  const path = "/api/integrations/downloader/streamrip";
+  expect(writes).toEqual([
+    [path, "PATCH", "quality", 2],
+    [path, "PATCH", "acquisition.enabled", false],
+    [path, "PATCH", "acquisition.enabled", true],
+  ]);
 });

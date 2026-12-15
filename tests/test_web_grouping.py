@@ -5,10 +5,12 @@ from test_web_roundtrip import library_page as library_page
 from web_helpers import open_grouping
 
 
-def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page):
+def test_grouping_sections_start_collapsed_survive_pending_data_and_preserve_drafts(library_page):
     page, _ = library_page
     page.set_viewport_size({"width": 390, "height": 1000})
     page.emulate_media(reduced_motion="no-preference")
+    pending = []
+    page.route("**/api/names", lambda route: pending.append(route))
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("button", name="Grouping", exact=True).click()
     expect(page.locator("#heading")).to_have_text("Grouping")
@@ -33,6 +35,20 @@ def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page):
             box.left === boxes[i].left && box.right === boxes[i].right);
     }""")
 
+    merge_artists = page.get_by_role("region", name="Merge artists", exact=True)
+    merge_artists.get_by_role("button", name="Merge artists", exact=True).click()
+    loading = merge_artists.get_by_role("status", name="Loading artists…", exact=True)
+    expect(loading).to_be_visible()
+    before = merge_artists.locator("header").bounding_box()
+    pending[0].fulfill(json={"items": [], "people": []})
+    page.unroute("**/api/names")
+    expect(loading).to_have_count(0)
+    expect(page.get_by_label("Artist", exact=True)).to_be_visible()
+    expect(merge_artists.get_by_role("button", name="Merge artists", exact=True)).to_have_attribute(
+        "aria-expanded", "true"
+    )
+    assert merge_artists.locator("header").bounding_box() == before
+
     group = page.get_by_role("button", name="Groups and duos", exact=True)
     group.focus()
     group.press("Enter")
@@ -43,7 +59,7 @@ def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page):
     group.press("Space")
     expect(page.get_by_label("Artist name", exact=True)).to_have_value("Chase & Status")
 
-    open_grouping(page, "Merge artists", "Merge genres")
+    open_grouping(page, "Merge genres")
     page.get_by_label("Artist", exact=True).fill("Display name draft")
     page.get_by_label("New genre", exact=True).fill("Genre draft")
     for title, label, value in [
@@ -68,23 +84,3 @@ def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page):
     expect(page.get_by_label("Artist name", exact=True)).to_have_value("Chase & Status")
     expect(page.get_by_label("Artist", exact=True)).to_have_value("Display name draft")
     expect(page.get_by_label("New genre", exact=True)).to_have_value("Genre draft")
-
-
-def test_grouping_headings_and_open_state_survive_pending_data(library_page):
-    page, _ = library_page
-    page.set_viewport_size({"width": 390, "height": 1000})
-    pending = []
-    page.route("**/api/names", lambda route: pending.append(route))
-    page.get_by_role("button", name="Settings", exact=True).click()
-    open_grouping(page, "Merge artists")
-    section = page.get_by_role("region", name="Merge artists", exact=True)
-    loading = section.get_by_role("status", name="Loading artists…", exact=True)
-    expect(loading).to_be_visible()
-    before = section.locator("header").bounding_box()
-    pending[0].fulfill(json={"items": [], "people": []})
-    expect(loading).to_have_count(0)
-    expect(page.get_by_label("Artist", exact=True)).to_be_visible()
-    expect(section.get_by_role("button", name="Merge artists", exact=True)).to_have_attribute(
-        "aria-expanded", "true"
-    )
-    assert section.locator("header").bounding_box() == before

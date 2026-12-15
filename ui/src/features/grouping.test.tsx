@@ -588,3 +588,52 @@ it("reuses catalogue portraits and selects the full artist name with Enter", asy
   expect(screen.queryByLabelText("Other names for Alice")).toBeNull();
   expect(field("Artist")).toHaveValue("");
 });
+
+it("rejects hidden characters without writing and treats artist markup as text", async () => {
+  mount("Groups and duos");
+  fill("Artist name", "Hidden\u202ename");
+  click("Add artist");
+  await settle();
+  expect(field("Artist name")).toHaveValue("Hidden\u202ename");
+  expect(button("Add artist")).toHaveAttribute("aria-invalid", "true");
+  expect(toast.add).toHaveBeenCalledTimes(1);
+  const [warning] = vi.mocked(toast.add).mock.calls[0];
+  expect(warning).toMatchObject({
+    type: "warning",
+    description:
+      "Artist name cannot contain control or hidden formatting characters.",
+  });
+  expect(warning.actionProps).toBeUndefined();
+  expect(writes).toHaveLength(0);
+
+  vi.mocked(toast.close).mockClear();
+  fill("Artist name", "Chase & Status");
+  expect(button("Add artist")).not.toHaveAttribute("aria-invalid", "true");
+  expect(toast.close).toHaveBeenCalledWith(warning.id);
+
+  click("Merge artists");
+  fill("Artist", "Hidden\u200bname");
+  fireEvent.keyDown(field("Artist"), { key: "Enter" });
+  await settle();
+  expect(field("Artist")).toHaveValue("Hidden\u200bname");
+  expect(
+    screen.queryByLabelText("Other names for Hidden\u200bname"),
+  ).toBeNull();
+  expect(writes).toHaveLength(0);
+
+  const literal = '<img src=x onerror="window.nameExecuted=true">';
+  fill("Artist name", literal);
+  click("Add artist");
+  await settle();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    method: "PUT",
+    body: { name: literal, variants: [], dry_run: false },
+  });
+  saved = { ...names, items: [artist, { name: literal, variants: [] }] };
+  await reply(0, {});
+  expect(field("Artist name")).toHaveValue("");
+  const rows = screen.getByRole("list", { name: "Groups and duos" });
+  expect(rows).toHaveTextContent(literal);
+  expect(rows.querySelector("img")).toBeNull();
+});

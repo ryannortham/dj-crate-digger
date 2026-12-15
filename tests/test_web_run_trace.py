@@ -316,9 +316,10 @@ def bind_trace(page, run):
             route.fulfill(json=[run])
 
     page.route("**/api/runs", runs)
-    page.route("**/api/runs/1", lambda route: route.fulfill(json=run))
+    run_path = f"**/api/runs/{run['id']}"
+    page.route(run_path, lambda route: route.fulfill(json=run))
     page.route(
-        "**/api/runs/1/events?*",
+        f"{run_path}/events?*",
         lambda route: route.fulfill(
             body=f"id: {run['progress']['sequence']}\nevent: snapshot\ndata: {json.dumps({'run': run, 'reset': True})}\n\n",
             content_type="text/event-stream",

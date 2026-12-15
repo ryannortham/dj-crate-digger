@@ -27,7 +27,7 @@ records their removal. A misspelt path fails rather than passing with no checks.
 | Selected files | Checks |
 | --- | --- |
 | Markdown/docs | Review prose, examples and links; no executable checks |
-| Python tests | Selected files, Ruff lint and formatting; deleted tests widen to remaining Python tests |
+| Python tests | Ruff and selected tests after a repository-wide browser budget check. Deleted tests widen to the remaining Python tests |
 | CI and Release workflows, installer validator or deployment promotion script | Isolated release tests for archive/checksum integrity and deployment tests for digest pinning, preserved mounts, promotion failures and branch races; validate Compose with Docker separately |
 | Collection, discovery, genres, providers, ranking or judging | Functional Python group plus service/API/CLI contracts; changed-file Ruff and full production type checking |
 | Vendor integration | Vendor tests and adapter contracts; unfamiliar vendors widen to all non-browser Python tests |
@@ -50,9 +50,21 @@ existing isolated databases and API doubles; the selector never uses the local a
 
 ## Browser budget
 
-The fixture-based inventory counts 136 real browser cases against the 615 at
-`7168665`. The goal is 106. Collection fails above 149 before either suite is
-sharded. The remaining cases cover interactions such as actual playback, focus,
+The fixture-based inventory counts 115 real browser cases, down from 149 before
+this consolidation and 615 at `7168665`. The goal is 106. Lower `BROWSER_LIMIT`
+in `scripts/ci_shard.py` when retiring cases. Raising it requires owner approval.
+Collection enforces this ceiling before selecting either suite or any CI worker.
+Focused edits to `tests/test_*.py` also check the full inventory, including mixed
+backend and browser files.
+
+Use Vitest for rendering, state, retry and escaping checks, and backend pytest
+for persistence and API contracts. Preserve real browser evidence in an existing
+journey where possible. Resize the page or emulate media in the same session
+when setup is shared. Keep distinct scenarios independently diagnosable.
+Browser functions can collect up to two cases, allowing Chromium and Firefox.
+Any exception needs an exact function ID and rationale in `scripts/ci_shard.py`.
+
+The remaining cases cover interactions such as actual playback, focus,
 reload, history and measured layout. See the mappings for [People](browser-people.md),
 [Shared UI and Dig](browser-shared.md), [Library](browser-library.md) and
 [Setup and playback](browser-playback.md). Four source cases use Chromium for

@@ -1,10 +1,17 @@
 import { toast } from "@/components/ui/toast";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "@/lib/api";
 import type { Track } from "@/lib/types";
-import { useLibrary } from "./library";
+import { TrackList, useLibrary } from "./library";
 import { adjacentPlayableTrack, isQueuedTrack } from "./playback";
 
 afterEach(() => {
@@ -212,4 +219,50 @@ it("requests 15 reviewed tracks initially and 25 on continuation", async () => {
     ),
   ).toBe(true);
   expect(result.current.tracks).toHaveLength(16);
+});
+
+it("retries a failed queue without leaking provider or database details", async () => {
+  const notify = vi.spyOn(toast, "add");
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json(
+        { detail: "RuntimeError: /var/tmp/local.sqlite [SQL: SELECT 1]" },
+        { status: 502 },
+      ),
+    )
+    .mockResolvedValueOnce(Response.json({ items: [], total: 0 }));
+  vi.stubGlobal("fetch", fetch);
+
+  function QueueView() {
+    const library = useLibrary("queue");
+    return (
+      <TrackList
+        library={library}
+        reviewed={false}
+        onOpen={vi.fn()}
+        onStartDig={vi.fn()}
+        onPlay={vi.fn()}
+        onPerson={vi.fn()}
+      />
+    );
+  }
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <QueueView />
+    </QueryClientProvider>,
+  );
+
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(retry).toBeVisible();
+  expect(screen.queryByText("No new tracks")).toBeNull();
+  expect(document.body).not.toHaveTextContent("local.sqlite");
+  expect(document.body).not.toHaveTextContent("SELECT 1");
+  expect(notify).not.toHaveBeenCalled();
+
+  fireEvent.click(retry);
+  expect(await screen.findByText("No new tracks")).toBeVisible();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });

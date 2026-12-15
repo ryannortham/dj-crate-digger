@@ -4,11 +4,21 @@ import json
 import os
 import shutil
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 import pytest
 
-BROWSER_LIMIT = 149
+BROWSER_LIMIT = 115
+MAX_BROWSER_PARAMS = 2
+# Exceptions need an exact unparametrised node ID and a browser-specific reason.
+BROWSER_PARAM_ALLOWLIST: frozenset[str] = frozenset()
+BROWSER_GUIDANCE = (
+    "Move UI state, error/retry, filtering and escaping checks to Vitest "
+    "(ui/src/**/*.test.{ts,tsx}) or backend pytest. Switch viewports, themes and "
+    "reduced_motion inside one Playwright session (set_viewport_size / emulate_media) "
+    "instead of @pytest.mark.parametrize. Do not raise BROWSER_LIMIT without owner approval."
+)
 
 
 # Assign only after fixture classification. Mixed modules can contribute to both suites.
@@ -43,7 +53,7 @@ BROWSER_AREAS = {
     "Playback": "playback hls_cache play_queue",
     "Music providers": "beatport soundcloud soundcloud_login soundcloud_search",
     "Track reviews": (
-        "review_controls local_feedback outcomes track_filters grouping display_trust row_selection"
+        "review_controls local_feedback outcomes track_filters grouping display_trust"
     ),
     "Library browsing": "browser roundtrip",
     "Layout and motion": (
@@ -51,7 +61,7 @@ BROWSER_AREAS = {
         "hover_controls control_semantics"
     ),
     "Workspace": "artwork artwork_loading empty_states",
-    "Source connections": "connections tracklists_1001 collection_hosts onboarding owner_auth",
+    "Source connections": "connections tracklists_1001 collection_hosts owner_auth",
 }
 AREA_BY_MODULE = {
     module: area for area, modules in BROWSER_AREAS.items() for module in modules.split()
@@ -121,19 +131,31 @@ def select_worker(selected, suite, area, extras):
     return selected[index::count]
 
 
+def check_browser_budget(inventory):
+    """Check the whole collection before selecting suites, areas or workers."""
+    counts = Counter(
+        node.partition("[")[0] for node, suite in inventory.items() if suite == "browser"
+    )
+    problems = []
+    if counts.total() > BROWSER_LIMIT:
+        problems.append(
+            f"Collected {counts.total()} browser cases before sharding, limit {BROWSER_LIMIT}."
+        )
+    for node, count in counts.items():
+        if count > MAX_BROWSER_PARAMS and node not in BROWSER_PARAM_ALLOWLIST:
+            problems.append(f"{node} ({count}) exceeds {MAX_BROWSER_PARAMS} parametrised cases.")
+    if problems:
+        raise pytest.UsageError("\n".join([*problems, BROWSER_GUIDANCE]))
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config, items):
     suite = config.getoption("suite")
     extras = config.getoption("also")
     inventory = {item.nodeid: "browser" if uses_browser(item) else "backend" for item in items}
-    browser_count = sum(suite_name == "browser" for suite_name in inventory.values())
-    if browser_count > BROWSER_LIMIT:
-        raise pytest.UsageError(
-            f"Collected {browser_count} browser cases before sharding, limit {BROWSER_LIMIT}. "
-            "Move duplicated behaviour into component or API tests."
-        )
     if len(inventory) != len(items):
         raise pytest.UsageError("Duplicate pytest node IDs")
+    check_browser_budget(inventory)
     selected = [item for item in items if not suite or inventory[item.nodeid] == suite]
     for selector in extras:
         matches = [item for item in items if includes(item.nodeid, selector)]

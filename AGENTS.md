@@ -266,8 +266,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - Motion uses the shared `--motion-*` and `--ease-standard` tokens in `styles.css`.
   Use `ScreenTransition` for route changes, `TrackTransition` for track content and
   `usePanelMotion` for panel toggles. Capture the stable workspace across layout changes;
-  reserve loading geometry from the same layout as loaded content. Verify token overrides,
-  interrupted navigation and reduced motion in the browser tests when changing motion.
+  reserve loading geometry from the same layout as loaded content. Extend existing motion
+  tests for token overrides, interrupted navigation and reduced motion (no new cases).
 - The web app shows factual listening context, with scoring internals kept in CLI/MCP. Preserve
   optimistic review reconciliation: an HTTP error can follow a successfully saved verdict.
   Screens live in `ui/src/features/` and share the run provider in `runs.tsx`.

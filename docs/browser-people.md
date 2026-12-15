@@ -1,18 +1,18 @@
 # People and preferences browser coverage
 
-Pytest collects 26 cases across these six files, down from 186 in the December
-2026 inventory. The counts include both history parameters. Component and
+Pytest collects 22 cases across these six files, down from 186 in the December
+2026 inventory. Both history routes share one browser session. Component and
 backend tests are separate.
 
 | File in `tests/` | Before | After | Retained browser evidence |
 | --- | ---: | ---: | --- |
-| `test_web_people_tuning.py` | 117 | 15 | Directory and profile layout, sticky headings, search and filtering, history navigation, playback, restored scroll and system appearance |
-| `test_web_artist_names.py` | 26 | 3 | Workspace scrolling, aligned editing controls and real saves, hidden characters and literal markup |
+| `test_web_people_tuning.py` | 117 | 13 | Directory and profile layout, sticky headings, search and filtering, history navigation, playback, restored scroll and system appearance |
+| `test_web_artist_names.py` | 26 | 2 | Workspace scrolling, aligned editing controls and real saves and invalid input styling |
 | `test_web_genres.py` | 32 | 4 | Visible row classification, drafts and undo, persisted track replacement and truncated labels |
 | `test_web_artist_affinities.py` | 5 | 1 | Keyboard boundaries, meter geometry, tooltip and reconciliation after a lost response |
 | `test_web_display_trust.py` | 2 | 1 | Desktop nudge followed by phone reload against the real app, unchanged assessment keys and no judge calls |
-| `test_web_grouping.py` | 4 | 2 | Keyboard disclosure and persisted drafts, header bounds before and after a delayed response |
-| **Total** | **186** | **26** | |
+| `test_web_grouping.py` | 4 | 1 | Keyboard disclosure and persisted drafts, header bounds before and after a delayed response |
+| **Total** | **186** | **22** | |
 
 ## What Chromium measures
 
@@ -25,6 +25,8 @@ backend tests are separate.
 
 ## State checks outside Chromium
 
+- `ui/src/features/people.test.tsx` covers directory retry and literal biography text in the shared dialog. `grouping.test.tsx` checks hidden characters and literal artist names. Chromium still measures the biography, dialog scrolling, disclosure geometry and draft survival while data loads.
+
 - `ui/src/features/artist-selection.test.tsx` covers lost add and remove replies with and without a committed write, independent sources, stale suggestions, duplicate names in combined and split results, rejected picker and catalogue selections, retry payloads, and older search and history endpoints. It checks a failed second page retains 12 cards, retries just the failed offset and displays the first 12 and the new thirteenth card. Cached profiles retain three sections with or without genre tags when refresh fails.
 - `ui/src/features/grouping.test.tsx` checks drafts, old responses without counts, catalogue portraits and Enter selection, saved and unsaved merge conflicts, rollback, queued undo, duplicate clicks, failed restoration and retry. Genre tests check effective aliases, moving a whole genre and its variants, compact reads, failed adds and renames, and cache invalidation. Track badges stay read-only on collection and owned tracks. A busy response leaves the current badge enabled and unchanged, and retired options stay hidden. `ui/src/lib/genres.test.ts` covers temporary ID remapping and dependent writes. `tests/test_artist_names.py` exercises credit reassignment, conflict rollback and variant removal against SQLite.
 - `ui/src/features/discovery.test.tsx` checks no writes on visits, exact single-field patches, retained custom values, retry after remount and a newer edit during an in-flight save. `tests/test_web_roundtrip.py` retains real preference persistence. `ui/src/lib/affinities.test.ts` covers uncertain operation IDs, limits and saved values. `ui/src/lib/visible-genres.test.tsx` checks visibility, batching, pending state and cache updates.
@@ -36,9 +38,9 @@ or an earlier save overwrote a newer preference.
 
 ## Sampling limits
 
-The CSV proposed 17 cases. The additional nine keep real trust persistence,
-two Grouping behaviours, direct name editing, two genre journeys, Reviewed
-heading alignment, directory filters and the compact artist picker.
+The 17-case estimate left out browser checks for trust persistence,
+name editing, Reviewed heading alignment, directory filters and the compact
+artist picker. These remain in the 22 cases above.
 
 The smaller sample drops independent checks for every header and intermediate
 width, every combination of history entry point and Back action, every

@@ -46,7 +46,7 @@ UI_GROUPS = {
     "connections": ("connections", "control_motion", "soundcloud*", "beatport"),
     "playback": ("*playback*", "hls_cache", "soundcloud*", "beatport"),
     "media-session": ("playback",),
-    "library": ("browser", "roundtrip", "review_controls", "row_selection", "local_feedback"),
+    "library": ("browser", "roundtrip", "review_controls", "local_feedback"),
     "people": ("people_tuning", "artist_affinities", "artist_names"),
     "artist-filters": ("people_tuning",),
     "dig": ("*dig*", "prepared_digs", "run_trace"),
@@ -298,7 +298,7 @@ def test_commands(plan: Plan, files: list[str]) -> list[tuple[str, ...]]:
             result.append(("make", "browser-audio"))
     if plan.tests or plan.all_python or plan.all_browser:
         if not (plan.all_python or plan.all_browser) and any(
-            name.startswith("tests/test_web") and name.endswith(".py") for name in files
+            name.startswith("tests/test_") and name.endswith(".py") for name in files
         ):
             result.append(
                 (
