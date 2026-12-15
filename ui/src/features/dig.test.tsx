@@ -761,7 +761,7 @@ it("prefetches the dig query under the same key used by Dig", async () => {
   expect(queryClient.getQueryData(["dig", "test"])).toEqual(state);
 });
 
-it("keeps Start dig enabled when a download job is running during restore", async () => {
+it("keeps Start dig enabled when background enrichment or downloads run during restore", async () => {
   const state = {
     ...draft([selector(1, "Odd Mob")]),
     busy: true,
@@ -770,6 +770,12 @@ it("keeps Start dig enabled when a download job is running during restore", asyn
   mount(state, (url) =>
     url === "/api/runs"
       ? Response.json([
+          {
+            id: 10,
+            kind: "artwork-enrich",
+            params: { track_ids: [6256] },
+            status: "running",
+          },
           {
             id: 9,
             kind: "downloads-add",

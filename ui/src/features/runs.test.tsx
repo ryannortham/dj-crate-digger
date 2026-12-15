@@ -246,7 +246,7 @@ it("restores simultaneous sign-ins without taking the library lock", async () =>
   expect(screen.getByText("Tidal busy")).toBeVisible();
   expect(screen.getByText("SoundCloud busy")).toBeVisible();
 });
-it("ignores running downloads and dig preparation during restore", async () => {
+it("ignores running downloads, dig preparation, and passive enrichment during restore", async () => {
   const runs = [
     {
       id: 1,
@@ -258,6 +258,18 @@ it("ignores running downloads and dig preparation during restore", async () => {
       id: 2,
       kind: "digs-prepare",
       params: { source: "test" },
+      status: "running" as const,
+    },
+    {
+      id: 3,
+      kind: "artwork-enrich",
+      params: { track_ids: [42] },
+      status: "running" as const,
+    },
+    {
+      id: 4,
+      kind: "genres-enrich",
+      params: { track_ids: [42], visible: true },
       status: "running" as const,
     },
   ];

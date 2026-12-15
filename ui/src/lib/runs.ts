@@ -3,7 +3,12 @@ const CONNECTION_RUN_KINDS = new Set([
   "integrations-check",
 ]);
 
-const BACKGROUND_RUN_KINDS = new Set(["digs-prepare", "downloads-add"]);
+const BACKGROUND_RUN_KINDS = new Set([
+  "digs-prepare",
+  "downloads-add",
+  "artwork-enrich",
+  "genres-enrich",
+]);
 
 const DIG_RUN_KINDS = new Set(["sync", "digs-start"]);
 

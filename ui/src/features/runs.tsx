@@ -227,9 +227,16 @@ export function RunsProvider({
     setRun(null);
     currentRun.current = null;
     try {
-      return await resume(
-        await api<Run>("/api/runs", json("POST", { kind, params })),
+      const created = await api<Run>(
+        "/api/runs",
+        json("POST", { kind, params }),
       );
+      if (!isForegroundRun(created.kind)) {
+        lock.current = false;
+        setBusy(false);
+        return created;
+      }
+      return await resume(created);
     } catch (error) {
       setError((error as Error).message);
       lock.current = false;
