@@ -1012,8 +1012,10 @@ function Workspace({
                 play={playHistory}
                 onPerson={selectPerson}
                 onHistorySelect={() => {
-                  if (detailRef.current?.isCollapsed())
+                  if (detailRef.current?.isCollapsed()) {
+                    panels.stop();
                     inspectorPanels.toggle(detailRef.current);
+                  }
                 }}
                 onPresetConsumed={() => setPreset(undefined)}
               />
@@ -1332,7 +1334,10 @@ function Workspace({
             size="icon"
             aria-label={`${detailCollapsed ? "Expand" : "Collapse"} ${view === "downloads" ? "downloads" : view === "dig" ? "dig" : "player"} sidebar`}
             aria-expanded={!detailCollapsed}
-            onClick={() => inspectorPanels.toggle(detailRef.current)}
+            onClick={() => {
+              panels.stop();
+              inspectorPanels.toggle(detailRef.current);
+            }}
           >
             {detailCollapsed ? <ChevronLeft /> : <ChevronRight />}
           </Button>

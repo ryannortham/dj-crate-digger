@@ -76,6 +76,10 @@ export function usePanelMotion() {
             animation instanceof CSSTransition &&
             animation.transitionProperty === "flex-grow",
         );
+      if (!animations.length) {
+        stop();
+        return;
+      }
       // Follow the actual CSS transition, including interruption and reduced motion.
       // Durations and easing live exclusively in the shared CSS tokens.
       void Promise.allSettled(
