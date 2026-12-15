@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { toast } from "@/components/ui/toast";
 import { readableMessage, runToastMessage } from "@/lib/format";
+import { isDigRun } from "@/lib/runs";
 import type { Run } from "@/lib/types";
 import { traceStages } from "./run-trace";
 
@@ -56,7 +57,7 @@ export function DigProgressToast({
       if (active.current) toast.close(active.current.toastId);
       active.current = null;
     };
-    if (!run || !["sync", "digs-start"].includes(run.kind)) {
+    if (!run || !isDigRun(run.kind)) {
       close();
       return;
     }

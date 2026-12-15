@@ -246,13 +246,89 @@ it("restores simultaneous sign-ins without taking the library lock", async () =>
   expect(screen.getByText("Tidal busy")).toBeVisible();
   expect(screen.getByText("SoundCloud busy")).toBeVisible();
 });
-it("a polling failure keeps the lock and allows checking the same task", async () => {
+it("ignores running downloads and dig preparation during restore", async () => {
+  const runs = [
+    {
+      id: 1,
+      kind: "downloads-add",
+      params: { download_id: 9 },
+      status: "running" as const,
+    },
+    {
+      id: 2,
+      kind: "digs-prepare",
+      params: { source: "test" },
+      status: "running" as const,
+    },
+  ];
+  const fetch = vi.fn<typeof window.fetch>(async (path) => {
+    if (path === "/api/runs") return Response.json(runs);
+    const url =
+      typeof path === "string"
+        ? path
+        : path instanceof URL
+          ? path.href
+          : path.url;
+    throw Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal("fetch", fetch);
+  function Restore() {
+    const state = useRuns();
+    return (
+      <>
+        <button onClick={() => void state.restore()}>Restore</button>
+        <button onClick={() => void state.resume(runs[0])}>
+          Resume download
+        </button>
+        <span>{state.busy ? "Library busy" : "Library ready"}</span>
+      </>
+    );
+  }
+  render(
+    <RunsProvider onComplete={vi.fn()}>
+      <Restore />
+    </RunsProvider>,
+  );
+  await act(async () => fireEvent.click(screen.getByText("Restore")));
+  await act(async () => fireEvent.click(screen.getByText("Resume download")));
+  expect(screen.getByText("Library ready")).toBeVisible();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("recovers automatically from transient polling failures", async () => {
+  vi.useFakeTimers();
+  const fetch = vi
+    .fn<typeof window.fetch>()
+    .mockResolvedValueOnce(
+      new Response('{"id":7,"kind":"digs-start","status":"running"}'),
+    )
+    .mockRejectedValueOnce(Error("offline"))
+    .mockRejectedValueOnce(Error("still offline"))
+    .mockResolvedValueOnce(
+      new Response('{"id":7,"kind":"digs-start","status":"done"}'),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const complete = vi.fn();
+  mount(complete);
+  await act(async () => fireEvent.click(screen.getByText("Dig")));
+  await act(async () => vi.advanceTimersByTimeAsync(1200));
+  expect(screen.getByText("Busy")).toBeVisible();
+  await act(async () => vi.advanceTimersByTimeAsync(1200));
+  expect(screen.getByText("Busy")).toBeVisible();
+  await act(async () => vi.advanceTimersByTimeAsync(1200));
+  expect(screen.getByText("Idle")).toBeVisible();
+  expect(complete).toHaveBeenCalledTimes(1);
+});
+
+it("repeated polling failures keep the lock and allow checking the same task", async () => {
   vi.useFakeTimers();
   const fetch = vi
     .fn<typeof window.fetch>()
     .mockResolvedValueOnce(
       new Response('{"id":7,"kind":"sync","status":"running"}'),
     )
+    .mockRejectedValueOnce(Error("offline"))
+    .mockRejectedValueOnce(Error("offline"))
     .mockRejectedValueOnce(Error("offline"))
     .mockResolvedValueOnce(
       new Response('{"id":7,"kind":"sync","status":"done"}'),
@@ -261,9 +337,11 @@ it("a polling failure keeps the lock and allows checking the same task", async (
   mount();
   await act(async () => fireEvent.click(screen.getByText("Dig")));
   await act(async () => vi.advanceTimersByTimeAsync(1200));
+  await act(async () => vi.advanceTimersByTimeAsync(1200));
+  await act(async () => vi.advanceTimersByTimeAsync(1200));
   expect(screen.getByText("Busy")).toBeVisible();
   fireEvent.click(screen.getByText("Dig"));
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(4);
   await act(async () =>
     fireEvent.click(
       screen.getByRole("button", { name: "Retry", hidden: true }),
@@ -273,6 +351,8 @@ it("a polling failure keeps the lock and allows checking the same task", async (
   expect(screen.getByText("Idle")).toBeVisible();
   expect(fetch.mock.calls.map((call) => call[0])).toEqual([
     "/api/runs",
+    "/api/runs/7",
+    "/api/runs/7",
     "/api/runs/7",
     "/api/runs/7",
   ]);

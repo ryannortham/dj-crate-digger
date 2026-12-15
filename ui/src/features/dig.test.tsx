@@ -760,3 +760,44 @@ it("prefetches the dig query under the same key used by Dig", async () => {
   );
   expect(queryClient.getQueryData(["dig", "test"])).toEqual(state);
 });
+
+it("keeps Start dig enabled when a download job is running during restore", async () => {
+  const state = {
+    ...draft([selector(1, "Odd Mob")]),
+    busy: true,
+    pending: false,
+  };
+  mount(state, (url) =>
+    url === "/api/runs"
+      ? Response.json([
+          {
+            id: 9,
+            kind: "downloads-add",
+            params: { download_id: 3 },
+            status: "running",
+          },
+        ])
+      : undefined,
+  );
+  const start = await screen.findByRole("button", { name: "Start dig" });
+  expect(start).toBeEnabled();
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: /Task in progress|Digging/ }),
+    ).toBeNull(),
+  );
+});
+
+it("releases activeDraft if a non-dig run completes instead of a dig", async () => {
+  const state = draft([selector(1, "Odd Mob")]);
+  mount(state, (url, options) =>
+    url === "/api/runs" && options.method === "POST"
+      ? Response.json({ id: 5, kind: "artwork-enrich", status: "done" })
+      : undefined,
+  );
+  const start = await screen.findByRole("button", { name: "Start dig" });
+  fireEvent.click(start);
+  expect(
+    await screen.findByRole("button", { name: "Start dig" }),
+  ).toBeEnabled();
+});

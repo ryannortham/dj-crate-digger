@@ -52,6 +52,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { api, ApiError, json, queryClient } from "@/lib/api";
+import { isDigRun, isForegroundRun } from "@/lib/runs";
 import {
   cacheDig,
   isOnDeck,
@@ -125,7 +126,7 @@ export function prefetchDig(source?: string) {
 function isDigging(run: Run | null, source?: string) {
   return (
     run?.status === "running" &&
-    ["sync", "digs-start"].includes(run.kind) &&
+    isDigRun(run.kind) &&
     (!run.params?.source || run.params.source === source)
   );
 }
@@ -1309,7 +1310,7 @@ export function Dig({
     deckRestored.current = !!main;
     if (!resetting) resetPending.current = false;
   }, [finished, resetting, tab]);
-  const foregroundBusy = busy && run?.kind !== "digs-prepare";
+  const foregroundBusy = busy && (!run || isForegroundRun(run.kind));
   const { queryKey: key, queryFn } = digQuery(source);
   const query = useQuery({
     queryKey: key,
@@ -1337,27 +1338,24 @@ export function Dig({
       !activeDraft &&
       query.data &&
       run?.status === "running" &&
-      ["sync", "digs-start"].includes(run.kind) &&
+      isDigRun(run.kind) &&
       (!run.params?.source || run.params.source === query.data.source)
     )
       setActiveDraft(query.data);
   }, [activeDraft, query.data, run, setActiveDraft]);
   useEffect(() => {
     if (!activeDraft || finished) return;
-    // Release the snapshot when a rejected start or unsuccessful dig leaves the
-    // runner idle. The live draft still decides whether edits are allowed.
     if (
-      !busy &&
-      (!run || run.status === "failed" || run.status === "blocked")
-    ) {
-      setActiveDraft(null);
-    } else if (
       run?.status === "done" &&
-      ["sync", "digs-start"].includes(run.kind) &&
+      isDigRun(run.kind) &&
       run.id !== initialCompletedRun.current
     ) {
       setSections(["Recommended tracks"]);
       finishTransition(run);
+    } else if (!busy || (run && !isDigRun(run.kind))) {
+      // Release the snapshot when the runner is idle without a newly completed
+      // dig, or when a non-dig run occupies the runner.
+      setActiveDraft(null);
     }
   }, [
     activeDraft,
@@ -1892,7 +1890,7 @@ export function Dig({
         }}
       >
         {startLocked
-          ? run && !["sync", "digs-start"].includes(run.kind)
+          ? run && !isDigRun(run.kind)
             ? "Task in progress…"
             : "Digging…"
           : "Start dig"}

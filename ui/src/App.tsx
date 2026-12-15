@@ -37,6 +37,7 @@ import {
   useHighlight,
 } from "@/components/highlight-provider";
 import { queryClient, readStorage, writeStorage } from "@/lib/api";
+import { isDigRun } from "@/lib/runs";
 import { saveLibraryLocation } from "@/lib/library-location";
 import { flushDrafts } from "@/lib/autosave";
 import type { Run, Track, View } from "@/lib/types";
@@ -809,7 +810,7 @@ function Workspace({
   useEffect(() => {
     if (
       runs.run?.status === "done" &&
-      ["sync", "digs-start"].includes(runs.run.kind) &&
+      isDigRun(runs.run.kind) &&
       refreshedRun.current !== runs.run.id
     ) {
       refreshedRun.current = runs.run.id;

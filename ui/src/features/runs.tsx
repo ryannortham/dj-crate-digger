@@ -10,6 +10,7 @@ import {
 } from "react";
 import { api, json, queryClient } from "@/lib/api";
 import { streamRun } from "@/lib/run-stream";
+import { isConnectionRun, isDigRun, isForegroundRun } from "@/lib/runs";
 import type { BrowserLoginOptions, ConnectionPhase } from "@/lib/browser-login";
 import { useConnectionRuns } from "./connection-runs";
 import { RunTrace } from "./run-trace";
@@ -52,6 +53,8 @@ export function useRuns() {
   if (!value) throw new Error("Missing run provider");
   return value;
 }
+const MAX_POLL_FAILURES = 3;
+
 export function RunsProvider({
   children,
   onComplete,
@@ -84,8 +87,8 @@ export function RunsProvider({
   }, []);
   const resume = useCallback(
     async (initial: Run) => {
-      if (["integrations-login", "integrations-check"].includes(initial.kind))
-        return resumeConnection(initial);
+      if (isConnectionRun(initial.kind)) return resumeConnection(initial);
+      if (!isForegroundRun(initial.kind)) return null;
       if (polling.current) return null;
       polling.current = true;
       lock.current = true;
@@ -93,7 +96,8 @@ export function RunsProvider({
       setError("");
       setConnection("live");
       let next = initial;
-      let failures = 0;
+      let streamFailures = 0;
+      let pollFailures = 0;
       async function streamUpdates() {
         const controller = new AbortController();
         stream.current = controller;
@@ -108,8 +112,8 @@ export function RunsProvider({
           return true;
         } catch {
           if (!mounted.current) return null;
-          failures += 1;
-          setConnection(failures < 2 ? "reconnecting" : "polling");
+          streamFailures += 1;
+          setConnection(streamFailures < 2 ? "reconnecting" : "polling");
         } finally {
           controller.abort();
           if (stream.current === controller) stream.current = null;
@@ -117,19 +121,31 @@ export function RunsProvider({
 
         return false;
       }
+      async function pollUpdate() {
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        if (!mounted.current) return false;
+        try {
+          next = await api<Run>(`/api/runs/${next.id}`);
+          pollFailures = 0;
+          setError("");
+          currentRun.current = next;
+          setRun(next);
+        } catch (pollError) {
+          pollFailures += 1;
+          if (pollFailures >= MAX_POLL_FAILURES) throw pollError;
+          setConnection("polling");
+        }
+        return true;
+      }
       try {
         currentRun.current = next;
         setRun(next);
         while (next.status === "running" && mounted.current) {
-          if (next.progress?.version === 1 && failures < 2) {
+          if (next.progress?.version === 1 && streamFailures < 2) {
             if (await streamUpdates()) continue;
             if (!mounted.current) return null;
           }
-          await new Promise((resolve) => setTimeout(resolve, 1200));
-          if (!mounted.current) return null;
-          next = await api<Run>(`/api/runs/${next.id}`);
-          currentRun.current = next;
-          setRun(next);
+          if (!(await pollUpdate())) return null;
         }
         if (!mounted.current) return null;
         await queryClient.invalidateQueries({ queryKey: ["runs"] });
@@ -138,7 +154,8 @@ export function RunsProvider({
         await complete.current(next);
         if (
           ["failed", "blocked"].includes(next.status) &&
-          !["sync", "digs-start", "integrations-login"].includes(next.kind)
+          !isDigRun(next.kind) &&
+          next.kind !== "integrations-login"
         )
           showErrorToast(runToastMessage(next), {
             title: runFailureTitle(next),
@@ -177,20 +194,11 @@ export function RunsProvider({
       const running = (
         await api<Run[]>("/api/runs", { headers: { Prefer: "return=minimal" } })
       ).filter((item) => item.status === "running");
-      for (const item of running.filter((item) =>
-        ["integrations-login", "integrations-check"].includes(item.kind),
-      )) {
+      for (const item of running.filter((item) => isConnectionRun(item.kind))) {
         const detail = await api<Run>(`/api/runs/${item.id}`);
         if (mounted.current) void resumeConnection(detail);
       }
-      const active = running.find(
-        (item) =>
-          ![
-            "digs-prepare",
-            "integrations-login",
-            "integrations-check",
-          ].includes(item.kind),
-      );
+      const active = running.find((item) => isForegroundRun(item.kind));
       if (!active || lock.current || !mounted.current) return;
       const detail = await api<Run>(`/api/runs/${active.id}`);
       if (!lock.current && mounted.current) void resume(detail);
@@ -207,7 +215,7 @@ export function RunsProvider({
     params: Record<string, unknown> = {},
     loginOptions?: BrowserLoginOptions,
   ) {
-    if (["integrations-login", "integrations-check"].includes(kind))
+    if (isConnectionRun(kind))
       return connections.start(kind, params, loginOptions);
     if (lock.current) {
       loginOptions?.popup?.close();
@@ -284,7 +292,7 @@ export function RunProgress({
     return { events, login, message, url };
   }
   const { events, login, message, url } = liveEvents();
-  if (digOnly && run && !["sync", "digs-start"].includes(run.kind)) return null;
+  if (digOnly && run && !isDigRun(run.kind)) return null;
   if (!run && !busy) return null;
   const hasStages = !!run?.progress?.stages.length;
   const renderRunHeader = () => (

@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/trace";
 import { Failure, Loading } from "@/components/shared";
 import { api } from "@/lib/api";
+import { isBackgroundRun } from "@/lib/runs";
 import {
   dateLabel,
   readableMessage,
@@ -477,11 +478,7 @@ export function Activity({ onConnections }: ConnectionNavigation) {
   useEffect(() => {
     const active = runs.data?.pages
       .flat()
-      .find(
-        (run) =>
-          run.status === "running" &&
-          !["digs-prepare", "downloads-add"].includes(run.kind),
-      );
+      .find((run) => run.status === "running" && !isBackgroundRun(run.kind));
     if (active && !busy) void resume(active);
   }, [runs.data, busy, resume]);
   const items = runs.data?.pages.flat() || [];

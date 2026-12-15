@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMobile } from "@/hooks/use-mobile";
 import { Pickaxe, Check, Plus } from "lucide-react";
 import { api, json, queryClient, readStorage, writeStorage } from "@/lib/api";
+import { isForegroundRun } from "@/lib/runs";
 import {
   cacheDig,
   isOnDeck,
@@ -58,7 +59,7 @@ export function useDigSelection(requestedSource?: string, enabled = true) {
     !deck?.sources.length ||
     !!deck.imported ||
     !!deck.locked ||
-    (busy && run?.kind !== "digs-prepare");
+    (busy && (!run || isForegroundRun(run.kind)));
   const onDeck = (person: Person, data = deck) =>
     data?.selectors.find(
       (row) =>
