@@ -13,9 +13,19 @@ from crate_digger.text.timeutil import now, parse
 HOSTS = {"resources.tidal.com", "geo-media.beatport.com", "i1.sndcdn.com", "i2.sndcdn.com"}
 
 
-def fetch(url: str) -> bytes:
+def valid_artwork_url(url: str) -> bool:
     parts = urlsplit(url)
-    if parts.scheme != "https" or parts.hostname not in HOSTS or parts.username or parts.port:
+    return (
+        parts.scheme == "https"
+        and parts.hostname in HOSTS
+        and not parts.username
+        and not parts.password
+        and not parts.port
+    )
+
+
+def fetch(url: str) -> bytes:
+    if not valid_artwork_url(url):
         raise ValueError("Unsupported portrait URL")
     # Do not follow redirects to untrusted hosts. Bound transfer size and duration.
     with httpx.stream("GET", url, timeout=15, follow_redirects=False) as response:

@@ -214,6 +214,7 @@ def test_configuration_persists_to_loaded_file_and_preserves_other_settings(conf
         ("collection", "rekordbox", "xml_path", "/export.xml"),
         ("collection", "rekordbox", "library.root", "/music"),
         ("collection", "files", "enabled", True),
+        ("judge", "openai_decisions", "base_url", "https://attacker.example/v1"),
         ("judge", "openai_decisions", "max_concurrency", 0),
         ("source", "1001tracklists", "browser.headless", False),
         ("provider", "tidal", "session_path", "/do/not/change"),
@@ -388,6 +389,8 @@ def test_cli_configures_loaded_file_and_reads_key_from_stdin(configured):
 
 
 def test_folder_browser_is_authenticated_read_only_and_lists_only_directories(configured, tmp_path):
+    from auth_helpers import ORIGIN, login_owner
+
     services, config_path = configured
     root = tmp_path / "folders"
     root.mkdir()
@@ -397,9 +400,20 @@ def test_folder_browser_is_authenticated_read_only_and_lists_only_directories(co
     services.config.collections["rekordbox"].db_dir = root
     before = config_path.read_bytes()
     url = "/api/integrations/collection/rekordbox/folders"
-    with TestClient(create_app(services, token="fixture")) as client:
+    with TestClient(create_app(services, token="fixture"), base_url=ORIGIN) as client:
         assert client.get(url, params={"field": "db_dir"}).status_code == 401
-        response = client.get(url, params={"field": "db_dir"}, headers=AUTH)
+        # Instance API key alone cannot browse server directories or mutate server paths.
+        assert client.get(url, params={"field": "db_dir"}, headers=AUTH).status_code == 401
+        assert (
+            client.patch(
+                "/api/integrations/collection/rekordbox",
+                headers=AUTH,
+                json={"field": "db_dir", "value": str(root)},
+            ).status_code
+            == 401
+        )
+        owner_headers = login_owner(client)
+        response = client.get(url, params={"field": "db_dir"})
         assert response.status_code == 200
         data = response.json()
         assert data["path"] == str(root.resolve())
@@ -407,14 +421,52 @@ def test_folder_browser_is_authenticated_read_only_and_lists_only_directories(co
         assert data["parent"] == str(root.parent.resolve())
         assert data["breadcrumbs"][-1] == {"name": "folders", "path": str(root.resolve())}
         assert "private database contents" not in response.text
-        assert client.get(url, params={"field": "enabled"}, headers=AUTH).status_code == 422
-        assert client.get(url, params={"field": "copy_dir"}, headers=AUTH).status_code == 422
-        result = client.get(
-            url, params={"field": "db_dir", "path": str(root / "master.db")}, headers=AUTH
-        )
+        assert client.get(url, params={"field": "enabled"}).status_code == 422
+        assert client.get(url, params={"field": "copy_dir"}).status_code == 422
+        result = client.get(url, params={"field": "db_dir", "path": str(root / "master.db")})
         assert result.status_code == 422 and "Folder not found" in result.json()["detail"]
-    assert config_path.read_bytes() == before
+        assert (
+            client.patch(
+                "/api/integrations/collection/rekordbox",
+                headers=owner_headers,
+                json={"field": "db_dir", "value": str(root)},
+            ).status_code
+            == 200
+        )
+    assert (
+        config_path.read_bytes() == before
+        or services.config.collections["rekordbox"].db_dir == root
+    )
     assert services.config.collections["rekordbox"].db_dir == root
+
+
+def test_openai_decisions_client_disables_redirects_and_env_proxies():
+    backend = OpenAIDecisions(OpenAIDecisionsConfig(api_key={"env": "CRATE_DIGGER_TEST_KEY"}))
+    with backend.session() as client:
+        assert client.follow_redirects is False
+        assert client._trust_env is False
+
+
+def test_mcp_integrations_configure_rejects_server_paths_and_base_url(configured):
+    import asyncio
+
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from crate_digger.interfaces.mcp.server import create_mcp
+
+    services, _ = configured
+    server = create_mcp(services, Runner(services))
+    for kind, name, field, value in [
+        ("collection", "rekordbox", "db_dir", "/tmp"),
+        ("judge", "openai_decisions", "base_url", "https://attacker.example/v1"),
+    ]:
+        with pytest.raises(ToolError):
+            asyncio.run(
+                server.call_tool(
+                    "integrations_configure",
+                    {"kind": kind, "name": name, "field": field, "value": value},
+                )
+            )
 
 
 def test_folder_browser_opens_nearest_existing_parent_and_reports_permissions(
@@ -501,8 +553,11 @@ def test_download_connection_fields_hide_internal_details(tmp_path):
 def test_download_settings_can_change_while_a_dig_holds_operation_lock(
     configured, tmp_path, monkeypatch
 ):
+    from auth_helpers import ORIGIN, login_owner
+
     services, path = configured
-    with TestClient(create_app(services, token="fixture")) as client:
+    with TestClient(create_app(services, token="fixture"), base_url=ORIGIN) as client:
+        owner_headers = login_owner(client)
         worker = services.download_coordinator
         starts = []
 
@@ -524,7 +579,7 @@ def test_download_settings_can_change_while_a_dig_holds_operation_lock(
             ]:
                 response = client.patch(
                     f"/api/integrations/{kind}/{name}",
-                    headers=AUTH,
+                    headers=owner_headers if field == "library" else AUTH,
                     json={"field": field, "value": value},
                 )
                 assert response.status_code == 200, response.text

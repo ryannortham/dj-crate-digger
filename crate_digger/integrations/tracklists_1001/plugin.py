@@ -61,7 +61,7 @@ class Tracklists1001(TracklistSource):
     }
     capabilities = ("people", "url")
     config_model = Tracklists1001Config
-    url_patterns = (r"https?://(www\.)?1001tracklists\.com/",)
+    url_patterns = (r"https://(www\.)?1001tracklists\.com/",)
     verification_url = "https://www.1001tracklists.com/info/unblock_ip.html"
     signals = (
         Signal(

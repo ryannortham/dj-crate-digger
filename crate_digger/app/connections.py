@@ -133,6 +133,18 @@ def _enable_download_connections(raw: dict, config: AppConfig, downloader: str) 
         raw[section][name] = (raw[section].get(name) or {}) | {"enabled": True}
 
 
+def is_path_field(config: AppConfig, kind: str, name: str, key: str) -> bool:
+    """Return True if an editable connection setting is a filesystem Path."""
+    from crate_digger.integrations import REGISTRY
+
+    plugin = REGISTRY.get(kind, name)
+    editable = {item["key"]: item for item in fields(config, kind, name, plugin)}
+    if key not in editable:
+        return False
+    model, attribute = _field(config, kind, name, key)
+    return isinstance(getattr(model, attribute), Path)
+
+
 def configure(config: AppConfig, kind: str, name: str, key: str, value: Any) -> AppConfig:
     """Save one allowlisted field, preserving unrelated configuration and secret references."""
     from crate_digger.integrations import REGISTRY

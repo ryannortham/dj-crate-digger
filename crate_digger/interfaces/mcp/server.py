@@ -59,6 +59,10 @@ def _register_status(server: MCPServer, services: Services, runner: Runner) -> N
         """Save one explicitly requested connection field from integrations_list. Applies to future
         tasks without syncing or assessing tracks. Credentials are write-only.
         """
+        from crate_digger.app import connections
+
+        if connections.is_path_field(services.config, kind, name, field):
+            raise ValueError("Server path settings can only be changed from the browser or CLI.")
         return services.integrations_configure(kind, name, field, value)
 
     @server.tool(annotations=WRITE)

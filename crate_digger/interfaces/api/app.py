@@ -139,7 +139,12 @@ def create_app(
         await anyio.to_thread.run_sync(services.checkpoint_library)
 
     app = FastAPI(
-        title="Crate Digger", version="2", lifespan=lifespan, docs_url=None, redoc_url=None
+        title="Crate Digger",
+        version="2",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
 
     app.add_middleware(LibraryCompression)
@@ -242,16 +247,26 @@ def _register_status(app: FastAPI, services: Services) -> None:
 
 
 def _register_integrations(app: FastAPI, services: Services, runner: Runner) -> None:
+    from crate_digger.app import connections
+    from crate_digger.interfaces.api.auth import require_browser_owner
+
     @app.get("/api/integrations")
     def integrations_list() -> list[dict]:
         return services.integrations_list()
 
     @app.get("/api/integrations/{kind}/{name}/folders")
-    def integrations_folders(kind: str, name: str, field: str, path: str | None = None) -> dict:
+    def integrations_folders(
+        request: Request, kind: str, name: str, field: str, path: str | None = None
+    ) -> dict:
+        require_browser_owner(request)
         return services.integrations_folders(kind, name, field, path)
 
     @app.patch("/api/integrations/{kind}/{name}")
-    def integrations_configure(kind: str, name: str, body: ConnectionBody) -> dict:
+    def integrations_configure(
+        request: Request, kind: str, name: str, body: ConnectionBody
+    ) -> dict:
+        if connections.is_path_field(services.config, kind, name, body.field):
+            require_browser_owner(request)
         return services.integrations_configure(kind, name, body.field, body.value)
 
     @app.post("/api/integrations/{kind}/{name}/check")

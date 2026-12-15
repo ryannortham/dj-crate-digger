@@ -77,10 +77,17 @@ class JudgeConfig(ConfigModel):
         return self.backends[self.backend]
 
 
+def _default_trusted_proxies() -> list[str]:
+    raw = os.environ.get("CRATE_DIGGER_TRUSTED_PROXIES", "")
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
 class ApiConfig(ConfigModel):
     public_origin: str = "https://localhost"
     development: bool = False
-    trusted_proxies: list[str] = Field(default_factory=list)
+    trusted_proxies: list[str] = Field(
+        default_factory=_default_trusted_proxies, validate_default=True
+    )
 
     host: str = "127.0.0.1"
     port: int = 8000

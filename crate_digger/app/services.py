@@ -725,6 +725,11 @@ class Services:
         providers = {p.name: p for p in self.providers()}
         if provider is not None and (provider not in providers or not external_id):
             raise ValueError("Choose an enabled provider and an artist ID")
+        if artwork_url is not None:
+            from crate_digger.providers.portrait_crops import valid_artwork_url
+
+            if not valid_artwork_url(artwork_url):
+                raise ValueError("Unsupported artwork URL")
         with self.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             pid = self.db.people.get_or_create(conn, name)

@@ -511,3 +511,97 @@ def test_eight_character_password_setup_and_recovery(owner_app):
         json={"username": "owner", "password": "newpass8"},
     )
     assert response.status_code == 200
+
+
+def test_trusted_proxies_reads_environment_and_rejects_wildcard(monkeypatch):
+    from pydantic import ValidationError
+
+    from crate_digger.app.config import ApiConfig
+
+    monkeypatch.setenv("CRATE_DIGGER_TRUSTED_PROXIES", "127.0.0.1, ::1, 172.18.0.0/16")
+    assert ApiConfig().trusted_proxies == ["127.0.0.1", "::1", "172.18.0.0/16"]
+    assert ApiConfig(trusted_proxies=["10.0.0.1"]).trusted_proxies == ["10.0.0.1"]
+    monkeypatch.setenv("CRATE_DIGGER_TRUSTED_PROXIES", "0.0.0.0/0")
+    with pytest.raises(ValidationError):
+        ApiConfig()
+
+
+def test_throttle_spray_cannot_lock_out_owner(owner_app):
+    services, app, _ = owner_app
+    auth = app.state.owner_auth
+    auth.setup(auth.setup_code(), "owner", PASSWORD)
+    now = time.time()
+    with services.db.connect() as conn:
+        conn.executemany(
+            "INSERT INTO auth_attempts VALUES(?, 1, ?)",
+            [(f"account:spray-{i}", now + 300 + i) for i in range(10005)],
+        )
+    assert auth.throttle("203.0.113.10", "owner")
+    with services.db.read() as conn:
+        assert conn.execute("SELECT count(*) FROM auth_attempts").fetchone()[0] <= 10000
+
+
+def test_security_headers_openapi_disabled_and_cookie_deletion_flags(owner_app):
+    services, app, client = owner_app
+    headers = bootstrap(client, app.state.owner_auth)
+    for path in ("/", "/api/auth/state", "/api/status"):
+        response = client.get(path)
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert "permissions-policy" in response.headers
+        csp = response.headers["content-security-policy"]
+        assert (
+            "script-src 'self'" in csp
+            and "'unsafe-inline'" not in csp.split("script-src")[1].split(";")[0]
+        )
+        assert "frame-ancestors 'none'" in csp
+    assert (
+        client.get("/openapi.json", headers={"Authorization": "Bearer legacy"}).status_code == 404
+    )
+    logout = client.post("/api/auth/logout", headers=headers)
+    assert logout.status_code == 200
+    cookie_header = logout.headers["set-cookie"]
+    assert "HttpOnly" in cookie_header and "SameSite=lax" in cookie_header
+
+    # Verify production mode includes Secure on delete_cookie too.
+    services.config.api.development = False
+    services.config.api.public_origin = "https://crate.example"
+    prod_app = create_app(services, token="legacy")
+    with TestClient(prod_app, base_url="https://crate.example") as prod_client:
+        csrf = prod_client.get("/api/auth/state").json()["csrf"]
+        signed = prod_client.post(
+            "/api/auth/login",
+            headers={"Origin": "https://crate.example", "X-CSRF-Token": csrf},
+            json={"username": "owner", "password": PASSWORD},
+        )
+        assert signed.status_code == 200
+        out = prod_client.post(
+            "/api/auth/logout-all",
+            headers={"Origin": "https://crate.example", "X-CSRF-Token": signed.json()["csrf"]},
+        )
+        assert out.status_code == 200
+        assert "Secure" in out.headers["set-cookie"]
+        assert "HttpOnly" in out.headers["set-cookie"]
+
+
+def test_write_boundary_url_validation_and_https_only_tracklist_pattern(owner_app):
+    import re
+
+    from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001
+
+    services, _, _ = owner_app
+    assert not any(
+        re.match(pattern, "http://www.1001tracklists.com/tracklist/abc/set.html")
+        for pattern in Tracklists1001.url_patterns
+    )
+    assert any(
+        re.match(pattern, "https://www.1001tracklists.com/tracklist/abc/set.html")
+        for pattern in Tracklists1001.url_patterns
+    )
+    with pytest.raises(ValueError, match="Unsupported artwork URL"):
+        services.people_add("Bad Art", artwork_url="https://evil.example/img.jpg")
+    with pytest.raises(ValueError, match="https://"):
+        services.digs_add("Bad Profile", profile_url="javascript:alert(1)")
+    with pytest.raises(ValueError, match="Unsupported artwork URL"):
+        services.digs_add("Bad Dig Art", artwork=[{"url": "http://resources.tidal.com/a.jpg"}])

@@ -308,9 +308,24 @@ def add(
     profile_url: str | None = None,
     artwork: list | None = None,
 ) -> dict:
+    from urllib.parse import urlsplit
+
+    from crate_digger.providers.portrait_crops import valid_artwork_url
+
     name = name.strip()
     if not name or len(name) > 200:
         raise ValueError("Enter a name between 1 and 200 characters")
+    if profile_url is not None:
+        parts = urlsplit(profile_url)
+        if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+            raise ValueError("Profile URL must use https://")
+    if artwork is not None:
+        for item in artwork:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid artwork entry")
+            url = item.get("url")
+            if url is not None and (not isinstance(url, str) or not valid_artwork_url(url)):
+                raise ValueError("Unsupported artwork URL")
     plugin = source_for(services, source)
     with services.db.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")

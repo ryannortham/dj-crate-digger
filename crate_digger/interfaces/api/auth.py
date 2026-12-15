@@ -22,6 +22,49 @@ from crate_digger.app.config import ApiConfig
 COOKIE = "crate-digger-session"
 REVOCATION_INTERVAL = 10
 PUBLIC = {"/", "/health", "/api/auth/state", "/api/auth/login", "/api/auth/setup"}
+CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' https://resources.tidal.com https://geo-media.beatport.com "
+    "https://i1.sndcdn.com https://i2.sndcdn.com; "
+    "media-src 'self' blob:; "
+    "connect-src 'self'; "
+    "worker-src 'self' blob:; "
+    "font-src 'self'; "
+    "manifest-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'none'; "
+    "frame-ancestors 'none'; "
+    "form-action 'self'"
+)
+SECURITY_HEADERS = (
+    (b"content-security-policy", CSP.encode()),
+    (b"x-content-type-options", b"nosniff"),
+    (b"x-frame-options", b"DENY"),
+    (b"referrer-policy", b"no-referrer"),
+    (b"permissions-policy", b"geolocation=(), microphone=(), camera=()"),
+)
+
+
+class SecurityHeadersMiddleware:
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                existing = {name.lower() for name, _ in message.get("headers", [])}
+                extra = [(name, value) for name, value in SECURITY_HEADERS if name not in existing]
+                if extra:
+                    message["headers"] = list(message.get("headers", [])) + extra
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
 
 
 def bootstrap_csrf(key: InstanceKey) -> str:
@@ -256,6 +299,7 @@ def register(
     app.add_middleware(
         AuthMiddleware, auth=auth, key=key, config=config, enrolment_verifier=enrolment_verifier
     )
+    app.add_middleware(SecurityHeadersMiddleware)
 
     def result(body: dict) -> JSONResponse:
         return JSONResponse(body, headers={"Cache-Control": "no-store"})
@@ -325,10 +369,10 @@ def register(
             raise HTTPException(400, "Invalid credentials or setup code") from error
         return signed_in(body.remember, body.username, body.password)
 
-    _register_security(app, auth, key, result, attempt)
+    _register_security(app, auth, key, config, result, attempt)
 
 
-def _register_security(app, auth, key, result, attempt) -> None:
+def _register_security(app, auth, key, config: ApiConfig, result, attempt) -> None:
     @app.post("/api/auth/verify")
     def verify(body: PasswordBody, request: Request):
         raw = require_browser_owner(request)
@@ -357,12 +401,12 @@ def _register_security(app, auth, key, result, attempt) -> None:
     def logout(request: Request):
         auth.logout(require_browser_owner(request))
         response = result({"signed_out": True})
-        response.delete_cookie(COOKIE)
+        response.delete_cookie(COOKIE, httponly=True, secure=not config.development, samesite="lax")
         return response
 
     @app.post("/api/auth/logout-all")
     def logout_all(request: Request):
         auth.logout(require_browser_owner(request), all_browsers=True)
         response = result({"signed_out": True})
-        response.delete_cookie(COOKIE)
+        response.delete_cookie(COOKIE, httponly=True, secure=not config.development, samesite="lax")
         return response

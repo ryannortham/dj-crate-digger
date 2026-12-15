@@ -127,7 +127,6 @@ class OpenAIDecisions(JudgeBackend):
             "Assessment model",
             "Changing the model requires new track assessments on your next dig.",
         ),
-        "base_url": ("API address", "The API endpoint used for music assessment."),
         "max_concurrency": (
             "Concurrent assessments",
             "Maximum number of requests at once, from 1 to 64.",
@@ -164,6 +163,8 @@ class OpenAIDecisions(JudgeBackend):
                     base_url=self.config.base_url,
                     timeout=self.config.timeout_seconds,
                     transport=self.transport,
+                    follow_redirects=False,
+                    trust_env=False,
                     limits=httpx.Limits(
                         max_connections=self.max_concurrency,
                         max_keepalive_connections=self.max_concurrency,

@@ -85,17 +85,28 @@ class OwnerAuth:
     def throttle(self, address: str, account: str) -> bool:
         """Bounded persisted fixed windows; failures cannot permanently lock an account."""
         now = time.time()
-        keys = ("address:" + digest(address), "account:" + digest(account.casefold()))
+        address_key = "address:" + digest(address)
+        account_key = "account:" + digest(account.casefold())
+        keys = (address_key, account_key)
         with self.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute("DELETE FROM auth_attempts WHERE expires<=?", (now,))
-            # Bound storage even under rotating account/address attacks.
-            if conn.execute("SELECT count(*) FROM auth_attempts").fetchone()[0] > 10000:
-                return False
             for key in keys:
                 row = conn.execute("SELECT count FROM auth_attempts WHERE key=?", (key,)).fetchone()
                 if row and row[0] >= 10:
                     return False
+            # Bound storage under rotating account/address sprays without locking out the owner.
+            total = conn.execute("SELECT count(*) FROM auth_attempts").fetchone()[0]
+            if total >= 10000:
+                owner = conn.execute("SELECT username FROM auth_owner WHERE id=1").fetchone()
+                owner_key = "account:" + digest(owner[0].casefold()) if owner else account_key
+                excess = total - 9998
+                conn.execute(
+                    "DELETE FROM auth_attempts WHERE key IN ("
+                    "SELECT key FROM auth_attempts WHERE key NOT IN (?, ?, ?) "
+                    "ORDER BY expires ASC LIMIT ?)",
+                    (address_key, account_key, owner_key, excess),
+                )
             for key in keys:
                 conn.execute(
                     "INSERT INTO auth_attempts VALUES(?,1,?) ON CONFLICT(key) "
