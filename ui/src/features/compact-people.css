@@ -319,6 +319,9 @@
   .person-profile {
     gap: var(--item-inset);
   }
+  .mobile-profile-heading {
+    margin-block-end: var(--item-inset);
+  }
   .artist-toolbar button {
     min-height: var(--touch-target);
     min-width: var(--touch-target);

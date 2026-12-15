@@ -11,7 +11,6 @@ from datetime import UTC, date, datetime
 from typing import Any, cast
 
 from crate_digger.db.identity import TrackIdentity
-from crate_digger.db.links import LinkRepository
 from crate_digger.db.people import ROLES
 from crate_digger.db.settings import TasteSettings
 from crate_digger.db.signals import SignalRepository
@@ -42,26 +41,6 @@ class Corpus:
         """providers maps each enabled provider's name to its label, in config order."""
         self.settings = settings
         self.providers = dict(providers or {})
-        self.link_urls = LinkRepository().matched(conn)
-        self.link_evidence = {
-            (r["track_id"], r["provider"]): json.loads(r["evidence"]) if r["evidence"] else None
-            for r in conn.execute("SELECT track_id, provider, evidence FROM track_links")
-        }
-        self.supplementary_covers = defaultdict(list)
-        for row in (
-            conn.execute("SELECT * FROM track_artwork WHERE url IS NOT NULL")
-            if self.providers
-            else ()
-        ):
-            if row["provider"] in self.providers:
-                self.supplementary_covers[row["track_id"]].append(
-                    {
-                        "provider": row["provider"],
-                        "label": self.providers[row["provider"]],
-                        "url": row["url"],
-                        "external_id": row["external_id"],
-                    }
-                )
         self.signals = tuple(signals)
         self.feature_names: tuple[str, ...] = (
             *(signal.feature for signal in self.signals),
@@ -78,7 +57,7 @@ class Corpus:
             row["id"]: row["name"] for row in conn.execute("SELECT id, name FROM people")
         }
         self.people_by_name = {name: pid for pid, name in self.people.items()}
-        self._load_person_images(conn)
+        self.load_presentation(conn)
         self.tracklists: dict[int, dict[str, Any]] = {
             row["id"]: {
                 "kind": row["kind"],
@@ -352,10 +331,11 @@ class Corpus:
                 "url": urls[name],
                 "evidence": next(
                     (
-                        self.link_evidence.get((t, name))
+                        evidence
                         for t in self.identity.members(track_id)
                         if self.link_urls.get(t, {}).get(name) == urls[name]
-                        and self.link_evidence.get((t, name))
+                        and (raw := self.link_evidence.get((t, name)))
+                        and (evidence := json.loads(raw))
                     ),
                     None,
                 ),
@@ -469,13 +449,42 @@ class Corpus:
             "links": self.links(track_id),
         }
 
-    def _load_person_images(self, conn):
+    def load_presentation(self, conn):
+        """Replace display data without rebuilding recording identity or set membership."""
+        # Read matched URLs and evidence together. Decode the evidence only for
+        # links being displayed, so one portrait change doesn't parse every song.
+        self.link_urls: dict[int, dict[str, str]] = {}
+        self.link_evidence: dict[tuple[int, str], str] = {}
+        self.supplementary_covers = defaultdict(list)
         self.person_images = defaultdict(list)
+        self.playback_modes = {}
+        if not self.providers:
+            return
+        for tid, provider, url, evidence in conn.execute(
+            "SELECT track_id, provider, url, evidence FROM track_links WHERE external_id IS NOT NULL"
+        ):
+            if provider in self.providers:
+                self.link_urls.setdefault(tid, {})[provider] = url
+                if evidence:
+                    self.link_evidence[tid, provider] = evidence
+        for row in conn.execute("SELECT * FROM track_artwork WHERE url IS NOT NULL"):
+            if row["provider"] in self.providers:
+                self.supplementary_covers[row["track_id"]].append(
+                    {
+                        "provider": row["provider"],
+                        "label": self.providers[row["provider"]],
+                        "url": row["url"],
+                        "external_id": row["external_id"],
+                    }
+                )
+        self._load_person_images(conn)
+
+    def _load_person_images(self, conn):
         from crate_digger.integrations import REGISTRY
         from crate_digger.providers.playback import PlaybackSource
         from crate_digger.providers.provider import PersonSearch
 
-        presenters: dict[str, PersonSearch] = {}
+        presenters: dict[str, PersonSearch | None] = {}
         self.playback_modes = {
             name: plugin.playback_mode
             for name in self.providers
@@ -492,28 +501,31 @@ class Corpus:
                 else []
             )
         }
-        for row in conn.execute("SELECT * FROM person_artwork WHERE external_id IS NOT NULL"):
-            if row["provider"] in self.providers:
-                self.person_images[row["person_id"]].append(
-                    {
-                        "provider": row["provider"],
-                        "url": row["url"],
-                        "crop": crops.get(row["url"]),
-                        "external_id": row["external_id"],
-                        "provider_label": self.providers[row["provider"]],
-                        "profile_url": None,
-                    }
+        for pid, provider, url, external_id in conn.execute(
+            "SELECT person_id, provider, url, external_id FROM person_artwork "
+            "WHERE external_id IS NOT NULL"
+        ):
+            if provider not in self.providers:
+                continue
+            if provider not in presenters:
+                plugin = REGISTRY.plugins.get(("provider", provider))
+                # URL generation is cache-only and does not need a configured session.
+                presenters[provider] = (
+                    cast(PersonSearch, plugin(plugin.config_model()))
+                    if plugin and issubclass(plugin, PersonSearch)
+                    else None
                 )
-                plugin = REGISTRY.plugins.get(("provider", row["provider"]))
-                if plugin and issubclass(plugin, PersonSearch):
-                    # URL generation is cache-only and does not need a configured session.
-                    if row["provider"] not in presenters:
-                        presenters[row["provider"]] = cast(
-                            PersonSearch, plugin(plugin.config_model())
-                        )
-                    self.person_images[row["person_id"]][-1]["profile_url"] = presenters[
-                        row["provider"]
-                    ].person_url(row["external_id"])
+            presenter = presenters[provider]
+            self.person_images[pid].append(
+                {
+                    "provider": provider,
+                    "url": url,
+                    "crop": crops.get(url),
+                    "external_id": external_id,
+                    "provider_label": self.providers[provider],
+                    "profile_url": presenter.person_url(external_id) if presenter else None,
+                }
+            )
         order = {name: index for index, name in enumerate(self.providers)}
         for images in self.person_images.values():
             images.sort(key=lambda image: order[image["provider"]])

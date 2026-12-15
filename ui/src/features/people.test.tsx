@@ -255,6 +255,46 @@ it("prefetchPeopleDirectory preserves pagination when re-prefetching multi-page 
   await screen.findByRole("button", { name: "Overmono" });
 });
 
+it("skips the Tracks request when the resolved role has no tracks, even with owned songs", async () => {
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (path: string) => {
+    requests.push(path);
+    if (path.startsWith("/api/digs?")) return Response.json(deck);
+    if (path.startsWith("/api/people/7?"))
+      return Response.json({
+        ...samplePerson,
+        role: "dj",
+        tracks: 0,
+        recommendations: null,
+        collection: {
+          items: [
+            { track_id: 101, artist: "Bicep", title: "Glue", owned: true },
+          ],
+          total: 1,
+        },
+        tracklists: { items: [], total: 0 },
+      });
+    return Response.json({ items: [], total: 0 });
+  });
+  mount(
+    <People
+      filters={[]}
+      personId={7}
+      onProfile={vi.fn()}
+      play={vi.fn()}
+      library={library}
+    />,
+  );
+  await screen.findByText("Glue");
+  expect(
+    screen.getByText("No recommendations or reviewed tracks."),
+  ).toBeTruthy();
+  expect(screen.queryByRole("status", { name: "Loading tracks" })).toBeNull();
+  expect(requests.some((path) => path.includes("/recommendations?"))).toBe(
+    false,
+  );
+});
+
 it("renders fast artist profile sections before recommendations resolve", async () => {
   let resolveRecs!: (value: Response) => void;
   const pendingRecs = new Promise<Response>((resolve) => {
@@ -269,6 +309,7 @@ it("renders fast artist profile sections before recommendations resolve", async 
       return Response.json({
         ...samplePerson,
         role: "dj",
+        tracks: 1,
         recommendations: null,
         collection: {
           items: [

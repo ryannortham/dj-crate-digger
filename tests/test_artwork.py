@@ -116,6 +116,72 @@ def test_artist_collection_enrichment_matches_owned_tracks_and_reads_saved_links
     assert Store.calls == calls
 
 
+def test_artwork_refresh_reuses_artist_index_and_updates_tracks_and_directory(svc, monkeypatch):
+    from crate_digger.app import affinities
+    from crate_digger.app.reads import LibraryReads
+    from crate_digger.ranking.library import LibraryRanker
+
+    cache = svc._library_cache
+    svc.delivered(svc.queue_list(offline=True), "web")
+    directory = cache.directory("dj")
+    pid = directory[0]["person_id"]
+    before = svc.people_recommendations(pid, "dj")
+    assert before["total"] == 2
+    tid = before["items"][0]["track_id"]
+    with svc.db.read() as conn:
+        original = cache.people(conn)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("A display update must not rebuild artist or ranking inputs")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cache, "_load_catalogue", unexpected)
+        patch.setattr(LibraryReads, "_index_people", unexpected)
+        patch.setattr(affinities, "evidence", unexpected)
+        patch.setattr(LibraryRanker, "refresh_reviews", unexpected)
+        with svc.db.connect() as conn:
+            conn.execute(
+                "INSERT INTO person_artwork (person_id, provider, external_id, url, outcome, "
+                "checked_at) VALUES (?, 'art', 'dj', ?, 'matched', '2026-12-01')",
+                (pid, PHOTO),
+            )
+            svc.db.links.set(conn, tid, "art", "1", "https://example.test/1", 100)
+            conn.execute(
+                "INSERT INTO track_artwork (track_id, provider, url, outcome, checked_at) "
+                "VALUES (?, 'art', ?, 'matched', '2026-12-01')",
+                (tid, COVER),
+            )
+        # An artwork poll can see the change before the artist screen does.
+        assert svc.artwork_show([tid], [pid])["people"][0]["artwork"][0]["url"] == PHOTO
+        after = svc.people_recommendations(pid, "dj")
+        assert [t["score"] for t in after["items"]] == [t["score"] for t in before["items"]]
+        first = after["items"][0]
+        assert first["track_id"] == tid
+        assert first["links"][0]["fallback_artwork"][0]["url"] == COVER
+        assert first["facts"]["dj_people"][0]["artwork"][0]["url"] == PHOTO
+        assert svc.people_list("dj")["items"][0]["artwork"][0]["url"] == PHOTO
+        assert svc.people_show(pid, "dj")["recommendations"] == after
+        with svc.db.read() as conn:
+            refreshed = cache.people(conn)
+            assert cache.artist_evidence(conn, refreshed.corpus) is original.artist_evidence
+        assert original.corpus.links(tid) == []
+        assert original.corpus.person(pid)["artwork"] == directory[0]["artwork"] == []
+
+    # A review and a presentation change can arrive between the same two reads.
+    with svc.db.connect() as conn:
+        svc.db.reviews.set(conn, tid, "up")
+        conn.execute("DELETE FROM person_artwork")
+        conn.execute("DELETE FROM track_links")
+    profile = svc.people_show(pid, "dj")
+    assert profile["liked_tracks"] == 1
+    assert profile["artwork"] == []
+    reviewed = next(t for t in profile["recommendations"]["items"] if t["track_id"] == tid)
+    assert reviewed["verdict"] == "up"
+    assert reviewed["links"] == []
+    assert refreshed.corpus.person(pid)["artwork"][0]["url"] == PHOTO
+    assert not Store.calls
+
+
 def test_parallel_covers_and_photos_keep_persistence_on_caller(svc, monkeypatch):
     monkeypatch.setattr(Store, "lookup_workers", 4)
     barrier = Barrier(2)

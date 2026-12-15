@@ -27,6 +27,10 @@ class LibraryVersion(NamedTuple):
     presentation: int
     reviews: int
 
+    @property
+    def artist_inputs(self):
+        return self.evidence, self.reviews
+
 
 class PreparedPage(NamedTuple):
     version: LibraryVersion
@@ -44,15 +48,14 @@ class LibraryCache:
         self._prepared_page: PreparedPage | None = None
         self._directory_lock = Lock()
         self._directories = {}
-        self._directory_key = None
+        self._directory_key: LibraryVersion | None = None
         self._people: LibraryReads | None = None
         self._catalogue_lock = Lock()
-        self._catalogue_key: tuple = ()
+        self._catalogue_key: LibraryVersion | None = None
         self._catalogue = None
         self._artist_evidence = None
         self._ranker: LibraryRanker | None = None
-        self._ranker_key: tuple | None = None
-        self._ranker_version = None
+        self._ranker_version: LibraryVersion | None = None
 
     def revision(self, conn=None):
         if conn is None:
@@ -89,11 +92,15 @@ class LibraryCache:
             return self._load_catalogue(conn)
         key = self.revision(conn)
         with self._catalogue_lock:
-            if self._catalogue is None or self._catalogue_key[:2] != key[:2]:
+            previous = self._catalogue_key
+            if self._catalogue is None or previous is None or previous.evidence != key.evidence:
                 corpus = self._load_catalogue(conn)
-            elif self._catalogue_key != key:
+            elif previous != key:
                 corpus = copy(self._catalogue)
-                corpus.load_reviews(conn)
+                if previous.presentation != key.presentation:
+                    corpus.load_presentation(conn)
+                if previous.reviews != key.reviews:
+                    corpus.load_reviews(conn)
             else:
                 return self._catalogue
             self._catalogue_key, self._catalogue = key, corpus
@@ -102,10 +109,13 @@ class LibraryCache:
     def artist_evidence(self, conn, corpus):
         from crate_digger.app import affinities
 
+        if conn.total_changes:
+            return affinities.evidence(conn, corpus, display=True)
+        key = self.revision(conn).artist_inputs
         with self._catalogue_lock:
-            if self._artist_evidence is None or self._artist_evidence[0] is not corpus:
+            if self._artist_evidence is None or self._artist_evidence[0] != key:
                 evidence = affinities.evidence(conn, corpus, display=True)
-                self._artist_evidence = corpus, evidence
+                self._artist_evidence = key, evidence
             return self._artist_evidence[1]
 
     def _load_catalogue(self, conn):
@@ -117,11 +127,24 @@ class LibraryCache:
         )
 
     def _people_index(self, conn):
+        if conn.total_changes:
+            return LibraryReads(self.services, people=True, reader=conn)
         key = self.revision(conn)
-        if self._people is None or key != self._directory_key:
+        previous = self._directory_key
+        if self._people is None or previous is None or previous.artist_inputs != key.artist_inputs:
             self._people = LibraryReads(self.services, people=True, reader=conn)
             self._directories.clear()
-            self._directory_key = key
+        elif previous.presentation != key.presentation:
+            # Retain the role indexes and ordering. Readers of the previous
+            # snapshot must keep seeing their original portraits and links.
+            reads = copy(self._people)
+            reads.corpus = self.catalogue(conn)
+            self._directories = {
+                role: [row | reads.corpus.person(row["person_id"]) for row in rows]
+                for role, rows in self._directories.items()
+            }
+            self._people = reads
+        self._directory_key = key
         return self._people
 
     def people(self, conn):
@@ -141,7 +164,8 @@ class LibraryCache:
         # Read model, inputs and saved index at the same SQLite snapshot.
         with self.services.db.read() as conn:
             key = self.revision(conn)
-            if self._ranker is None or self._ranker_key != key.evidence:
+            previous = self._ranker_version
+            if self._ranker is None or previous is None or previous.evidence != key.evidence:
                 ranker = LibraryRanker(
                     self.services.db,
                     self.services.judge(offline=True),
@@ -156,9 +180,10 @@ class LibraryCache:
                 if saved and (checkpoint := self._unpack(saved[0])) is not None:
                     ranker.restore(checkpoint)
                 self._ranker = ranker
-                self._ranker_key = key.evidence
-            elif self._ranker_version != key:
+            elif previous.reviews != key.reviews:
                 self._ranker.refresh_reviews(self.catalogue(conn))
+            elif previous.presentation != key.presentation:
+                self._ranker.corpus = self.catalogue(conn)
             self._ranker_version = key
             return self._ranker
 

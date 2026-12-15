@@ -166,6 +166,7 @@ export interface Queue extends Page<Track> {
 }
 export interface PersonProfile extends Omit<Person, "tracklists"> {
   role: Role;
+  tracks?: number;
   last_played?: string | null;
   last_played_track?: Pick<Track, "track_id" | "artist" | "title"> | null;
   tracklists: Page<Appearance>;

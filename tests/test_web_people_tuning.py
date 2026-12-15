@@ -342,6 +342,12 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
 def check_loaded_profile(app_page):
     card = app_page.locator(".profile-heading, .mobile-profile-heading")
     facts = card.locator(".profile-facts")
+    trust = card.locator(".profile-controls").bounding_box()
+    tracks = app_page.locator(".profile-section-recommendations").bounding_box()
+    collection = app_page.locator(".profile-section-collection").bounding_box()
+    gap = collection["y"] - tracks["y"] - tracks["height"]
+    assert gap > 0
+    assert tracks["y"] - trust["y"] - trust["height"] == pytest.approx(gap, abs=1)
     expect(facts.locator("dt")).to_have_text(["Liked:", "Passed:", "Disliked:", "Cooldown until:"])
     expect(card.locator(".artist-affinity-track")).to_have_count(2)
     for section, label in (
