@@ -67,6 +67,21 @@ def test_selected_test_and_extra_node_are_preserved():
     assert "tests/test_check_change.py" in commands[-1]
 
 
+def test_browser_test_edits_check_ci_browser_limit_before_running():
+    files = ["tests/test_web_motion.py"]
+    commands = CHECK["commands"](CHECK["make_plan"](files), files)
+    assert any(
+        "--collect-only" in command and "--suite" in command and "browser" in command
+        for command in commands
+    )
+    assert "tests/test_web_motion.py" in commands[-1]
+
+
+def test_discovery_and_connections_features_include_control_motion():
+    for path in ("ui/src/features/discovery.tsx", "ui/src/features/connections.tsx"):
+        assert "tests/test_web_control_motion.py" in CHECK["make_plan"]([path]).tests
+
+
 def test_selector_checks_itself_without_full_suite():
     files = ["scripts/check_change.py"]
     plan = CHECK["make_plan"](files)

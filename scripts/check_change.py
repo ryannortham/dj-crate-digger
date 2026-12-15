@@ -43,14 +43,14 @@ UI_GROUPS = {
     "genres": ("genres", "grouping"),
     "names": ("artist_names", "grouping"),
     "grouping": ("artist_names", "genres", "grouping"),
-    "connections": ("connections", "soundcloud*", "beatport"),
+    "connections": ("connections", "control_motion", "soundcloud*", "beatport"),
     "playback": ("*playback*", "hls_cache", "soundcloud*", "beatport"),
     "media-session": ("playback",),
     "library": ("browser", "roundtrip", "review_controls", "row_selection", "local_feedback"),
     "people": ("people_tuning", "artist_affinities", "artist_names"),
     "artist-filters": ("people_tuning",),
     "dig": ("*dig*", "prepared_digs", "run_trace"),
-    "discovery": ("*dig*", "prepared_digs", "run_trace"),
+    "discovery": ("*dig*", "prepared_digs", "run_trace", "control_motion"),
     "activity": ("outcomes", "run_trace"),
     "activity-filters": ("run_trace",),
     "runs": ("run_trace", "*dig*"),
@@ -297,6 +297,25 @@ def test_commands(plan: Plan, files: list[str]) -> list[tuple[str, ...]]:
         if plan.all_browser:
             result.append(("make", "browser-audio"))
     if plan.tests or plan.all_python or plan.all_browser:
+        if not (plan.all_python or plan.all_browser) and any(
+            name.startswith("tests/test_web") and name.endswith(".py") for name in files
+        ):
+            result.append(
+                (
+                    *UV,
+                    "--with",
+                    WEB_PLAYWRIGHT,
+                    "python",
+                    "-m",
+                    "pytest",
+                    "-q",
+                    "--collect-only",
+                    "-p",
+                    "scripts.ci_shard",
+                    "--suite",
+                    "browser",
+                )
+            )
         if not build:
             # Resolve indirect browser fixtures before preparing a selected test file.
             selected.insert(0, "--prepare-browser")
