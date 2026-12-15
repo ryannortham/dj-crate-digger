@@ -1,6 +1,9 @@
 import { MobilePanel } from "@/components/screen";
 import { LoadingTransition } from "@/components/loading-transition";
-import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
+import {
+  useAppendStagger,
+  useInfiniteScroll,
+} from "@/hooks/use-infinite-scroll";
 import { providerLabel } from "@/lib/providers";
 import { PlayingArtwork } from "@/components/artwork";
 import { useMobile } from "@/hooks/use-mobile";
@@ -760,6 +763,7 @@ export function TrackList({
   const loadMore = useCallback(() => load(true), [load]);
   const initialSize = reviewed ? initialReviewedSize : initialQueueSize;
   const scope = `${library.listView}:${library.search}`;
+  const enterDelay = useAppendStagger(library.tracks.length, scope);
   useInfiniteScroll(more, {
     scope,
     hasNextPage: hasMore,
@@ -884,6 +888,7 @@ export function TrackList({
                   key={track.track_id}
                   track={track}
                   index={index}
+                  enterDelay={enterDelay(index)}
                   selected={library.selected?.track_id === track.track_id}
                   onSelect={() => {
                     library.select(track.track_id);
@@ -919,25 +924,31 @@ export function TrackList({
       )}
       {renderTracks()}
       {(library.hasMore || (library.appending && library.error)) && (
-        <div ref={more} className="mt-1">
+        <>
+          <div ref={more} className="h-px" aria-hidden="true" />
           {library.appending && library.error ? (
-            <Failure
-              error={library.error}
-              retry={() => void library.load(true)}
-            />
-          ) : (
-            library.loading && (
-              <LibraryTrackSkeleton
-                mobile={mobile}
-                count={3}
-                showHeading={false}
-                label="Loading more tracks"
-                dateHeading={reviewed ? "Reviewed" : "Last played"}
-                actionHeading={reviewed ? "" : "Review"}
+            <div className={mobile ? "mt-[var(--item-inset)]" : "mt-1"}>
+              <Failure
+                error={library.error}
+                retry={() => void library.load(true)}
               />
+            </div>
+          ) : (
+            library.appending &&
+            library.loading && (
+              <div className={mobile ? "mt-[var(--item-inset)]" : "mt-1"}>
+                <LibraryTrackSkeleton
+                  mobile={mobile}
+                  count={mobile ? 1 : 2}
+                  showHeading={false}
+                  label="Loading more tracks"
+                  dateHeading={reviewed ? "Reviewed" : "Last played"}
+                  actionHeading={reviewed ? "" : "Review"}
+                />
+              </div>
             )
           )}
-        </div>
+        </>
       )}
     </>
   );

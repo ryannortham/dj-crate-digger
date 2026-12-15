@@ -3,7 +3,10 @@ import { LoadingTransition } from "@/components/loading-transition";
 import { MobileListRowSkeleton } from "@/components/mobile-list-row";
 import { PhoneTrackRow } from "@/components/library-track-row";
 import { useOpenTrack, WorkspaceHeader } from "@/components/workspace-panel";
-import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
+import {
+  useAppendStagger,
+  useInfiniteScroll,
+} from "@/hooks/use-infinite-scroll";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import { useAlignedMediaCards } from "@/hooks/use-aligned-media-cards";
 import {
@@ -35,6 +38,7 @@ import {
 import { InspectorSection } from "@/components/inspector-section";
 import { SetLink } from "@/components/set-link";
 import {
+  type CSSProperties,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -1477,12 +1481,15 @@ export function People({
     if (!personId && people.length) void requestArtwork([], people);
   }, [personId, people]);
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
+  const enterDelay = useAppendStagger(people.length, search);
   useInfiniteScroll(more, {
     enabled: !personId,
+    scope: search,
     hasNextPage,
     isFetching,
     isError,
     onLoad: fetchNextPage,
+    waitForScroll: people.length <= 12,
   });
   useLayoutEffect(() => {
     const state = restoration.current;
@@ -1569,54 +1576,68 @@ export function People({
               className="people-grid"
               aria-label="Artists"
             >
-              {people.map((person) => (
-                <MediaCard
-                  layout={compact ? "portrait" : "artist"}
-                  className={compact ? "person-row" : undefined}
-                  summary={
-                    <CollectionCount total={person.collection_tracks ?? 0} />
-                  }
-                  selection={
-                    compact && (
-                      <button
-                        type="button"
-                        aria-label={person.name}
-                        onPointerEnter={() => prefetchProfile(person.person_id)}
-                        onFocus={() => prefetchProfile(person.person_id)}
-                        onClick={() => onProfile(person.person_id)}
+              {people.map((person, index) => {
+                const delay = enterDelay(index);
+                return (
+                  <MediaCard
+                    layout={compact ? "portrait" : "artist"}
+                    className={compact ? "person-row" : undefined}
+                    style={
+                      delay
+                        ? ({
+                            "--item-enter-delay": `${delay}ms`,
+                          } as CSSProperties)
+                        : undefined
+                    }
+                    summary={
+                      <CollectionCount total={person.collection_tracks ?? 0} />
+                    }
+                    selection={
+                      compact && (
+                        <button
+                          type="button"
+                          aria-label={person.name}
+                          onPointerEnter={() =>
+                            prefetchProfile(person.person_id)
+                          }
+                          onFocus={() => prefetchProfile(person.person_id)}
+                          onClick={() => onProfile(person.person_id)}
+                        />
+                      )
+                    }
+                    role="article"
+                    key={person.person_id || person.name}
+                    person={person}
+                    identity={
+                      !compact ? (
+                        <Button
+                          variant="link"
+                          className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
+                          onPointerEnter={() =>
+                            prefetchProfile(person.person_id)
+                          }
+                          onFocus={() => prefetchProfile(person.person_id)}
+                          onClick={() => onProfile(person.person_id)}
+                        >
+                          {person.name}
+                        </Button>
+                      ) : (
+                        person.name
+                      )
+                    }
+                    facts={artistFacts(person)}
+                    actions={(className) => (
+                      <DigToggle
+                        iconOnly
+                        className={className}
+                        person={person}
+                        selection={digSelection}
                       />
-                    )
-                  }
-                  role="article"
-                  key={person.person_id || person.name}
-                  person={person}
-                  identity={
-                    !compact ? (
-                      <Button
-                        variant="link"
-                        className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
-                        onPointerEnter={() => prefetchProfile(person.person_id)}
-                        onFocus={() => prefetchProfile(person.person_id)}
-                        onClick={() => onProfile(person.person_id)}
-                      >
-                        {person.name}
-                      </Button>
-                    ) : (
-                      person.name
-                    )
-                  }
-                  facts={artistFacts(person)}
-                  actions={(className) => (
-                    <DigToggle
-                      iconOnly
-                      className={className}
-                      person={person}
-                      selection={digSelection}
-                    />
-                  )}
-                  supplementary={artistSupplementary(person)}
-                />
-              ))}
+                    )}
+                    supplementary={artistSupplementary(person)}
+                  />
+                );
+              })}
             </MobilePanel>
             {query.error && (
               <Failure
@@ -1629,11 +1650,17 @@ export function People({
               />
             )}
             {hasNextPage && (
-              <div ref={more} className="min-h-px">
+              <>
+                <div ref={more} className="h-px" aria-hidden="true" />
                 {isFetching && !query.error && (
-                  <PeopleSkeleton count={3} label="Loading more artists" />
+                  <div className={compact ? "mt-[var(--item-inset)]" : "mt-3"}>
+                    <PeopleSkeleton
+                      count={compact ? 1 : 3}
+                      label="Loading more artists"
+                    />
+                  </div>
                 )}
-              </div>
+              </>
             )}
           </>
         )}

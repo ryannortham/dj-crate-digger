@@ -1,7 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { providerLabel } from "@/lib/providers";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import type { Track } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
@@ -33,7 +33,14 @@ type LibraryTrackRowProps = {
   actions: ReactNode;
   secondary: ReactNode;
   providerControl?: ReactNode;
+  enterDelay?: number;
 };
+
+function enterDelayStyle(enterDelay?: number): CSSProperties | undefined {
+  return enterDelay
+    ? ({ "--item-enter-delay": `${enterDelay}ms` } as CSSProperties)
+    : undefined;
+}
 
 function MobileTrackCard({
   track,
@@ -44,12 +51,14 @@ function MobileTrackCard({
   showVerdict = true,
   onPlay,
   actions,
+  enterDelay,
 }: LibraryTrackRowProps) {
   const verdict = showVerdict && track.verdict;
   return (
     <MediaCard
       layout="cover"
       className={selected ? "track-row selected" : "track-row"}
+      style={enterDelayStyle(enterDelay)}
       data-outcome-track-id={track.track_id}
       data-selected={!!footer || undefined}
       artwork={
@@ -115,6 +124,7 @@ export function LibraryTrackRow(props: LibraryTrackRowProps) {
     actions,
     secondary,
     providerControl,
+    enterDelay,
   } = props;
   const people = track.facts?.dj_people || [];
   const provider = primaryProviderLink(track);
@@ -242,6 +252,7 @@ export function LibraryTrackRow(props: LibraryTrackRowProps) {
     <div
       key={track.track_id}
       className={`track-row ${selected ? "selected" : ""}`}
+      style={enterDelayStyle(enterDelay)}
       data-outcome-track-id={track.track_id}
       onDoubleClick={(event) => {
         const target = event.target;

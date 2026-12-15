@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useInfiniteScroll } from "./use-infinite-scroll";
+import { useAppendStagger, useInfiniteScroll } from "./use-infinite-scroll";
 
 const observers: {
   notify: (intersecting: boolean) => void;
@@ -85,7 +85,7 @@ it("observes only while loading is allowed and cleans up on disable/unmount", ()
   const first = observers[0];
   expect(first.options).toEqual({
     root: view.container.querySelector("main"),
-    rootMargin: "0px 0px 600px 0px",
+    rootMargin: "0px 0px 1200px 0px",
   });
   act(() => first.notify(false));
   expect(onLoad).not.toHaveBeenCalled();
@@ -146,14 +146,41 @@ it("defers the expanded prefetch margin on initial pages until the user scrolls"
   });
   expect(observers).toHaveLength(2);
   expect(observers[0].disconnect).toHaveBeenCalledOnce();
-  expect(observers[1].options.rootMargin).toBe("0px 0px 600px 0px");
+  expect(observers[1].options.rootMargin).toBe("0px 0px 1200px 0px");
 
   view.rerender(<List onLoad={onLoad} waitForScroll scope="reviewed" />);
   expect(observers).toHaveLength(3);
-  expect(observers[2].options.rootMargin).toBe("0px 0px 600px 0px");
+  expect(observers[2].options.rootMargin).toBe("0px 0px 1200px 0px");
 
   main.scrollTop = 0;
   view.rerender(<List onLoad={onLoad} waitForScroll scope="downloads" />);
   expect(observers).toHaveLength(4);
   expect(observers[3].options.rootMargin).toBe("0px");
+});
+
+function StaggerProbe({ count, scope }: { count: number; scope: string }) {
+  const delay = useAppendStagger(count, scope);
+  return (
+    <output data-testid="delays">
+      {Array.from({ length: count }, (_, i) => delay(i) ?? "-").join(",")}
+    </output>
+  );
+}
+
+it("staggers only newly appended items and resets on scope change", () => {
+  const view = render(<StaggerProbe count={3} scope="queue" />);
+  expect(view.getByTestId("delays").textContent).toBe("-,-,-");
+
+  view.rerender(<StaggerProbe count={10} scope="queue" />);
+  expect(view.getByTestId("delays").textContent).toBe(
+    "-,-,-,0,30,60,90,120,150,-",
+  );
+
+  view.rerender(<StaggerProbe count={10} scope="queue" />);
+  expect(view.getByTestId("delays").textContent).toBe(
+    "-,-,-,0,30,60,90,120,150,-",
+  );
+
+  view.rerender(<StaggerProbe count={4} scope="reviewed" />);
+  expect(view.getByTestId("delays").textContent).toBe("-,-,-,-");
 });

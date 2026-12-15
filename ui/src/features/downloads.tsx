@@ -2,7 +2,10 @@ import { MobilePanel, ScreenHeading, ScreenTabs } from "@/components/screen";
 import { LoadingTransition } from "@/components/loading-transition";
 import { pushTab, useTabBack } from "@/hooks/use-phone-navigation";
 import { ChevronDown, Download } from "lucide-react";
-import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
+import {
+  useAppendStagger,
+  useInfiniteScroll,
+} from "@/hooks/use-infinite-scroll";
 import { filterControlsDisabled } from "@/lib/filters";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArtworkMural } from "@/components/artwork-mural";
@@ -230,8 +233,11 @@ export function Downloads({
   }
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
   const data = flattenPages(query.data);
+  const tracks = (data?.items ?? []).map((item) => downloadTrack(item, tab));
+  const downloadScope = `${tab}:${params}`;
+  const enterDelay = useAppendStagger(tracks.length, downloadScope);
   useInfiniteScroll(sentinel, {
-    scope: `${tab}:${params}`,
+    scope: downloadScope,
     hasNextPage,
     isFetching,
     isError,
@@ -249,7 +255,6 @@ export function Downloads({
       showErrorToast(error as Error, { title: `Couldn’t ${kind} download` });
     }
   }
-  const tracks = (data?.items ?? []).map((item) => downloadTrack(item, tab));
   const total = query.data?.pages[0]?.total ?? 0;
   async function downloadQueue() {
     if (submitting) return;
@@ -442,6 +447,7 @@ export function Downloads({
                     mobile={mobile}
                     track={track}
                     index={index}
+                    enterDelay={enterDelay(index)}
                     selected={highlighted === track.track_id}
                     onSelect={selectTrack}
                     showVerdict={false}
@@ -523,14 +529,16 @@ function DownloadPagination({
         </div>
       )}
       {query.isFetchingNextPage && (
-        <LibraryTrackSkeleton
-          mobile={mobile}
-          count={3}
-          showHeading={false}
-          label="Loading more tracks"
-          dateHeading="Reviewed"
-          actionHeading=""
-        />
+        <div className={mobile ? "mt-[var(--item-inset)]" : "mt-1"}>
+          <LibraryTrackSkeleton
+            mobile={mobile}
+            count={mobile ? 1 : 2}
+            showHeading={false}
+            label="Loading more tracks"
+            dateHeading="Reviewed"
+            actionHeading=""
+          />
+        </div>
       )}
     </>
   );
