@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Failure, Loading } from "@/components/shared";
+import { LoadingTransition } from "@/components/loading-transition";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { affinityEditor, type AffinityEditor } from "@/lib/affinities";
@@ -114,11 +115,17 @@ export function ArtistAffinities({
   }, [editor, query.data]);
   if (query.error && !editor)
     return <Failure error={query.error} retry={() => void query.refetch()} />;
-  if (!editor)
-    return (
-      <Loading text="Loading trust settings…">
-        <ArtistAffinitiesSkeleton />
-      </Loading>
-    );
-  return <Ratings editor={editor} />;
+  return (
+    <LoadingTransition
+      loading={!editor}
+      className="artist-affinities-transition"
+      fallback={
+        <Loading text="Loading trust settings…">
+          <ArtistAffinitiesSkeleton />
+        </Loading>
+      }
+    >
+      {editor && <Ratings editor={editor} />}
+    </LoadingTransition>
+  );
 }

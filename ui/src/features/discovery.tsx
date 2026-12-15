@@ -22,6 +22,7 @@ import { SettingChoices } from "@/components/setting-choices";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Field, FieldGroup } from "@/components/ui/field";
 import { Failure, Loading, SaveFeedback } from "@/components/shared";
+import { LoadingTransition } from "@/components/loading-transition";
 async function save(key: string, value: SettingValue) {
   try {
     return (
@@ -183,16 +184,6 @@ export function Discovery() {
         : undefined;
     return field ? [{ integration, field }] : [];
   });
-  if (settings.isPending && integrations.isPending)
-    return (
-      <Loading text="Loading settings…">
-        <FieldGroup className="discovery-settings">
-          {[setsPerSearchSetting, ...settingFields].map((spec) => (
-            <SettingSkeleton key={spec.key} spec={spec} />
-          ))}
-        </FieldGroup>
-      </Loading>
-    );
   if (settings.error && integrations.error)
     return (
       <Failure
@@ -204,52 +195,80 @@ export function Discovery() {
       />
     );
   return (
-    <FieldGroup className="discovery-settings">
-      {integrations.isPending ? (
-        <Loading text="Loading source settings…">
-          <SettingSkeleton spec={setsPerSearchSetting} />
-        </Loading>
-      ) : integrations.error ? (
-        <Failure
-          error={integrations.error}
-          retry={() => void integrations.refetch()}
-        />
-      ) : (
-        searchSettings.map(({ integration, field }) => (
-          <PreferenceSetting
-            key={`${integration.name}/${field.key}`}
-            spec={{
-              ...setsPerSearchSetting,
-              key: `${integration.name}-${field.key}`,
-            }}
-            value={field.value}
-            draftKey={`connection/${integration.kind}/${integration.name}/${field.key}`}
-            saveValue={(value) =>
-              saveConnectionField(integration, field, value)
-            }
-          />
-        ))
-      )}
-      {settings.isPending ? (
+    <LoadingTransition
+      loading={settings.isPending && integrations.isPending}
+      fallback={
         <Loading text="Loading settings…">
-          <div className="flex flex-col gap-7">
-            {settingFields.map((spec) => (
+          <FieldGroup className="discovery-settings">
+            {[setsPerSearchSetting, ...settingFields].map((spec) => (
               <SettingSkeleton key={spec.key} spec={spec} />
             ))}
-          </div>
+          </FieldGroup>
         </Loading>
-      ) : settings.error ? (
-        <Failure error={settings.error} retry={() => void settings.refetch()} />
-      ) : (
-        settingFields.map((spec) => (
-          <PreferenceSetting
-            key={spec.key}
-            spec={spec}
-            value={settings.data?.[spec.key] ?? spec.default}
-            saveValue={(value) => save(spec.key, value)}
-          />
-        ))
-      )}
-    </FieldGroup>
+      }
+    >
+      <FieldGroup className="discovery-settings">
+        <LoadingTransition
+          loading={integrations.isPending}
+          fallback={
+            <Loading text="Loading source settings…">
+              <SettingSkeleton spec={setsPerSearchSetting} />
+            </Loading>
+          }
+        >
+          {integrations.error ? (
+            <Failure
+              error={integrations.error}
+              retry={() => void integrations.refetch()}
+            />
+          ) : (
+            searchSettings.map(({ integration, field }) => (
+              <PreferenceSetting
+                key={`${integration.name}/${field.key}`}
+                spec={{
+                  ...setsPerSearchSetting,
+                  key: `${integration.name}-${field.key}`,
+                }}
+                value={field.value}
+                draftKey={`connection/${integration.kind}/${integration.name}/${field.key}`}
+                saveValue={(value) =>
+                  saveConnectionField(integration, field, value)
+                }
+              />
+            ))
+          )}
+        </LoadingTransition>
+        <LoadingTransition
+          loading={settings.isPending}
+          fallback={
+            <Loading text="Loading settings…">
+              <div className="flex flex-col gap-7">
+                {settingFields.map((spec) => (
+                  <SettingSkeleton key={spec.key} spec={spec} />
+                ))}
+              </div>
+            </Loading>
+          }
+        >
+          {settings.error ? (
+            <Failure
+              error={settings.error}
+              retry={() => void settings.refetch()}
+            />
+          ) : (
+            <div className="flex flex-col gap-7">
+              {settingFields.map((spec) => (
+                <PreferenceSetting
+                  key={spec.key}
+                  spec={spec}
+                  value={settings.data?.[spec.key] ?? spec.default}
+                  saveValue={(value) => save(spec.key, value)}
+                />
+              ))}
+            </div>
+          )}
+        </LoadingTransition>
+      </FieldGroup>
+    </LoadingTransition>
   );
 }

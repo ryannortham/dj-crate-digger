@@ -1,4 +1,5 @@
 import { MobilePanel } from "@/components/screen";
+import { LoadingTransition } from "@/components/loading-transition";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { providerLabel } from "@/lib/providers";
 import { PlayingArtwork } from "@/components/artwork";
@@ -95,6 +96,7 @@ function sessionId() {
 const presentationSession = sessionId();
 const initialQueueSize = 12;
 const initialReviewedSize = 15;
+const continuationLibrarySize = 25;
 type LibraryPage = Queue & { scanned: number; exhausted: boolean };
 function libraryQuery(view: View, search = "", genreId: number | null = null) {
   const queryKey = search ? ["library", view, search] : ["library", view];
@@ -122,7 +124,7 @@ function readLibraryPage(
   offset: number,
   search = "",
   genreId: number | null = null,
-  limit = 50,
+  limit = continuationLibrarySize,
 ) {
   const filter =
     (search ? `&${search}` : "") +
@@ -148,13 +150,16 @@ async function nextLibraryPage(
       : current.order_key
         ? current.scanned
         : 0;
-  const rescanLimit = Math.min(200, current.items.length + 50);
+  const rescanLimit = Math.min(
+    200,
+    current.items.length + continuationLibrarySize,
+  );
   let data = await readLibraryPage(
     listView,
     offset,
     search,
     genre,
-    offset ? 50 : rescanLimit,
+    offset ? continuationLibrarySize : rescanLimit,
   );
   // A review or new dig can reorder the entire queue. Start from its new top
   // so an unseen recommendation cannot move behind our cursor and be skipped.
@@ -170,12 +175,11 @@ async function nextLibraryPage(
     for (const track of data.items) {
       scanned++;
       if (!existing.has(track.track_id)) additions.set(track.track_id, track);
-      if (additions.size === 50) break;
     }
     if (
       listView !== "queue" ||
       !data.items.length ||
-      additions.size >= 50 ||
+      additions.size > 0 ||
       scanned >= data.total
     )
       break;
@@ -755,14 +759,15 @@ export function TrackList({
   const { hasMore, loading, error, load } = library;
   const loadMore = useCallback(() => load(true), [load]);
   const initialSize = reviewed ? initialReviewedSize : initialQueueSize;
+  const scope = `${library.listView}:${library.search}`;
   useInfiniteScroll(more, {
+    scope,
     hasNextPage: hasMore,
     isFetching: loading,
     isError: !!error,
     onLoad: loadMore,
-    rootMargin: library.tracks.length <= initialSize ? "0px" : undefined,
+    waitForScroll: library.tracks.length <= initialSize,
   });
-  const scope = `${library.listView}:${library.search}`;
   const restoration = useRef<{
     scope: string;
     saved: ReturnType<typeof readLibraryLocation>;
@@ -827,83 +832,85 @@ export function TrackList({
     />
   );
   const renderTracks = () => (
-    <MobilePanel asChild variant="stack">
-      <div
-        id="tracks"
-        ref={root}
-        aria-label="Tracks"
-        aria-busy={library.listPending && !library.error}
-      >
-        {library.listPending ? (
-          library.error ? (
+    <LoadingTransition
+      loading={library.listPending && !library.error}
+      fallback={
+        <div id="tracks" ref={root} aria-label="Tracks" aria-busy="true">
+          {renderTrackSkeleton()}
+        </div>
+      }
+    >
+      <MobilePanel asChild variant="stack">
+        <div id="tracks" ref={root} aria-label="Tracks" aria-busy={false}>
+          {library.listPending && library.error ? (
             <RetryState retry={() => void library.load()} />
+          ) : !library.tracks.length && library.search ? (
+            <EmptyState>
+              <p>No tracks match your search.</p>
+              {mobile &&
+                library.filters.some(
+                  (filter) => filter.kind !== "contains",
+                ) && (
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      library.setFilters(
+                        library.filters.filter(
+                          (filter) => filter.kind === "contains",
+                        ),
+                      )
+                    }
+                  >
+                    Clear other filters
+                  </Button>
+                )}
+            </EmptyState>
+          ) : !library.tracks.length ? (
+            <EmptyState title={reviewed ? undefined : "No new tracks"}>
+              {reviewed ? (
+                <p>Tracks you review will appear here.</p>
+              ) : (
+                <Button onClick={onStartDig}>Start a dig</Button>
+              )}
+            </EmptyState>
           ) : (
-            renderTrackSkeleton()
-          )
-        ) : !library.tracks.length && library.search ? (
-          <EmptyState>
-            <p>No tracks match your search.</p>
-            {mobile &&
-              library.filters.some((filter) => filter.kind !== "contains") && (
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    library.setFilters(
-                      library.filters.filter(
-                        (filter) => filter.kind === "contains",
-                      ),
+            <>
+              <LibraryTrackHeading
+                mobile={mobile}
+                dateHeading={reviewed ? "Reviewed" : "Last played"}
+              />
+              {library.tracks.map((track, index) => (
+                <LibraryTrackRow
+                  key={track.track_id}
+                  track={track}
+                  index={index}
+                  selected={library.selected?.track_id === track.track_id}
+                  onSelect={() => {
+                    library.select(track.track_id);
+                    onOpen(track);
+                  }}
+                  mobile={mobile}
+                  onPlay={onPlay}
+                  onPerson={onPerson}
+                  secondary={
+                    <time className="last-seen">
+                      {dateLabel(
+                        reviewed ? track.reviewed_at : track.facts?.last_seen,
+                      )}
+                    </time>
+                  }
+                  actions={
+                    mobile ? null : (
+                      <ReviewActions track={track} library={library} />
                     )
                   }
-                >
-                  Clear other filters
-                </Button>
-              )}
-          </EmptyState>
-        ) : !library.tracks.length ? (
-          <EmptyState title={reviewed ? undefined : "No new tracks"}>
-            {reviewed ? (
-              <p>Tracks you review will appear here.</p>
-            ) : (
-              <Button onClick={onStartDig}>Start a dig</Button>
-            )}
-          </EmptyState>
-        ) : (
-          <>
-            <LibraryTrackHeading
-              mobile={mobile}
-              dateHeading={reviewed ? "Reviewed" : "Last played"}
-            />
-            {library.tracks.map((track, index) => (
-              <LibraryTrackRow
-                key={track.track_id}
-                track={track}
-                index={index}
-                selected={library.selected?.track_id === track.track_id}
-                onSelect={() => {
-                  library.select(track.track_id);
-                  onOpen(track);
-                }}
-                mobile={mobile}
-                onPlay={onPlay}
-                onPerson={onPerson}
-                secondary={
-                  <time className="last-seen">
-                    {dateLabel(
-                      reviewed ? track.reviewed_at : track.facts?.last_seen,
-                    )}
-                  </time>
-                }
-                actions={
-                  mobile ? null : (
-                    <ReviewActions track={track} library={library} />
-                  )
-                }
-              />
-            ))}
-          </>
-        )}
-      </div>
-    </MobilePanel>
+                />
+              ))}
+            </>
+          )}
+        </div>
+      </MobilePanel>
+    </LoadingTransition>
   );
   return (
     <>
@@ -912,16 +919,23 @@ export function TrackList({
       )}
       {renderTracks()}
       {(library.hasMore || (library.appending && library.error)) && (
-        <div ref={more} className="mt-5 min-h-8">
+        <div ref={more} className="mt-1">
           {library.appending && library.error ? (
             <Failure
               error={library.error}
               retry={() => void library.load(true)}
             />
           ) : (
-            <p role="status" className="text-sm text-muted-foreground">
-              {library.loading ? "Loading more tracks…" : ""}
-            </p>
+            library.loading && (
+              <LibraryTrackSkeleton
+                mobile={mobile}
+                count={3}
+                showHeading={false}
+                label="Loading more tracks"
+                dateHeading={reviewed ? "Reviewed" : "Last played"}
+                actionHeading={reviewed ? "" : "Review"}
+              />
+            )
           )}
         </div>
       )}

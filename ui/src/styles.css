@@ -2388,6 +2388,28 @@ main:has(#workspace[data-view="dig"]) {
   overflow: hidden;
   pointer-events: none;
 }
+.loading-transition {
+  position: relative;
+  min-width: 0;
+}
+.loading-transition-inline {
+  display: inline-block;
+}
+.loading-transition[data-loading-transition="true"] {
+  isolation: isolate;
+}
+.loading-transition[data-loading-transition="true"]
+  > .loading-transition-content {
+  position: relative;
+  z-index: 1;
+}
+.loading-transition-snapshot {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
 @keyframes screen-in {
   from {
     opacity: 0;
@@ -2402,10 +2424,41 @@ main:has(#workspace[data-view="dig"]) {
     opacity: 1;
   }
 }
+@keyframes list-item-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+:is(
+  .track-row,
+  .people-grid > .media-card,
+  .dig-history-list > .media-card,
+  .profile-rows > .media-card
+) {
+  animation: list-item-in var(--motion-content) var(--ease-standard);
+}
+.loading-transition[data-loading-transition="true"]
+  :is(
+    .track-row,
+    .people-grid > .media-card,
+    .dig-history-list > .media-card,
+    .profile-rows > .media-card
+  ) {
+  animation: none;
+}
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),
-  ::view-transition-new(*) {
+  ::view-transition-new(*),
+  :is(
+    .track-row,
+    .people-grid > .media-card,
+    .dig-history-list > .media-card,
+    .profile-rows > .media-card
+  ) {
     animation: none !important;
   }
 }
@@ -2953,6 +3006,13 @@ main:has(#workspace[data-view="dig"]) {
 .profile-facts .profile-person-metadata :is(dt, dd) {
   white-space: nowrap;
 }
+.profile-fill-transition,
+.profile-fill-transition > .loading-transition-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
 .profile-sections {
   flex: 1;
   min-height: 0;
@@ -3093,6 +3153,11 @@ main:has(#workspace[data-view="dig"]) {
   }
 }
 @container (max-width: 52rem) {
+  .profile-fill-transition,
+  .profile-fill-transition > .loading-transition-content {
+    flex: none;
+    display: block;
+  }
   .profile-sections {
     flex: none;
     display: block;
@@ -3625,6 +3690,10 @@ button.profile-track-select::after {
   }
 }
 
+.artist-affinities-transition {
+  width: 100%;
+  max-width: 24rem;
+}
 .artist-affinities {
   display: grid;
   gap: 0.5rem;

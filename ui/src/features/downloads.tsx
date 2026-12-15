@@ -1,4 +1,5 @@
 import { MobilePanel, ScreenHeading, ScreenTabs } from "@/components/screen";
+import { LoadingTransition } from "@/components/loading-transition";
 import { pushTab, useTabBack } from "@/hooks/use-phone-navigation";
 import { ChevronDown, Download } from "lucide-react";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
@@ -69,10 +70,10 @@ interface DownloadPage {
   unavailable?: string;
 }
 const initialDownloadSize = 15;
-const continuationDownloadSize = 50;
+const continuationDownloadSize = 25;
 
-function downloadRootMargin(data?: { items: unknown[] }) {
-  return (data?.items.length ?? 0) <= initialDownloadSize ? "0px" : undefined;
+function waitForDownloadScroll(data?: { items: unknown[] }) {
+  return (data?.items.length ?? 0) <= initialDownloadSize;
 }
 
 export function downloadQuery(tab: string, params: string) {
@@ -235,7 +236,7 @@ export function Downloads({
     isFetching,
     isError,
     onLoad: fetchNextPage,
-    rootMargin: downloadRootMargin(data),
+    waitForScroll: waitForDownloadScroll(data),
   });
   const [submitting, setSubmitting] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -401,91 +402,96 @@ export function Downloads({
       </WorkspaceHeader>
       {mobile && progress}
       <TabsContent value={tab} id="workspace" className="downloads-list">
-        {query.isPending ? (
-          <LibraryTrackSkeleton
-            mobile={mobile}
-            dateHeading="Reviewed"
-            actionHeading=""
-          />
-        ) : query.isError && !data?.items.length ? (
-          <RetryState retry={() => void query.refetch()} />
-        ) : !data?.items.length ? (
-          <EmptyState>
-            <p>{emptyMessage(tab, params)}</p>
-          </EmptyState>
-        ) : (
-          <MobilePanel variant="stack">
-            <LibraryTrackHeading
+        <LoadingTransition
+          loading={query.isPending}
+          fallback={
+            <LibraryTrackSkeleton
               mobile={mobile}
               dateHeading="Reviewed"
               actionHeading=""
             />
-            {data.items.map((item, index) => {
-              const history = tab === "history" ? (item as HistoryJob) : null;
-              const track = tracks[index];
-              const readyTrack = item as ReadyTrack;
-              const { live } = rowState(history, readyTrack, jobs);
-              const expanded = mobile && !!live && live.id === chosen;
-              const selectTrack = () => {
-                setHighlighted(track.track_id);
-                select(track, tracks);
-                if (!mobile && live) setChosen(live.id);
-              };
-              return (
-                <LibraryTrackRow
-                  key={history?.id ?? track.track_id}
-                  mobile={mobile}
-                  track={track}
-                  index={index}
-                  selected={highlighted === track.track_id}
-                  onSelect={selectTrack}
-                  showVerdict={false}
-                  onPlay={() => {
-                    setHighlighted(track.track_id);
-                    play(track, tracks);
-                  }}
-                  onPerson={onPerson}
-                  secondary={
-                    <div className="last-seen">
-                      {track.reviewed_at
-                        ? new Date(track.reviewed_at).toLocaleDateString(
-                            "en-GB",
-                          )
-                        : "—"}
-                    </div>
-                  }
-                  actions={
-                    mobile && live ? (
-                      <Button
-                        variant="ghost"
-                        className="download-status"
-                        data-attention={attentionDownload(live)}
-                        aria-expanded={expanded}
-                        aria-label={`${track.title} · ${statusLabels[live.status]}`}
-                        onClick={() => setChosen(expanded ? null : live.id)}
-                      >
-                        {transferProgress(live) ?? statusLabels[live.status]}
-                        <ChevronDown
-                          className={expanded ? "rotate-180" : undefined}
+          }
+        >
+          {query.isError && !data?.items.length ? (
+            <RetryState retry={() => void query.refetch()} />
+          ) : !data?.items.length ? (
+            <EmptyState>
+              <p>{emptyMessage(tab, params)}</p>
+            </EmptyState>
+          ) : (
+            <MobilePanel variant="stack">
+              <LibraryTrackHeading
+                mobile={mobile}
+                dateHeading="Reviewed"
+                actionHeading=""
+              />
+              {data.items.map((item, index) => {
+                const history = tab === "history" ? (item as HistoryJob) : null;
+                const track = tracks[index];
+                const readyTrack = item as ReadyTrack;
+                const { live } = rowState(history, readyTrack, jobs);
+                const expanded = mobile && !!live && live.id === chosen;
+                const selectTrack = () => {
+                  setHighlighted(track.track_id);
+                  select(track, tracks);
+                  if (!mobile && live) setChosen(live.id);
+                };
+                return (
+                  <LibraryTrackRow
+                    key={history?.id ?? track.track_id}
+                    mobile={mobile}
+                    track={track}
+                    index={index}
+                    selected={highlighted === track.track_id}
+                    onSelect={selectTrack}
+                    showVerdict={false}
+                    onPlay={() => {
+                      setHighlighted(track.track_id);
+                      play(track, tracks);
+                    }}
+                    onPerson={onPerson}
+                    secondary={
+                      <div className="last-seen">
+                        {track.reviewed_at
+                          ? new Date(track.reviewed_at).toLocaleDateString(
+                              "en-GB",
+                            )
+                          : "—"}
+                      </div>
+                    }
+                    actions={
+                      mobile && live ? (
+                        <Button
+                          variant="ghost"
+                          className="download-status"
+                          data-attention={attentionDownload(live)}
+                          aria-expanded={expanded}
+                          aria-label={`${track.title} · ${statusLabels[live.status]}`}
+                          onClick={() => setChosen(expanded ? null : live.id)}
+                        >
+                          {transferProgress(live) ?? statusLabels[live.status]}
+                          <ChevronDown
+                            className={expanded ? "rotate-180" : undefined}
+                          />
+                        </Button>
+                      ) : null
+                    }
+                    footer={
+                      expanded && (
+                        <DownloadDetails
+                          inline
+                          job={live}
+                          action={action}
+                          onConnections={onConnections}
                         />
-                      </Button>
-                    ) : null
-                  }
-                  footer={
-                    expanded && (
-                      <DownloadDetails
-                        inline
-                        job={live}
-                        action={action}
-                        onConnections={onConnections}
-                      />
-                    )
-                  }
-                />
-              );
-            })}
-          </MobilePanel>
-        )}
+                      )
+                    }
+                  />
+                );
+              })}
+            </MobilePanel>
+          )}
+        </LoadingTransition>
         <DownloadPagination mobile={mobile} query={query} sentinel={sentinel} />
       </TabsContent>
       {!mobile && sidebarTarget && createPortal(progress, sidebarTarget)}
@@ -519,6 +525,9 @@ function DownloadPagination({
       {query.isFetchingNextPage && (
         <LibraryTrackSkeleton
           mobile={mobile}
+          count={3}
+          showHeading={false}
+          label="Loading more tracks"
           dateHeading="Reviewed"
           actionHeading=""
         />

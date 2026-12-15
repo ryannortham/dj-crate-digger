@@ -25,6 +25,7 @@ import { GenreTagItems } from "@/components/artist-genre-tags";
 import "./compact-people.css";
 import { WorkspaceHeader } from "@/components/workspace-panel";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LoadingTransition } from "@/components/loading-transition";
 import {
   type ComponentProps,
   type ReactNode,
@@ -639,16 +640,18 @@ function HistoryEntry({
 function DigCardsSkeleton({
   history = false,
   compact,
+  count = 6,
 }: {
   history?: boolean;
   compact: boolean;
+  count?: number;
 }) {
   return (
     <MobilePanel
       variant="stack"
       className={history ? "dig-history-list" : "dig-selectors dig-grid"}
     >
-      {Array.from({ length: 6 }, (_, index) =>
+      {Array.from({ length: count }, (_, index) =>
         compact ? (
           <MediaCard
             key={index}
@@ -1022,19 +1025,7 @@ function RecentSearches({
     return { details };
   }
   const { details } = historyDetails();
-  if (query.isPending)
-    return (
-      <div className="dig-history">
-        {active &&
-          !inlineControls &&
-          sidebarTarget &&
-          createPortal(<DigSidebarSkeleton history />, sidebarTarget)}
-        <Loading text="Loading dig history…">
-          <DigCardsSkeleton history compact={inlineControls} />
-        </Loading>
-      </div>
-    );
-  if (query.error && !query.data)
+  if (!query.isPending && query.error && !query.data)
     return (
       <div className="dig-history">
         {query.error instanceof ApiError ? (
@@ -1046,88 +1037,106 @@ function RecentSearches({
     );
   const renderSearchHistory = () => (
     <div className="dig-history">
-      <DigSelectionError selection={digSelection} />
-      <div hidden={open}>
-        <MobilePanel variant="stack" ref={list} className="dig-history-list">
-          {people.map((entry) => (
-            <HistoryEntry
-              key={entry.name}
-              person={entry}
-              selection={digSelection}
-              disabled={disabled}
-              selected={
-                (!inlineControls || selected !== null) &&
-                entry.name === person?.name
-              }
-              onPerson={openPerson}
-              onSelect={() => {
-                restoredScroll.current = true;
-                if (
-                  (entry.person_id ?? entry.name) !==
-                  (person?.person_id ?? person?.name)
-                )
-                  setSections(
-                    inlineControls
-                      ? ["Recommended tracks"]
-                      : ["Sets checked", "Recommended tracks"],
-                  );
-                setSelected(entry.person_id ?? entry.name);
-                if (inlineControls) {
-                  listScroll.current =
-                    list.current?.closest("main")?.scrollTop ?? 0;
-                  changeLayer("open");
+      <LoadingTransition
+        loading={query.isPending}
+        fallback={
+          <Loading text="Loading dig history…">
+            <DigCardsSkeleton history compact={inlineControls} />
+          </Loading>
+        }
+      >
+        <DigSelectionError selection={digSelection} />
+        <div hidden={open}>
+          <MobilePanel variant="stack" ref={list} className="dig-history-list">
+            {people.map((entry) => (
+              <HistoryEntry
+                key={entry.name}
+                person={entry}
+                selection={digSelection}
+                disabled={disabled}
+                selected={
+                  (!inlineControls || selected !== null) &&
+                  entry.name === person?.name
                 }
-                onSelect();
-              }}
-            />
-          ))}
-        </MobilePanel>
-        {!query.data.pages[0].items.length && (
-          <EmptyState>
-            <p>
-              {search === "[]"
-                ? "Your completed digs will appear here."
-                : "No digs match your filters."}
-            </p>
-          </EmptyState>
-        )}
-        {query.error && (
-          <Failure
-            error={query.error}
-            retry={() =>
-              void (query.isFetchNextPageError
-                ? fetchNextPage()
-                : query.refetch())
-            }
-          />
-        )}
-        {hasNextPage && (
-          <div
-            ref={more}
-            className="py-3"
-            role="status"
-            aria-label="Loading more history"
-          >
-            {query.isFetchingNextPage && !query.error && (
-              <p className="text-sm text-muted-foreground">
-                Loading more history…
+                onPerson={openPerson}
+                onSelect={() => {
+                  restoredScroll.current = true;
+                  if (
+                    (entry.person_id ?? entry.name) !==
+                    (person?.person_id ?? person?.name)
+                  )
+                    setSections(
+                      inlineControls
+                        ? ["Recommended tracks"]
+                        : ["Sets checked", "Recommended tracks"],
+                    );
+                  setSelected(entry.person_id ?? entry.name);
+                  if (inlineControls) {
+                    listScroll.current =
+                      list.current?.closest("main")?.scrollTop ?? 0;
+                    changeLayer("open");
+                  }
+                  onSelect();
+                }}
+              />
+            ))}
+          </MobilePanel>
+          {query.data && !query.data.pages[0].items.length && (
+            <EmptyState>
+              <p>
+                {search === "[]"
+                  ? "Your completed digs will appear here."
+                  : "No digs match your filters."}
               </p>
-            )}
-          </div>
+            </EmptyState>
+          )}
+          {query.error && (
+            <Failure
+              error={query.error}
+              retry={() =>
+                void (query.isFetchNextPageError
+                  ? fetchNextPage()
+                  : query.refetch())
+              }
+            />
+          )}
+          {hasNextPage && (
+            <div ref={more} className="mt-3 min-h-px">
+              {query.isFetchingNextPage && !query.error && (
+                <div role="status" aria-label="Loading more history">
+                  <span className="sr-only">Loading more history…</span>
+                  <DigCardsSkeleton
+                    history
+                    compact={inlineControls}
+                    count={2}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        {inlineControls && open && person && (
+          <section
+            className="dig-past outline-none"
+            tabIndex={-1}
+            aria-label="Last dig"
+          >
+            {details}
+          </section>
         )}
-      </div>
-      {inlineControls
-        ? open &&
-          person && (
-            <section
-              className="dig-past outline-none"
-              tabIndex={-1}
-              aria-label="Last dig"
-            >
-              {details}
-            </section>
-          )
-        : sidebarTarget && createPortal(details, sidebarTarget)}
+      </LoadingTransition>
+      {!inlineControls &&
+        active &&
+        sidebarTarget &&
+        createPortal(
+          <LoadingTransition
+            loading={query.isPending}
+            fallback={<DigSidebarSkeleton history />}
+          >
+            {details}
+          </LoadingTransition>,
+          sidebarTarget,
+        )}
     </div>
   );
   return renderSearchHistory();
@@ -1744,50 +1753,31 @@ export function Dig({
     return <ScreenHeading>New Dig</ScreenHeading>;
   }
   const heading = renderHeading();
-  if (query.isPending) return renderLoading();
-  function renderLoading() {
+  function renderLoadingHeader() {
     return (
-      <Tabs value={tab} onValueChange={setTab} className="dig-editor dig-tabs">
-        {!inlineControls &&
-          sidebarTarget &&
-          createPortal(
-            <DigSidebarSkeleton history={tab === "history"} />,
-            sidebarTarget,
-          )}
-        <WorkspaceHeader>
-          <header
-            className={`dig-page-header ${inlineControls && tab === "history" ? "artist-directory-header" : ""}`}
-          >
-            {heading}
-            {inlineControls && tab === "next" ? (
-              <>
-                <Skeleton className="dig-search size-11" />
-                <Skeleton className="dig-batch-summary" />
-              </>
-            ) : (
-              <Skeleton
-                className={
-                  inlineControls
-                    ? "library-search-controls h-11 w-full"
-                    : "dig-add h-9 w-full"
-                }
-              />
-            )}
-            <ScreenTabs aria-label="Dig views">
-              <TabsTrigger value="next">On Deck</TabsTrigger>
-              <TabsTrigger value="history">History</TabsTrigger>
-            </ScreenTabs>
-          </header>
-        </WorkspaceHeader>
-        <TabsContent value={tab}>
-          <Loading text="Loading your next dig…">
-            <DigCardsSkeleton
-              history={tab === "history"}
-              compact={inlineControls}
-            />
-          </Loading>
-        </TabsContent>
-      </Tabs>
+      <header
+        className={`dig-page-header ${inlineControls && tab === "history" ? "artist-directory-header" : ""}`}
+      >
+        {heading}
+        {inlineControls && tab === "next" ? (
+          <>
+            <Skeleton className="dig-search size-11" />
+            <Skeleton className="dig-batch-summary" />
+          </>
+        ) : (
+          <Skeleton
+            className={
+              inlineControls
+                ? "library-search-controls h-11 w-full"
+                : "dig-add h-9 w-full"
+            }
+          />
+        )}
+        <ScreenTabs aria-label="Dig views">
+          <TabsTrigger value="next">On Deck</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
+        </ScreenTabs>
+      </header>
     );
   }
   function renderUnavailable(summary?: ReactNode) {
@@ -1809,7 +1799,7 @@ export function Dig({
       </>
     );
   }
-  if (!data) return renderUnavailable();
+  if (!query.isPending && !data) return renderUnavailable();
   async function nextDig() {
     if (resetPending.current) return;
     resetPending.current = true;
@@ -1899,14 +1889,6 @@ export function Dig({
     const controls = renderStartDig();
     return { controls, panelContent };
   }
-  const { controls, panelContent } = digProgressPanel(data);
-  const mural = (
-    <DigMural
-      compact={inlineControls}
-      people={people}
-      seed={`${data.source}:${data.created_at ?? ""}`}
-    />
-  );
   const counts = (
     <dl className="dig-run-counts" aria-label="Ready to dig">
       <div>
@@ -1919,6 +1901,16 @@ export function Dig({
       </div>
     </dl>
   );
+  const { controls, panelContent } = data
+    ? digProgressPanel(data)
+    : { controls: null, panelContent: null };
+  const mural = data ? (
+    <DigMural
+      compact={inlineControls}
+      people={people}
+      seed={`${data.source}:${data.created_at ?? ""}`}
+    />
+  ) : null;
   const renderBatchSummary = () => {
     if (!inlineControls || tab !== "next" || finished || digging || activeDraft)
       return null;
@@ -1933,7 +1925,8 @@ export function Dig({
       </section>
     );
   };
-  if (!data.sources.length) return renderUnavailable(renderBatchSummary());
+  if (data && !data.sources.length)
+    return renderUnavailable(renderBatchSummary());
   const renderDigRun = () => (
     <div className="dig-run-panel">
       <header className="detail-heading dig-run-heading">
@@ -1952,18 +1945,18 @@ export function Dig({
       {panelContent}
     </div>
   );
-  const renderDigHeader = () => {
+  const renderDigHeader = (current: PreparedDig) => {
     const renderHistorySearch = () => (
       <>
         <ArtistDirectorySearch
           scope="history"
-          source={data.source}
+          source={current.source}
           filtersOpen={filtersOpen}
           onToggleFilters={() => setFiltersOpen(!filtersOpen)}
           onOpenFilters={() => setFiltersOpen(true)}
         />
         <FilterPanel id="history-filter-bar">
-          <ArtistFilters scope="history" source={data.source} />
+          <ArtistFilters scope="history" source={current.source} />
         </FilterPanel>
       </>
     );
@@ -2019,8 +2012,8 @@ export function Dig({
       </Collapsible>
     );
   };
-  const renderOnDeck = () => (
-    <TabsContent value="next">
+  const renderOnDeckContent = (current: PreparedDig) => (
+    <>
       {inlineControls && digging && !run?.progress?.stages.length && (
         <p role="status">Digging…</p>
       )}
@@ -2031,7 +2024,9 @@ export function Dig({
         ) : (
           <Failure error={prepareError} retry={() => void prepare()} />
         ))}
-      {!!blocked.length && <VerificationNotice data={data} blocked={blocked} />}
+      {!!blocked.length && (
+        <VerificationNotice data={current} blocked={blocked} />
+      )}
       {inlineControls && finished && people.length > 0 && (
         <h2 className="border-t pt-4 text-base font-semibold">
           Artists in this dig
@@ -2231,46 +2226,48 @@ export function Dig({
           )}
         </EmptyState>
       )}
-    </TabsContent>
+    </>
   );
-  const renderDigHistory = () => (
-    <TabsContent value="history">
-      <RecentSearches
-        onEmpty={setHistoryEmpty}
-        disabled={frozen || !!adding}
-        source={data.source}
-        search={search}
-        play={play}
-        sidebarTarget={sidebarTarget}
-        inlineControls={inlineControls}
-        onSelect={onHistorySelect}
-        onPerson={onPerson}
-        returnState={historyState.current}
-        active={tab === "history"}
-        onStateChange={(state) => {
-          const saved = {
-            ...state,
-            deckScroll: deckScroll.current,
-            expandedArtists,
-            artistQuery,
-          };
-          historyState.current = saved;
-          if (new URLSearchParams(location.search).get("tab") === "history") {
-            history.replaceState(
-              { ...history.state, digHistory: saved },
-              "",
-              location.href,
-            );
-          }
-          return saved;
-        }}
-      />
-    </TabsContent>
+  const renderDigHistoryContent = (current: PreparedDig) => (
+    <RecentSearches
+      onEmpty={setHistoryEmpty}
+      disabled={frozen || !!adding}
+      source={current.source}
+      search={search}
+      play={play}
+      sidebarTarget={sidebarTarget}
+      inlineControls={inlineControls}
+      onSelect={onHistorySelect}
+      onPerson={onPerson}
+      returnState={historyState.current}
+      active={tab === "history"}
+      onStateChange={(state) => {
+        const saved = {
+          ...state,
+          deckScroll: deckScroll.current,
+          expandedArtists,
+          artistQuery,
+        };
+        historyState.current = saved;
+        if (new URLSearchParams(location.search).get("tab") === "history") {
+          history.replaceState(
+            { ...history.state, digHistory: saved },
+            "",
+            location.href,
+          );
+        }
+        return saved;
+      }}
+    />
   );
   const renderDigWorkspace = () => (
     <Tabs value={tab} onValueChange={setTab} className="dig-editor dig-tabs">
-      <WorkspaceHeader>{renderDigHeader()}</WorkspaceHeader>
-      {data.sources.length > 1 && (
+      <WorkspaceHeader>
+        {query.isPending || !data
+          ? renderLoadingHeader()
+          : renderDigHeader(data)}
+      </WorkspaceHeader>
+      {data && data.sources.length > 1 && (
         <Choice
           label="Search source"
           disabled={frozen || resetting}
@@ -2282,12 +2279,42 @@ export function Dig({
           }}
         />
       )}
-      {renderOnDeck()}
-      {renderDigHistory()}
+      <TabsContent value="next">
+        <LoadingTransition
+          loading={query.isPending}
+          fallback={
+            <Loading text="Loading your next dig…">
+              <DigCardsSkeleton compact={inlineControls} />
+            </Loading>
+          }
+        >
+          {data && renderOnDeckContent(data)}
+        </LoadingTransition>
+      </TabsContent>
+      <TabsContent value="history">
+        <LoadingTransition
+          loading={query.isPending}
+          fallback={
+            <Loading text="Loading your next dig…">
+              <DigCardsSkeleton history compact={inlineControls} />
+            </Loading>
+          }
+        >
+          {data && renderDigHistoryContent(data)}
+        </LoadingTransition>
+      </TabsContent>
       {!inlineControls &&
-        tab === "next" &&
         sidebarTarget &&
-        createPortal(renderDigRun(), sidebarTarget)}
+        (tab === "next" || query.isPending) &&
+        createPortal(
+          <LoadingTransition
+            loading={query.isPending}
+            fallback={<DigSidebarSkeleton history={tab === "history"} />}
+          >
+            {data && tab === "next" ? renderDigRun() : null}
+          </LoadingTransition>,
+          sidebarTarget,
+        )}
     </Tabs>
   );
   return renderDigWorkspace();

@@ -1,4 +1,5 @@
 import { MobilePanel } from "@/components/screen";
+import { LoadingTransition } from "@/components/loading-transition";
 import { MobileRowContent } from "@/components/mobile-list-row";
 import { FolderPicker, RevealFolderTrigger } from "@/components/folder-picker";
 import { CollectionHosts } from "@/features/collection-hosts";
@@ -762,67 +763,83 @@ export function Connections() {
     <MobilePanel variant="stack" className="connections-list">
       <SetupChecklist />
       <CollectionHosts />
-      <MobilePanel variant="list" className="connection-section">
-        {integrationsQuery.isPending ? (
-          <Loading text="Loading connections…">
-            {[...kinds, "downloads"].map((kind) => (
-              <ConnectionSkeleton
-                key={kind}
-                kind={kind}
-                className="connection-section"
-              />
-            ))}
-          </Loading>
-        ) : integrationsQuery.error ? (
-          <Failure
-            error={integrationsQuery.error}
-            retry={() => void integrationsQuery.refetch()}
-          />
-        ) : (
-          <>
-            {integrationsQuery.data.some(
-              (item) => item.kind !== "source" && !item.fields,
-            ) && (
-              <Failure error="Connection settings are unavailable. Restart the Crate Digger server, then refresh this page." />
-            )}
-            {kinds.flatMap((kind) =>
-              integrationsQuery.data
-                .filter(
-                  (item) =>
-                    !item.managed_by_host &&
-                    (item.kind === kind || (!item.kind && kind === "provider")),
-                )
-                .map((item) => (
-                  <div className="connection-section" key={keyOf(item)}>
-                    {item.kind === "judge" && item.fields ? (
-                      settingsQuery.isPending ? (
-                        <Loading text={`Loading ${item.label} settings…`}>
-                          <ConnectionSkeleton kind="judge" />
-                        </Loading>
-                      ) : settingsQuery.error ? (
-                        <Failure
-                          error={settingsQuery.error}
-                          retry={() => void settingsQuery.refetch()}
-                        />
-                      ) : (
-                        <Connection
-                          integration={withJudgeEnabled(
-                            item,
-                            settingsQuery.data,
-                          )}
-                        />
-                      )
-                    ) : (
-                      <Connection integration={item} />
-                    )}
-                  </div>
-                )),
-            )}
-            <DownloadConnections integrations={integrationsQuery.data} />
-          </>
-        )}
-        <McpConnection />
-      </MobilePanel>
+      <LoadingTransition
+        loading={integrationsQuery.isPending}
+        fallback={
+          <MobilePanel variant="list" className="connection-section">
+            <Loading text="Loading connections…">
+              {[...kinds, "downloads"].map((kind) => (
+                <ConnectionSkeleton
+                  key={kind}
+                  kind={kind}
+                  className="connection-section"
+                />
+              ))}
+            </Loading>
+            <McpConnection />
+          </MobilePanel>
+        }
+      >
+        <MobilePanel variant="list" className="connection-section">
+          {integrationsQuery.error ? (
+            <Failure
+              error={integrationsQuery.error}
+              retry={() => void integrationsQuery.refetch()}
+            />
+          ) : (
+            integrationsQuery.data && (
+              <>
+                {integrationsQuery.data.some(
+                  (item) => item.kind !== "source" && !item.fields,
+                ) && (
+                  <Failure error="Connection settings are unavailable. Restart the Crate Digger server, then refresh this page." />
+                )}
+                {kinds.flatMap((kind) =>
+                  integrationsQuery.data
+                    .filter(
+                      (item) =>
+                        !item.managed_by_host &&
+                        (item.kind === kind ||
+                          (!item.kind && kind === "provider")),
+                    )
+                    .map((item) => (
+                      <div className="connection-section" key={keyOf(item)}>
+                        {item.kind === "judge" && item.fields ? (
+                          <LoadingTransition
+                            loading={settingsQuery.isPending}
+                            fallback={
+                              <Loading text={`Loading ${item.label} settings…`}>
+                                <ConnectionSkeleton kind="judge" />
+                              </Loading>
+                            }
+                          >
+                            {settingsQuery.error ? (
+                              <Failure
+                                error={settingsQuery.error}
+                                retry={() => void settingsQuery.refetch()}
+                              />
+                            ) : (
+                              <Connection
+                                integration={withJudgeEnabled(
+                                  item,
+                                  settingsQuery.data,
+                                )}
+                              />
+                            )}
+                          </LoadingTransition>
+                        ) : (
+                          <Connection integration={item} />
+                        )}
+                      </div>
+                    )),
+                )}
+                <DownloadConnections integrations={integrationsQuery.data} />
+              </>
+            )
+          )}
+          <McpConnection />
+        </MobilePanel>
+      </LoadingTransition>
     </MobilePanel>
   );
 }

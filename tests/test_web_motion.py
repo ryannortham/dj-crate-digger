@@ -210,3 +210,80 @@ def test_settings_or_dig_tab_group_uses_shared_motion_and_handles_interrupted_sw
     page.wait_for_function("!document.activeViewTransition")
     assert page.evaluate("document.querySelector('audio') === window.originalAudio")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_loading_transition_crossfades_with_shared_tokens(browser_page, reduced):
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    open_app(page)
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-content', '240ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    pending = []
+
+    def hold_people(route):
+        pending.append(route)
+
+    page.route("**/api/people?*", hold_people)
+    page.get_by_role("button", name="Artists", exact=True).click()
+    expect(page.get_by_role("status", name="Loading artists")).to_be_visible()
+    page.wait_for_function("!document.activeViewTransition")
+    assert pending
+
+    page.evaluate("""() => {
+        window._loadingAnimations = [];
+        window._stopSampling = false;
+        const sample = () => {
+            for (const anim of document.getAnimations({ subtree: true })) {
+                if (['loading-crossfade-in', 'loading-crossfade-out'].includes(anim.id)) {
+                    window._loadingAnimations.push({
+                        id: anim.id,
+                        duration: anim.effect.getTiming().duration,
+                        easing: anim.effect.getTiming().easing,
+                        frames: anim.effect.getKeyframes().map(f => ({
+                            opacity: f.opacity,
+                            transform: f.transform,
+                        })),
+                    });
+                }
+            }
+            if (!window._stopSampling) requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+    }""")
+
+    pending.pop().fulfill(
+        json={
+            "items": [
+                {
+                    "person_id": 1,
+                    "name": "Selector One",
+                    "collection_tracks": 4,
+                    "liked_tracks": 2,
+                    "skipped_tracks": 0,
+                    "disliked_tracks": 0,
+                    "genre_tags": ["House"],
+                }
+            ],
+            "total": 1,
+        }
+    )
+    expect(page.get_by_role("button", name="Selector One", exact=True)).to_be_visible()
+    page.wait_for_function("!document.querySelector('.loading-transition-snapshot')")
+    page.evaluate("window._stopSampling = true")
+    animations = page.evaluate("window._loadingAnimations")
+
+    if reduced:
+        assert not animations
+    else:
+        assert {a["id"] for a in animations} == {
+            "loading-crossfade-in",
+            "loading-crossfade-out",
+        }
+        assert all(a["duration"] == 240 and a["easing"] == "linear" for a in animations)
+        for animation in animations:
+            assert {frame["opacity"] for frame in animation["frames"]} == {"0", "1"}
+            assert all(frame["transform"] in (None, "none") for frame in animation["frames"])

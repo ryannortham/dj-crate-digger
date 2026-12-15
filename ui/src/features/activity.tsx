@@ -1,4 +1,5 @@
 import { MobilePanel } from "@/components/screen";
+import { LoadingTransition } from "@/components/loading-transition";
 import { MobileRowContent } from "@/components/mobile-list-row";
 import { useMobile } from "@/hooks/use-mobile";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
@@ -290,26 +291,31 @@ function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
   const summary = runSummary(current);
   const renderSavedProgress = () => (
     <TraceCollapsibleContent className="saved-progress">
-      {detail.error && !saved ? (
-        <Failure error={detail.error} retry={() => void detail.refetch()} />
-      ) : !saved ? (
-        <Loading text="Loading saved progress…">
-          <Trace>
-            {[0, 1, 2].map((row) => (
-              <TraceLine key={row} className="min-h-9">
-                <TraceIcon>
-                  <Skeleton className="size-4 rounded-full" />
-                </TraceIcon>
-                <TraceTitle>
-                  <Skeleton className="h-4 w-32 max-w-full" />
-                </TraceTitle>
-              </TraceLine>
-            ))}
-          </Trace>
-        </Loading>
-      ) : (
-        <SavedProgress run={saved} />
-      )}
+      <LoadingTransition
+        loading={!saved && !detail.error}
+        fallback={
+          <Loading text="Loading saved progress…">
+            <Trace>
+              {[0, 1, 2].map((row) => (
+                <TraceLine key={row} className="min-h-9">
+                  <TraceIcon>
+                    <Skeleton className="size-4 rounded-full" />
+                  </TraceIcon>
+                  <TraceTitle>
+                    <Skeleton className="h-4 w-32 max-w-full" />
+                  </TraceTitle>
+                </TraceLine>
+              ))}
+            </Trace>
+          </Loading>
+        }
+      >
+        {detail.error && !saved ? (
+          <Failure error={detail.error} retry={() => void detail.refetch()} />
+        ) : (
+          saved && <SavedProgress run={saved} />
+        )}
+      </LoadingTransition>
     </TraceCollapsibleContent>
   );
   return (
@@ -472,7 +478,6 @@ export function Activity({ onConnections }: ConnectionNavigation) {
     isFetching,
     isError,
     onLoad: fetchNextPage,
-    rootMargin: "160px",
     disconnectOnIntersect: false,
   });
   useEffect(() => {
@@ -494,15 +499,76 @@ export function Activity({ onConnections }: ConnectionNavigation) {
         enabled={enabled}
         onEnabledChange={setEnabled}
       />
-      {runs.isPending ? (
-        <Loading text="Loading logs…">
-          <section className="activity-day">
-            <h3>
-              <Skeleton className="h-4 w-24" />
-            </h3>
-            <MobilePanel variant="list" asChild>
+      <LoadingTransition
+        loading={runs.isPending}
+        fallback={
+          <Loading text="Loading logs…">
+            <section className="activity-day">
+              <h3>
+                <Skeleton className="h-4 w-24" />
+              </h3>
+              <MobilePanel variant="list" asChild>
+                <Trace>
+                  {[0, 1, 2].map((row) => (
+                    <TraceLine key={row} className="min-h-11">
+                      <TraceIcon>
+                        <Skeleton className="size-4 rounded-full" />
+                      </TraceIcon>
+                      <TraceTitle>
+                        <Skeleton className="h-4 w-32 max-w-full" />
+                      </TraceTitle>
+                      <TraceDescription>
+                        <Skeleton className="h-3 w-12 max-w-full" />
+                      </TraceDescription>
+                      <Skeleton className="h-3 w-10" />
+                    </TraceLine>
+                  ))}
+                </Trace>
+              </MobilePanel>
+            </section>
+          </Loading>
+        }
+      >
+        {runs.error && !runs.data ? (
+          <RetryState retry={() => void runs.refetch()} />
+        ) : days.size ? (
+          <div className="space-y-5">
+            {[...days].map(([day, group]) => (
+              <section key={day} className="activity-day" aria-label={day}>
+                <h3>{day}</h3>
+                <MobilePanel variant="list" asChild>
+                  <Trace aria-label={`Logs on ${day}`}>
+                    {group.tasks.map((run) => (
+                      <RunRow
+                        key={run.id}
+                        run={run}
+                        onConnections={onConnections}
+                      />
+                    ))}
+                    {!!group.artwork.length && (
+                      <ArtworkGroup
+                        runs={group.artwork}
+                        onConnections={onConnections}
+                      />
+                    )}
+                  </Trace>
+                </MobilePanel>
+              </section>
+            ))}
+          </div>
+        ) : (
+          <EmptyState>
+            <p>{filtered ? "No logs match your filters." : "No logs yet."}</p>
+          </EmptyState>
+        )}
+      </LoadingTransition>
+      <div ref={sentinel} className="min-h-px">
+        {runs.isFetchingNextPage && (
+          <div role="status" aria-label="Loading older logs">
+            <span className="sr-only">Loading older logs…</span>
+            <MobilePanel variant="list" asChild aria-hidden="true">
               <Trace>
-                {[0, 1, 2].map((row) => (
+                {[0, 1].map((row) => (
                   <TraceLine key={row} className="min-h-11">
                     <TraceIcon>
                       <Skeleton className="size-4 rounded-full" />
@@ -518,43 +584,7 @@ export function Activity({ onConnections }: ConnectionNavigation) {
                 ))}
               </Trace>
             </MobilePanel>
-          </section>
-        </Loading>
-      ) : runs.error && !runs.data ? (
-        <RetryState retry={() => void runs.refetch()} />
-      ) : days.size ? (
-        [...days].map(([day, group]) => (
-          <section key={day} className="activity-day" aria-label={day}>
-            <h3>{day}</h3>
-            <MobilePanel variant="list" asChild>
-              <Trace aria-label={`Logs on ${day}`}>
-                {group.tasks.map((run) => (
-                  <RunRow
-                    key={run.id}
-                    run={run}
-                    onConnections={onConnections}
-                  />
-                ))}
-                {!!group.artwork.length && (
-                  <ArtworkGroup
-                    runs={group.artwork}
-                    onConnections={onConnections}
-                  />
-                )}
-              </Trace>
-            </MobilePanel>
-          </section>
-        ))
-      ) : (
-        <EmptyState>
-          <p>{filtered ? "No logs match your filters." : "No logs yet."}</p>
-        </EmptyState>
-      )}
-      <div ref={sentinel}>
-        {runs.isFetchingNextPage && (
-          <p role="status" className="text-muted-foreground">
-            Loading older logs…
-          </p>
+          </div>
         )}
         {runs.isFetchNextPageError && (
           <Failure error={runs.error} retry={() => void runs.fetchNextPage()} />

@@ -1,4 +1,5 @@
 import { ArtistGenreTags, GenreTagItems } from "@/components/artist-genre-tags";
+import { LoadingTransition } from "@/components/loading-transition";
 import { MobileListRowSkeleton } from "@/components/mobile-list-row";
 import { PhoneTrackRow } from "@/components/library-track-row";
 import { useOpenTrack, WorkspaceHeader } from "@/components/workspace-panel";
@@ -209,13 +210,19 @@ function CollectionCount({ total }: { total: number }) {
   );
 }
 
-function PeopleSkeleton() {
+function PeopleSkeleton({
+  count = 6,
+  label = "Loading artists",
+}: {
+  count?: number;
+  label?: string;
+} = {}) {
   const compact = useMobile();
   return (
-    <div role="status" aria-label="Loading artists" className="people-loading">
-      <span className="sr-only">Loading artists…</span>
+    <div role="status" aria-label={label} className="people-loading">
+      <span className="sr-only">{label}…</span>
       <MobilePanel variant="stack" className="people-grid" aria-hidden="true">
-        {Array.from({ length: 6 }, (_, index) => (
+        {Array.from({ length: count }, (_, index) => (
           <MediaCard
             layout={compact ? "portrait" : "artist"}
             className={compact ? "person-row" : undefined}
@@ -500,10 +507,19 @@ function getProfileRecommendations(id: number, role?: Role, offset = 0) {
     `/api/people/${id}/recommendations?${new URLSearchParams({ ...(role ? { role } : {}), limit: String(profilePageSize), offset: String(offset) })}`,
   );
 }
-function ProfileTracksSkeleton({ compact }: { compact: boolean }) {
+function ProfileTracksSkeleton({
+  compact,
+  count = 2,
+  label = "Loading tracks",
+}: {
+  compact: boolean;
+  count?: number;
+  label?: string;
+}) {
   return (
-    <div className="profile-rows" role="status" aria-label="Loading tracks">
-      {[0, 1].map((row) =>
+    <div className="profile-rows" role="status" aria-label={label}>
+      <span className="sr-only">{label}…</span>
+      {Array.from({ length: count }, (_, row) =>
         compact ? (
           <MobileListRowSkeleton key={row} variant="cover" />
         ) : (
@@ -802,7 +818,6 @@ function ProfileRows({
     isError,
     onLoad: fetchNextPage,
     rootRef: scroll,
-    rootMargin: "80px",
     disconnectOnIntersect: false,
   });
   const loadedCount =
@@ -819,52 +834,61 @@ function ProfileRows({
     isError,
     fetchNextPage,
   });
-  if (query.isPending) return <ProfileTracksSkeleton compact={compact} />;
-  if (query.error && !query.data)
-    return <RetryState retry={() => void query.refetch()} />;
-  const rows = renderProfileRows({
-    section,
-    pages: query.data.pages,
-    tracks,
-    compact,
-    inspect,
-    play,
-    library,
-  });
+  const rows = query.data
+    ? renderProfileRows({
+        section,
+        pages: query.data.pages,
+        tracks,
+        compact,
+        inspect,
+        play,
+        library,
+      })
+    : [];
   return (
-    <div
-      ref={scroll}
-      className="profile-rows"
-      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
-      tabIndex={total ? 0 : undefined}
-      role="region"
-      aria-label={profileSectionLabel(section, compact)}
+    <LoadingTransition
+      loading={query.isPending}
+      className="profile-fill-transition"
+      fallback={<ProfileTracksSkeleton compact={compact} />}
     >
-      {!total && (
-        <EmptyState compact>
-          <p>{profileSectionEmpty[section]}</p>
-        </EmptyState>
+      {query.error && !query.data ? (
+        <RetryState retry={() => void query.refetch()} />
+      ) : (
+        <div
+          ref={scroll}
+          className="profile-rows"
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
+          tabIndex={total ? 0 : undefined}
+          role="region"
+          aria-label={profileSectionLabel(section, compact)}
+        >
+          {!total && (
+            <EmptyState compact>
+              <p>{profileSectionEmpty[section]}</p>
+            </EmptyState>
+          )}
+          {preview ? rows.slice(0, 3) : rows}
+          <ProfileRowsFooter
+            compact={compact}
+            preview={preview}
+            total={total}
+            hasNextPage={hasNextPage}
+            isFetching={isFetching}
+            error={query.error}
+            sentinel={sentinel}
+            onShowAll={() => {
+              setShowAll(true);
+              saveLibraryLocation(locationKey, { showAll: true });
+            }}
+            onRetry={() =>
+              void (query.isFetchNextPageError
+                ? query.fetchNextPage()
+                : query.refetch())
+            }
+          />
+        </div>
       )}
-      {preview ? rows.slice(0, 3) : rows}
-      <ProfileRowsFooter
-        preview={preview}
-        total={total}
-        hasNextPage={hasNextPage}
-        isFetching={isFetching}
-        error={query.error}
-        sentinel={sentinel}
-        onShowAll={() => {
-          setShowAll(true);
-          saveLibraryLocation(locationKey, { showAll: true });
-        }}
-        onLoadMore={() => void fetchNextPage()}
-        onRetry={() =>
-          void (query.isFetchNextPageError
-            ? query.fetchNextPage()
-            : query.refetch())
-        }
-      />
-    </div>
+    </LoadingTransition>
   );
 }
 const profileSectionEmpty: Record<ProfileSection, string> = {
@@ -877,6 +901,7 @@ function profileSectionLabel(section: ProfileSection, compact: boolean) {
   return profileSections.find(([key]) => key === section)?.[1];
 }
 function ProfileRowsFooter({
+  compact,
   preview,
   total,
   hasNextPage,
@@ -884,9 +909,9 @@ function ProfileRowsFooter({
   error,
   sentinel,
   onShowAll,
-  onLoadMore,
   onRetry,
 }: {
+  compact: boolean;
   preview: boolean;
   total: number;
   hasNextPage: boolean;
@@ -894,7 +919,6 @@ function ProfileRowsFooter({
   error: Error | null;
   sentinel: React.RefObject<HTMLDivElement | null>;
   onShowAll: () => void;
-  onLoadMore: () => void;
   onRetry: () => void;
 }) {
   return (
@@ -910,10 +934,14 @@ function ProfileRowsFooter({
       )}
       {error && <Failure error={error} retry={onRetry} />}
       {!preview && hasNextPage && (
-        <div ref={sentinel} className="py-3">
-          <Button variant="ghost" disabled={isFetching} onClick={onLoadMore}>
-            {isFetching ? "Loading…" : "Load more"}
-          </Button>
+        <div ref={sentinel} className="min-h-px">
+          {isFetching && !error && (
+            <ProfileTracksSkeleton
+              compact={compact}
+              count={2}
+              label="Loading more items"
+            />
+          )}
         </div>
       )}
     </>
@@ -1132,13 +1160,15 @@ function Profile({
                 <span className={compact ? "sr-only" : undefined}>:</span>
               </dt>
               <dd>
-                {value != null ? (
-                  value
-                ) : pendingDetails ? (
-                  <Skeleton className="my-1 h-3 w-8" aria-hidden="true" />
-                ) : (
-                  0
-                )}
+                <LoadingTransition
+                  inline
+                  loading={value == null && pendingDetails}
+                  fallback={
+                    <Skeleton className="my-1 h-3 w-8" aria-hidden="true" />
+                  }
+                >
+                  {value ?? 0}
+                </LoadingTransition>
               </dd>
             </div>
           ))}
@@ -1173,41 +1203,44 @@ function Profile({
       pendingDetails ||
       (compact ? profiles : !!headerPerson.genre_tags?.length)) && (
       <div className="profile-details" data-mobile-panel="content">
-        {biography?.biography ? (
-          <div className="profile-biography space-y-2 max-w-prose">
-            <h2 className="text-sm font-semibold">Bio</h2>
-            <p className="line-clamp-3 min-[851px]:line-clamp-4 text-sm text-muted-foreground leading-relaxed">
-              {biography.biography}
-            </p>
-            <div className="flex flex-wrap items-center gap-3">
-              <Dialog open={bioOpen} onOpenChange={setBioOpen}>
-                <DialogTrigger asChild>
-                  <Button variant="link" size="sm" className="h-auto p-0">
-                    Read more
-                  </Button>
-                </DialogTrigger>
-                <ScreenDialogContent title={`Bio of ${headerPerson.name}`}>
-                  <div
-                    className={
-                      compact
-                        ? "min-h-0 overflow-y-auto space-y-4"
-                        : "max-h-[60dvh] overflow-y-auto space-y-4 text-sm leading-relaxed"
-                    }
-                  >
-                    {biography.biography
-                      .split("\n\n")
-                      .map((paragraph, index) => (
-                        <p key={index}>{paragraph}</p>
-                      ))}
-                  </div>
-                </ScreenDialogContent>
-              </Dialog>
-              {compact && profiles}
+        <LoadingTransition
+          loading={!biography?.biography && pendingDetails}
+          fallback={<BiographySkeleton compact={compact} />}
+        >
+          {biography?.biography ? (
+            <div className="profile-biography space-y-2 max-w-prose">
+              <h2 className="text-sm font-semibold">Bio</h2>
+              <p className="line-clamp-3 min-[851px]:line-clamp-4 text-sm text-muted-foreground leading-relaxed">
+                {biography.biography}
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <Dialog open={bioOpen} onOpenChange={setBioOpen}>
+                  <DialogTrigger asChild>
+                    <Button variant="link" size="sm" className="h-auto p-0">
+                      Read more
+                    </Button>
+                  </DialogTrigger>
+                  <ScreenDialogContent title={`Bio of ${headerPerson.name}`}>
+                    <div
+                      className={
+                        compact
+                          ? "min-h-0 overflow-y-auto space-y-4"
+                          : "max-h-[60dvh] overflow-y-auto space-y-4 text-sm leading-relaxed"
+                      }
+                    >
+                      {biography.biography
+                        .split("\n\n")
+                        .map((paragraph, index) => (
+                          <p key={index}>{paragraph}</p>
+                        ))}
+                    </div>
+                  </ScreenDialogContent>
+                </Dialog>
+                {compact && profiles}
+              </div>
             </div>
-          </div>
-        ) : (
-          pendingDetails && <BiographySkeleton compact={compact} />
-        )}
+          ) : null}
+        </LoadingTransition>
         {compact && !biography?.biography && profiles}
         {!compact && !!headerPerson.genre_tags?.length && (
           <section className="profile-genres" aria-label="Genres">
@@ -1328,58 +1361,71 @@ function Profile({
           Back
         </Button>
       )}
-      {query.isPending && !summary ? (
-        <ProfileSkeleton onBack={onBack} />
-      ) : query.error && !person ? (
-        <RetryState retry={() => void query.refetch()} />
-      ) : (
-        headerPerson && (
-          <>
-            {query.error && (
-              <Failure error={query.error} retry={() => void query.refetch()} />
-            )}
-            {renderProfileHeader()}
-            <DigSelectionError selection={digSelection} />
-            {person ? (
-              <Accordion
-                ref={alignCards}
-                className="profile-sections"
-                data-mobile-panel="stack"
-                type="multiple"
-                value={expanded}
-                onValueChange={(sections) => {
-                  setExpanded(sections);
-                  saveLibraryLocation(`artist-${id}`, { sections });
-                }}
-              >
-                {profileSections.map(([section, title]) => (
-                  <ProfileSectionItem
-                    key={section}
-                    id={id}
-                    person={person}
-                    section={section}
-                    title={title}
-                    count={
-                      person[section]?.total ??
-                      (section === "recommendations"
-                        ? recommendationsQuery.data?.pages[0]?.total
-                        : undefined)
-                    }
+      <LoadingTransition
+        loading={query.isPending && !summary}
+        className="profile-fill-transition"
+        fallback={<ProfileSkeleton onBack={onBack} />}
+      >
+        {query.error && !person ? (
+          <RetryState retry={() => void query.refetch()} />
+        ) : (
+          headerPerson && (
+            <>
+              {query.error && (
+                <Failure
+                  error={query.error}
+                  retry={() => void query.refetch()}
+                />
+              )}
+              {renderProfileHeader()}
+              <DigSelectionError selection={digSelection} />
+              <LoadingTransition
+                loading={!person}
+                className="profile-fill-transition"
+                fallback={
+                  <ProfileSectionsSkeleton
                     compact={compact}
-                    play={play}
-                    library={library}
+                    alignCards={alignCards}
                   />
-                ))}
-              </Accordion>
-            ) : (
-              <ProfileSectionsSkeleton
-                compact={compact}
-                alignCards={alignCards}
-              />
-            )}
-          </>
-        )
-      )}
+                }
+              >
+                {person && (
+                  <Accordion
+                    ref={alignCards}
+                    className="profile-sections"
+                    data-mobile-panel="stack"
+                    type="multiple"
+                    value={expanded}
+                    onValueChange={(sections) => {
+                      setExpanded(sections);
+                      saveLibraryLocation(`artist-${id}`, { sections });
+                    }}
+                  >
+                    {profileSections.map(([section, title]) => (
+                      <ProfileSectionItem
+                        key={section}
+                        id={id}
+                        person={person}
+                        section={section}
+                        title={title}
+                        count={
+                          person[section]?.total ??
+                          (section === "recommendations"
+                            ? recommendationsQuery.data?.pages[0]?.total
+                            : undefined)
+                        }
+                        compact={compact}
+                        play={play}
+                        library={library}
+                      />
+                    ))}
+                  </Accordion>
+                )}
+              </LoadingTransition>
+            </>
+          )
+        )}
+      </LoadingTransition>
     </div>
   );
 }
@@ -1513,101 +1559,97 @@ export function People({
         reviews. Changes adjust only the selected role.
       </p>
       <DigSelectionError selection={digSelection} />
-      {query.isPending ? (
-        <PeopleSkeleton />
-      ) : query.error && !query.data ? (
-        <RetryState retry={() => void query.refetch()} />
-      ) : (
-        <>
-          {!people.length && (
-            <EmptyState>
-              <p>
-                {filtered
-                  ? "No artists match your filters."
-                  : "Sync your collection to see your artists."}
-              </p>
-            </EmptyState>
-          )}
-          <MobilePanel
-            variant="stack"
-            className="people-grid"
-            aria-label="Artists"
-          >
-            {people.map((person) => (
-              <MediaCard
-                layout={compact ? "portrait" : "artist"}
-                className={compact ? "person-row" : undefined}
-                summary={
-                  <CollectionCount total={person.collection_tracks ?? 0} />
-                }
-                selection={
-                  compact && (
-                    <button
-                      type="button"
-                      aria-label={person.name}
-                      onPointerEnter={() => prefetchProfile(person.person_id)}
-                      onFocus={() => prefetchProfile(person.person_id)}
-                      onClick={() => onProfile(person.person_id)}
-                    />
-                  )
-                }
-                role="article"
-                key={person.person_id || person.name}
-                person={person}
-                identity={
-                  !compact ? (
-                    <Button
-                      variant="link"
-                      className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
-                      onPointerEnter={() => prefetchProfile(person.person_id)}
-                      onFocus={() => prefetchProfile(person.person_id)}
-                      onClick={() => onProfile(person.person_id)}
-                    >
-                      {person.name}
-                    </Button>
-                  ) : (
-                    person.name
-                  )
-                }
-                facts={artistFacts(person)}
-                actions={(className) => (
-                  <DigToggle
-                    iconOnly
-                    className={className}
-                    person={person}
-                    selection={digSelection}
-                  />
-                )}
-                supplementary={artistSupplementary(person)}
-              />
-            ))}
-          </MobilePanel>
-          {query.error && (
-            <Failure
-              error={query.error}
-              retry={() =>
-                void (query.isFetchNextPageError
-                  ? fetchNextPage()
-                  : query.refetch())
-              }
-            />
-          )}
-          {hasNextPage && (
-            <div
-              ref={more}
-              className="py-3"
-              role="status"
-              aria-label="Loading more artists"
-            >
-              {isFetching && !query.error && (
-                <p className="text-sm text-muted-foreground">
-                  Loading more artists…
+      <LoadingTransition
+        loading={query.isPending}
+        fallback={<PeopleSkeleton />}
+      >
+        {query.error && !query.data ? (
+          <RetryState retry={() => void query.refetch()} />
+        ) : (
+          <>
+            {!people.length && (
+              <EmptyState>
+                <p>
+                  {filtered
+                    ? "No artists match your filters."
+                    : "Sync your collection to see your artists."}
                 </p>
-              )}
-            </div>
-          )}
-        </>
-      )}
+              </EmptyState>
+            )}
+            <MobilePanel
+              variant="stack"
+              className="people-grid"
+              aria-label="Artists"
+            >
+              {people.map((person) => (
+                <MediaCard
+                  layout={compact ? "portrait" : "artist"}
+                  className={compact ? "person-row" : undefined}
+                  summary={
+                    <CollectionCount total={person.collection_tracks ?? 0} />
+                  }
+                  selection={
+                    compact && (
+                      <button
+                        type="button"
+                        aria-label={person.name}
+                        onPointerEnter={() => prefetchProfile(person.person_id)}
+                        onFocus={() => prefetchProfile(person.person_id)}
+                        onClick={() => onProfile(person.person_id)}
+                      />
+                    )
+                  }
+                  role="article"
+                  key={person.person_id || person.name}
+                  person={person}
+                  identity={
+                    !compact ? (
+                      <Button
+                        variant="link"
+                        className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
+                        onPointerEnter={() => prefetchProfile(person.person_id)}
+                        onFocus={() => prefetchProfile(person.person_id)}
+                        onClick={() => onProfile(person.person_id)}
+                      >
+                        {person.name}
+                      </Button>
+                    ) : (
+                      person.name
+                    )
+                  }
+                  facts={artistFacts(person)}
+                  actions={(className) => (
+                    <DigToggle
+                      iconOnly
+                      className={className}
+                      person={person}
+                      selection={digSelection}
+                    />
+                  )}
+                  supplementary={artistSupplementary(person)}
+                />
+              ))}
+            </MobilePanel>
+            {query.error && (
+              <Failure
+                error={query.error}
+                retry={() =>
+                  void (query.isFetchNextPageError
+                    ? fetchNextPage()
+                    : query.refetch())
+                }
+              />
+            )}
+            {hasNextPage && (
+              <div ref={more} className="min-h-px">
+                {isFetching && !query.error && (
+                  <PeopleSkeleton count={3} label="Loading more artists" />
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </LoadingTransition>
     </div>
   );
 }
