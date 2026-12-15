@@ -36,12 +36,9 @@
   background: linear-gradient(transparent 45%, rgb(0 0 0 / 72%));
   mask-image: linear-gradient(to right, black 65%, transparent);
 }
-.portrait-card-identity
-  .person-card-image:not([data-artwork="ready"])
-  > .artwork-fallback {
+.portrait-card-identity .person-card-image > .artwork-fallback {
   display: grid;
   bottom: 20%;
-  opacity: 0.45;
 }
 .portrait-card-identity
   .person-card-image[data-artwork="loading"]

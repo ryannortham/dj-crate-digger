@@ -138,10 +138,19 @@ export function LoadingTransition({
 }
 
 function stripA11yAndIds(root: HTMLElement) {
-  const attrs = ["id", "role", "aria-label", "aria-live", "aria-busy"];
+  const attrs = [
+    "id",
+    "role",
+    "aria-label",
+    "aria-live",
+    "aria-busy",
+    "data-artwork-reveal",
+  ];
   for (const attr of attrs) root.removeAttribute(attr);
   root
-    .querySelectorAll("[id],[role],[aria-label],[aria-live],[aria-busy]")
+    .querySelectorAll(
+      "[id],[role],[aria-label],[aria-live],[aria-busy],[data-artwork-reveal]",
+    )
     .forEach((child) => {
       for (const attr of attrs) child.removeAttribute(attr);
     });

@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { FrameGrid } from "@egjs/react-grid";
 import { Artwork, artworkUrl } from "@/components/artwork";
 import type { Artwork as ArtworkData } from "@/lib/types";
@@ -99,6 +100,16 @@ export function ArtworkMural({
   limit?: 4 | 16;
 }) {
   const { images, frame, tiles } = muralLayout(items, seed, limit);
+  const initial = useRef<{ seed: string; ids: Set<string | number> } | null>(
+    null,
+  );
+  if (!initial.current || initial.current.seed !== seed) {
+    initial.current = {
+      seed,
+      ids: new Set(images.map((item) => item.id)),
+    };
+  }
+  const initialIds = initial.current.ids;
   return (
     <div className="hero-cover dig-mural" aria-hidden="true" data-seed={seed}>
       {!!images.length && (
@@ -123,7 +134,7 @@ export function ArtworkMural({
               }}
             >
               <Artwork
-                key={image!.url}
+                revealOnMount={!initialIds.has(id)}
                 name={name}
                 url={image!.url}
                 crop={image!.crop}

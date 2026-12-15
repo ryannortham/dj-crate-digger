@@ -47,6 +47,18 @@ export function artworkSources(value?: string) {
 }
 const recovered = new Map<string, string | number>();
 
+function resolveSource(sources: string[]) {
+  const first = sources[0];
+  const cached = first ? recovered.get(first) : undefined;
+  const source =
+    typeof cached === "string"
+      ? cached
+      : typeof cached === "number" && Date.now() - cached < 60000
+        ? undefined
+        : first;
+  return { source, cached: typeof cached === "string" };
+}
+
 export function PlayingArtwork({ track }: { track: Track }) {
   return (
     <div className="playing-art">
@@ -62,6 +74,7 @@ export const Artwork = memo(function Artwork({
   url,
   className,
   pending = false,
+  revealOnMount = false,
   attribution,
   visibilityRef,
   crop,
@@ -70,6 +83,7 @@ export const Artwork = memo(function Artwork({
   visibilityRef?: React.Ref<HTMLSpanElement>;
   attribution?: string;
   pending?: boolean;
+  revealOnMount?: boolean;
   name?: string;
   url?: string;
   className?: string;
@@ -89,7 +103,8 @@ export const Artwork = memo(function Artwork({
       className || "",
     );
   useEffect(() => {
-    if (!faceAware || !frame.current) return;
+    if (!faceAware || !frame.current || typeof ResizeObserver === "undefined")
+      return;
     const observer = new ResizeObserver(([entry]) =>
       setSize({
         width: entry.contentRect.width,
@@ -100,31 +115,44 @@ export const Artwork = memo(function Artwork({
     return () => observer.disconnect();
   }, [faceAware]);
   const sources = artworkSources(url);
-  const cached = recovered.get(sources[0]);
-  const [source, setSource] = useState(
-    typeof cached === "string"
-      ? cached
-      : typeof cached === "number" && Date.now() - cached < 60000
-        ? undefined
-        : sources[0],
-  );
-  const [ready, setReady] = useState(typeof cached === "string");
+  const firstSource = sources[0];
+  const [state, setState] = useState(() => {
+    const initial = resolveSource(sources);
+    return {
+      firstSource,
+      source: initial.source,
+      ready: initial.cached,
+      reveal: initial.cached && revealOnMount,
+    };
+  });
+  if (state.firstSource !== firstSource) {
+    const next = resolveSource(sources);
+    setState({
+      firstSource,
+      source: next.source,
+      ready: next.cached,
+      reveal: next.cached,
+    });
+  }
+  const { source, ready, reveal } = state;
   const loading =
     !ready && (source !== undefined || (!sources.length && pending));
   return (
-    <Hint content={attribution ? `Artwork from ${attribution}` : undefined}>
-      <span
-        ref={attachFrame}
-        className={cn("artwork", className)}
-        aria-hidden="true"
-        data-face-aware={faceAware || undefined}
-        data-artwork={ready ? "ready" : loading ? "loading" : "missing"}
-      >
-        <span className="artwork-fallback">
-          <BrandMark centered className="artwork-fallback-mark" />
-        </span>
-        {source && (
+    <span
+      ref={attachFrame}
+      className={cn("artwork", className)}
+      aria-hidden="true"
+      data-face-aware={faceAware || undefined}
+      data-artwork={ready ? "ready" : loading ? "loading" : "missing"}
+      data-artwork-reveal={ready && reveal ? "true" : undefined}
+    >
+      <span className="artwork-fallback">
+        <BrandMark centered className="artwork-fallback-mark" />
+      </span>
+      {source && (
+        <Hint content={attribution ? `Artwork from ${attribution}` : undefined}>
           <img
+            key={source}
             style={
               faceAware
                 ? crop && size.width
@@ -138,24 +166,41 @@ export const Artwork = memo(function Artwork({
             decoding="async"
             referrerPolicy="no-referrer"
             onLoad={() => {
-              setReady(true);
-              recovered.set(sources[0], source);
+              if (firstSource) recovered.set(firstSource, source);
+              setState((prev) =>
+                prev.source === source
+                  ? { ...prev, ready: true, reveal: true }
+                  : prev,
+              );
             }}
             onError={() => {
-              setReady(false);
               const next = sources[sources.indexOf(source) + 1];
-              setSource(next);
-              if (!next) recovered.set(sources[0], Date.now());
+              if (!next && firstSource) recovered.set(firstSource, Date.now());
+              setState((prev) =>
+                prev.source === source
+                  ? { ...prev, source: next, ready: false, reveal: false }
+                  : prev,
+              );
+            }}
+            onAnimationEnd={(event) => {
+              if (
+                !event.animationName ||
+                event.animationName === "artwork-reveal"
+              ) {
+                setState((prev) =>
+                  prev.reveal ? { ...prev, reveal: false } : prev,
+                );
+              }
             }}
           />
-        )}
-        {loading && (
-          <span className="artwork-spinner">
-            <LoaderCircle className="motion-safe:animate-spin" />
-          </span>
-        )}
-      </span>
-    </Hint>
+        </Hint>
+      )}
+      {loading && (
+        <span className="artwork-spinner">
+          <LoaderCircle className="motion-safe:animate-spin" />
+        </span>
+      )}
+    </span>
   );
 });
 export function Cover({
@@ -176,7 +221,7 @@ export function Cover({
   return (
     <Artwork
       visibilityRef={visibilityRef}
-      key={`${track.track_id}:${url}`}
+      key={track.track_id}
       pending={pending}
       name={track.title}
       url={url}
@@ -199,7 +244,7 @@ export function Portrait({
   const url = image?.url;
   return (
     <Artwork
-      key={`${person.name}:${url}`}
+      key={person.person_id ?? person.name}
       pending={pending}
       name={person.name}
       url={url}

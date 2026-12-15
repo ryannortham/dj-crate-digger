@@ -224,18 +224,107 @@ def test_loading_transition_crossfades_with_shared_tokens(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     pending = []
+    pending_images = []
 
     def hold_people(route):
         pending.append(route)
 
+    def hold_image(route):
+        pending_images.append(route)
+
     for reduced in (False, True):
         pending.clear()
+        pending_images.clear()
         page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
-        open_app(page)
-        page.evaluate("""() => {
-            document.documentElement.style.setProperty('--motion-content', '240ms');
-            document.documentElement.style.setProperty('--ease-standard', 'linear');
-        }""")
+        cover_url = f"https://resources.tidal.com/images/motion-{int(reduced)}/320x320.jpg"
+        open_app(
+            page,
+            queue={
+                "items": [
+                    {
+                        "track_id": 1,
+                        "artist": "Producer",
+                        "title": "Discovery",
+                        "facts": {},
+                        "links": [
+                            {
+                                "provider": "tidal",
+                                "label": "Tidal",
+                                "artwork_url": cover_url,
+                            }
+                        ],
+                    }
+                ],
+                "total": 1,
+            },
+        )
+        page.route("https://resources.tidal.com/**", hold_image)
+        try:
+            page.goto("http://crate.test/?view=queue")
+            cover = page.locator(".track-row .row-cover")
+            expect(cover).to_have_attribute("data-artwork", "loading")
+            page.evaluate("""() => {
+                document.documentElement.style.setProperty('--motion-content', '240ms');
+                document.documentElement.style.setProperty('--ease-standard', 'linear');
+            }""")
+            page.wait_for_function(
+                "() => document.querySelector('.track-row .row-cover img') !== null"
+            )
+            assert pending_images
+
+            page.evaluate("""() => {
+                window._artworkAnimations = [];
+                window._stopArtworkSampling = false;
+                const sample = () => {
+                    for (const anim of document.getAnimations({ subtree: true })) {
+                        if (['artwork-reveal', 'artwork-fallback-out'].includes(anim.animationName)) {
+                            window._artworkAnimations.push({
+                                name: anim.animationName,
+                                duration: anim.effect.getTiming().duration,
+                                easing: anim.effect.getTiming().easing,
+                                frames: anim.effect.getKeyframes().map(f => ({
+                                    opacity: f.opacity,
+                                    transform: f.transform,
+                                })),
+                            });
+                        }
+                    }
+                    if (!window._stopArtworkSampling) requestAnimationFrame(sample);
+                };
+                requestAnimationFrame(sample);
+            }""")
+            while pending_images:
+                pending_images.pop().fulfill(
+                    body='<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><rect width="160" height="160" fill="purple"/></svg>',
+                    content_type="image/svg+xml",
+                )
+            expect(cover).to_have_attribute("data-artwork", "ready")
+            if not reduced:
+                page.wait_for_function(
+                    "!document.querySelector('.track-row .row-cover[data-artwork-reveal]')"
+                )
+            page.evaluate("window._stopArtworkSampling = true")
+            artwork_animations = page.evaluate("window._artworkAnimations")
+            if reduced:
+                assert not artwork_animations
+            else:
+                assert {a["name"] for a in artwork_animations} == {
+                    "artwork-reveal",
+                    "artwork-fallback-out",
+                }
+                assert all(
+                    a["duration"] == 240 and a["easing"] == "linear" for a in artwork_animations
+                )
+                for animation in artwork_animations:
+                    expected = (
+                        {"0", "1"} if animation["name"] == "artwork-reveal" else {"0", "0.45"}
+                    )
+                    assert {frame["opacity"] for frame in animation["frames"]} == expected
+                    assert all(
+                        frame["transform"] in (None, "none") for frame in animation["frames"]
+                    )
+        finally:
+            page.unroute("https://resources.tidal.com/**", hold_image)
         page.route("**/api/people?*", hold_people)
         try:
             page.get_by_role("button", name="Artists", exact=True).click()

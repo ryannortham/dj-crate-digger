@@ -84,6 +84,9 @@ export function TrackTransition({
     node
       .querySelectorAll("[id]")
       .forEach((child) => child.removeAttribute("id"));
+    node
+      .querySelectorAll("[data-artwork-reveal]")
+      .forEach((child) => child.removeAttribute("data-artwork-reveal"));
     (overlay ?? host.current).prepend(node);
     const style = getComputedStyle(element);
     const duration = style.getPropertyValue("--motion-content").trim();
