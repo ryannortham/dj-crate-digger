@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useAppendStagger, useInfiniteScroll } from "./use-infinite-scroll";
+import { useInfiniteScroll } from "./use-infinite-scroll";
 
 const observers: {
   notify: (intersecting: boolean) => void;
@@ -156,31 +156,4 @@ it("defers the expanded prefetch margin on initial pages until the user scrolls"
   view.rerender(<List onLoad={onLoad} waitForScroll scope="downloads" />);
   expect(observers).toHaveLength(4);
   expect(observers[3].options.rootMargin).toBe("0px");
-});
-
-function StaggerProbe({ count, scope }: { count: number; scope: string }) {
-  const delay = useAppendStagger(count, scope);
-  return (
-    <output data-testid="delays">
-      {Array.from({ length: count }, (_, i) => delay(i) ?? "-").join(",")}
-    </output>
-  );
-}
-
-it("staggers only newly appended items and resets on scope change", () => {
-  const view = render(<StaggerProbe count={3} scope="queue" />);
-  expect(view.getByTestId("delays").textContent).toBe("-,-,-");
-
-  view.rerender(<StaggerProbe count={10} scope="queue" />);
-  expect(view.getByTestId("delays").textContent).toBe(
-    "-,-,-,0,30,60,90,120,150,-",
-  );
-
-  view.rerender(<StaggerProbe count={10} scope="queue" />);
-  expect(view.getByTestId("delays").textContent).toBe(
-    "-,-,-,0,30,60,90,120,150,-",
-  );
-
-  view.rerender(<StaggerProbe count={4} scope="reviewed" />);
-  expect(view.getByTestId("delays").textContent).toBe("-,-,-,-");
 });

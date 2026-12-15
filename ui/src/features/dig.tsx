@@ -1054,6 +1054,8 @@ function RecentSearches({
     <div className="dig-history">
       <LoadingTransition
         page
+        cardCount={people.length}
+        cardScope={search}
         loading={query.isPending}
         fallback={
           <Loading text="Loading dig history…">
@@ -2302,6 +2304,8 @@ export function Dig({
       <TabsContent value="next">
         <LoadingTransition
           page
+          cardCount={resetting ? 0 : people.length}
+          cardScope={source}
           loading={query.isPending}
           fallback={
             <Loading text="Loading your next dig…">

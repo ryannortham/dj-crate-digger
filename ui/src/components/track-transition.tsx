@@ -1,3 +1,4 @@
+import { revealCards } from "./card-entrance";
 import { useLayoutEffect, useRef, type ReactElement } from "react";
 
 export function TrackTransition({
@@ -95,6 +96,7 @@ export function TrackTransition({
       easing: style.getPropertyValue("--ease-standard").trim(),
     });
     animation.id = "track-crossfade";
+    revealCards(element);
     active.current = { animation, node };
     const finish = () => {
       if (active.current?.animation !== animation) return;

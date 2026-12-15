@@ -2,10 +2,7 @@ import { MobilePanel, ScreenHeading, ScreenTabs } from "@/components/screen";
 import { LoadingTransition } from "@/components/loading-transition";
 import { pushTab, useTabBack } from "@/hooks/use-phone-navigation";
 import { ChevronDown, Download } from "lucide-react";
-import {
-  useAppendStagger,
-  useInfiniteScroll,
-} from "@/hooks/use-infinite-scroll";
+import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { filterControlsDisabled } from "@/lib/filters";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArtworkMural } from "@/components/artwork-mural";
@@ -235,7 +232,6 @@ export function Downloads({
   const data = flattenPages(query.data);
   const tracks = (data?.items ?? []).map((item) => downloadTrack(item, tab));
   const downloadScope = `${tab}:${params}`;
-  const enterDelay = useAppendStagger(tracks.length, downloadScope);
   useInfiniteScroll(sentinel, {
     scope: downloadScope,
     hasNextPage,
@@ -409,6 +405,8 @@ export function Downloads({
       <TabsContent value={tab} id="workspace" className="downloads-list">
         <LoadingTransition
           page={!shown.length}
+          cardCount={tracks.length}
+          cardScope={downloadScope}
           loading={query.isPending}
           fallback={
             <LibraryTrackSkeleton
@@ -448,7 +446,6 @@ export function Downloads({
                     mobile={mobile}
                     track={track}
                     index={index}
-                    enterDelay={enterDelay(index)}
                     selected={highlighted === track.track_id}
                     onSelect={selectTrack}
                     showVerdict={false}

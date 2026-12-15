@@ -1,9 +1,6 @@
 import { MobilePanel } from "@/components/screen";
 import { LoadingTransition } from "@/components/loading-transition";
-import {
-  useAppendStagger,
-  useInfiniteScroll,
-} from "@/hooks/use-infinite-scroll";
+import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { providerLabel } from "@/lib/providers";
 import { PlayingArtwork } from "@/components/artwork";
 import { useMobile } from "@/hooks/use-mobile";
@@ -835,7 +832,6 @@ export function TrackList({
   const loadMore = useCallback(() => load(true), [load]);
   const initialSize = reviewed ? initialReviewedSize : initialQueueSize;
   const scope = `${library.listView}:${library.search}`;
-  const enterDelay = useAppendStagger(library.tracks.length, scope);
   useInfiniteScroll(more, {
     scope,
     hasNextPage: hasMore,
@@ -910,6 +906,8 @@ export function TrackList({
   const renderTracks = () => (
     <LoadingTransition
       page
+      cardCount={library.tracks.length}
+      cardScope={scope}
       loading={library.listPending && !library.error}
       fallback={
         <div id="tracks" ref={root} aria-label="Tracks" aria-busy="true">
@@ -961,7 +959,6 @@ export function TrackList({
                   key={track.track_id}
                   track={track}
                   index={index}
-                  enterDelay={enterDelay(index)}
                   selected={library.selected?.track_id === track.track_id}
                   onSelect={() => {
                     library.select(track.track_id);

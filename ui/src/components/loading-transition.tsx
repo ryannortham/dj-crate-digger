@@ -1,3 +1,4 @@
+import { revealCards, useAppendedCards } from "./card-entrance";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +15,8 @@ export function LoadingTransition({
   className,
   inline = false,
   page = false,
+  cardCount = 0,
+  cardScope,
 }: {
   loading: boolean;
   fallback: ReactNode;
@@ -22,9 +25,12 @@ export function LoadingTransition({
   inline?: boolean;
   /** The main content of a screen, before any data has arrived. */
   page?: boolean;
+  cardCount?: number;
+  cardScope?: string;
 }) {
   const host = useRef<HTMLElement>(null);
   const content = useRef<HTMLElement>(null);
+  useAppendedCards(content, cardCount, cardScope, loading);
   const wasLoading = useRef(loading);
   const firstLoad = useRef(loading);
   const snapshot = useRef<HTMLElement | null>(null);
@@ -75,6 +81,10 @@ export function LoadingTransition({
     }
 
     cleanup();
+
+    // Cards own the reveal. A second fade on their parent would dim the
+    // entire list and restart the entrance when the snapshot disappears.
+    if (revealCards(element)) return;
 
     const style = getComputedStyle(element);
     const rawDuration = style.getPropertyValue("--motion-content").trim();

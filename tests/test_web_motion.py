@@ -344,26 +344,19 @@ def test_loading_transition_crossfades_with_shared_tokens(browser_page):
             expect(page.locator(".workspace-header")).to_be_visible()
             expect(page.locator("#playing strong")).to_have_text("Discovery")
 
+            # Capture the actual animations, including any second entrance after a fade.
             page.evaluate("""() => {
+                document.documentElement.style.setProperty('--motion-card', '240ms');
                 window._loadingAnimations = [];
-                window._stopSampling = false;
-                const sample = () => {
-                    for (const anim of document.getAnimations({ subtree: true })) {
-                        if (['loading-crossfade-in', 'loading-crossfade-out'].includes(anim.id)) {
-                            window._loadingAnimations.push({
-                                id: anim.id,
-                                duration: anim.effect.getTiming().duration,
-                                easing: anim.effect.getTiming().easing,
-                                frames: anim.effect.getKeyframes().map(f => ({
-                                    opacity: f.opacity,
-                                    transform: f.transform,
-                                })),
-                            });
-                        }
+                const animate = Element.prototype.animate;
+                Element.prototype.animate = function (...args) {
+                    const animation = animate.apply(this, args);
+                    if (this.matches('.people-grid > .media-card, ' +
+                        '.people-directory > .loading-transition > *')) {
+                        window._loadingAnimations.push(animation);
                     }
-                    if (!window._stopSampling) requestAnimationFrame(sample);
+                    return animation;
                 };
-                requestAnimationFrame(sample);
             }""")
 
             pending.pop().fulfill(
@@ -383,24 +376,30 @@ def test_loading_transition_crossfades_with_shared_tokens(browser_page):
                 }
             )
             expect(page.get_by_role("button", name="Selector One", exact=True)).to_be_visible()
-            page.wait_for_function("!document.querySelector('.loading-transition-snapshot')")
-            page.evaluate("window._stopSampling = true")
-            animations = page.evaluate("window._loadingAnimations")
             expect(mark).to_have_css("opacity", "0")
             expect(page.locator("main [data-page-loading]")).to_have_count(0)
-
+            animations = page.evaluate("""async () => {
+                await Promise.allSettled(window._loadingAnimations.map(a => a.finished));
+                return window._loadingAnimations.map(a => ({
+                    id: a.id,
+                    duration: a.effect.getTiming().duration,
+                    easing: a.effect.getTiming().easing,
+                    frames: a.effect.getKeyframes().map(f => [f.opacity, f.transform]),
+                }));
+            }""")
             if reduced:
                 assert not animations
             else:
-                assert {a["id"] for a in animations} == {
-                    "loading-crossfade-in",
-                    "loading-crossfade-out",
-                }
-                assert all(a["duration"] == 240 and a["easing"] == "linear" for a in animations)
-                for animation in animations:
-                    assert {frame["opacity"] for frame in animation["frames"]} == {"0", "1"}
-                    assert all(
-                        frame["transform"] in (None, "none") for frame in animation["frames"]
-                    )
+                assert animations == [
+                    {
+                        "id": "card-entrance",
+                        "duration": 240,
+                        "easing": "linear",
+                        "frames": [["0", "translateY(8px)"], ["1", "translateY(0px)"]],
+                    }
+                ]
+            card = page.locator(".people-grid > .media-card").first
+            expect(card).to_have_css("opacity", "1")
+            expect(card).to_have_css("animation-name", "none")
         finally:
             page.unroute("**/api/people?*", hold_people)

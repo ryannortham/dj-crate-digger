@@ -63,6 +63,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.documentElement.style.removeProperty("--motion-content");
+  document.documentElement.style.removeProperty("--motion-card");
+  document.documentElement.style.removeProperty("--motion-card-step");
   document.documentElement.style.removeProperty("--ease-standard");
 });
 
@@ -122,6 +124,80 @@ describe("LoadingTransition", () => {
         container.querySelector(".loading-transition-snapshot"),
       ).toBeNull();
     });
+  });
+
+  it("reveals each batch once, skipping cached mounts, existing rows and scope changes", () => {
+    stubMotion(false);
+    const style = document.documentElement.style;
+    style.setProperty("--motion-card", "200ms");
+    style.setProperty("--motion-card-step", "16ms");
+    style.setProperty("--ease-standard", "linear");
+    const { calls } = mockAnimations();
+    const list = (
+      count: number,
+      scope = "queue",
+      loading = false,
+      first = 0,
+    ) => (
+      <LoadingTransition
+        page
+        cardCount={count}
+        cardScope={scope}
+        loading={loading}
+        fallback={<div>Waiting</div>}
+      >
+        {Array.from({ length: count }, (_, i) => (
+          <div className="track-row" key={first + i}>
+            {first + i}
+          </div>
+        ))}
+      </LoadingTransition>
+    );
+    const view = render(list(3));
+    expect(calls).toHaveLength(0);
+    view.rerender(list(11));
+    expect(calls.map((call) => call.target.textContent)).toEqual([
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+    ]);
+    expect(calls.map((call) => call.options.delay)).toEqual([
+      0, 16, 32, 48, 64, 80, 96, 96,
+    ]);
+    expect(calls[0].options).toMatchObject({
+      duration: 200,
+      easing: "linear",
+      fill: "backwards",
+    });
+    expect(calls[0].keyframes).toEqual([
+      { opacity: 0, transform: "translateY(8px)" },
+      { opacity: 1, transform: "translateY(0)" },
+    ]);
+    calls.length = 0;
+    view.rerender(list(11));
+    view.rerender(list(12, "queue", false, -1));
+    expect(calls.map((call) => call.target.textContent)).toEqual(["-1"]);
+    calls.length = 0;
+    view.rerender(list(14, "reviewed"));
+    expect(calls).toHaveLength(0);
+    view.rerender(list(0, "search", true));
+    view.rerender(list(3, "search"));
+    expect(calls.map((call) => call.target.textContent)).toEqual([
+      "0",
+      "1",
+      "2",
+    ]);
+    expect(
+      view.container.querySelector(".loading-transition-snapshot"),
+    ).toBeNull();
+    stubMotion(true);
+    view.rerender(list(6, "search"));
+    expect(calls).toHaveLength(3);
   });
 
   it("does not animate when content is already loaded on initial mount", () => {

@@ -1,30 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
-
-const STAGGER_STEP_MS = 30;
-const STAGGER_CAP = 5;
-
-/** Return a staggered entry delay (ms) for the first visible items of each appended page. */
-export function useAppendStagger(count: number, scope?: string) {
-  const state = useRef({ scope, prev: count, start: count });
-  if (state.current.scope !== scope) {
-    state.current = { scope, prev: count, start: count };
-  } else if (count > state.current.prev) {
-    state.current = {
-      scope,
-      prev: count,
-      start: state.current.prev > 0 ? state.current.prev : count,
-    };
-  } else if (count < state.current.prev) {
-    state.current = { scope, prev: count, start: count };
-  }
-  const batchStart = state.current.start;
-  return (index: number) => {
-    if (batchStart <= 0 || index < batchStart) return undefined;
-    const offset = index - batchStart;
-    if (offset > STAGGER_CAP) return undefined;
-    return offset * STAGGER_STEP_MS;
-  };
-}
+import { useEffect, useState, type RefObject } from "react";
 
 /** Observe a list's sentinel while its next page is safe to request. */
 export function useInfiniteScroll(

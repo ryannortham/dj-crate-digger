@@ -48,6 +48,8 @@
   --item-inset: --spacing(2);
   --motion-fast: 120ms;
   --motion-content: 160ms;
+  --motion-card: 200ms;
+  --motion-card-step: 16ms;
   --motion-panel: 200ms;
   --motion-progress: 600ms;
   --motion-watermark: 2400ms;
@@ -2528,44 +2530,12 @@ main:has(#workspace[data-view="dig"]) {
     opacity: 1;
   }
 }
-@keyframes list-item-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-:is(
-  .track-row,
-  .people-grid > .media-card,
-  .dig-history-list > .media-card,
-  .profile-rows > .media-card
-) {
-  animation: list-item-in var(--motion-content) var(--ease-standard)
-    var(--item-enter-delay, 0ms) backwards;
-}
-.loading-transition[data-loading-transition="true"]
-  :is(
-    .track-row,
-    .people-grid > .media-card,
-    .dig-history-list > .media-card,
-    .profile-rows > .media-card
-  ) {
-  animation: none;
-}
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*),
   .artwork[data-artwork="ready"][data-artwork-reveal]
-    :is(img, .artwork-fallback),
-  :is(
-    .track-row,
-    .people-grid > .media-card,
-    .dig-history-list > .media-card,
-    .profile-rows > .media-card
-  ) {
+    :is(img, .artwork-fallback) {
     animation: none !important;
   }
 }
