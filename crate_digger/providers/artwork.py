@@ -387,6 +387,11 @@ def person_due(old, config, *, force=False, missing_only=False):
         return False
     if not old or force:
         return True
+    until = _person_retry_at(old, config)
+    return not until or until <= datetime.now(UTC)
+
+
+def _person_retry_at(old, config):
     checked = parse(old["checked_at"])
     wait = (
         timedelta(days=30)
@@ -395,7 +400,71 @@ def person_due(old, config, *, force=False, missing_only=False):
         if old["outcome"] == "failed"
         else timedelta(hours=config.artwork_cooldown_hours)
     )
-    return not checked or checked + wait <= datetime.now(UTC)
+    return checked + max(wait, links.LOOKUP_COOLDOWN) if checked else None
+
+
+def queue_cooldowns(conn, providers, items, identities):
+    """Annotate a page from individual saved lookups, independently of the ranking cache."""
+    track_ids = {tid for identity in identities.values() for tid in identity["equivalent_ids"]}
+    people = [
+        person
+        for item in items
+        for role in ("credits", "dj_people")
+        for person in item["facts"][role]
+        if not person.get("artwork")
+    ]
+    attempts = {
+        (row["track_id"], row["provider"]): row
+        for row in conn.execute(
+            "SELECT track_id, provider, attempted_at, outcome, consecutive_failures FROM link_attempts "
+            "WHERE track_id IN (SELECT value FROM json_each(?))",
+            (json.dumps(sorted(track_ids)),),
+        )
+    }
+    portraits = {
+        (row["person_id"], row["provider"]): row
+        for row in conn.execute(
+            "SELECT person_id, provider, checked_at, outcome, url FROM person_artwork "
+            "WHERE person_id IN (SELECT value FROM json_each(?))",
+            (json.dumps(sorted({p["person_id"] for p in people})),),
+        )
+    }
+    now_utc = datetime.now(UTC)
+
+    def track_retry_at(members, provider):
+        latest = max(
+            (attempts[tid, provider.name] for tid in members if (tid, provider.name) in attempts),
+            key=lambda row: row["attempted_at"],
+            default=None,
+        )
+        if not latest or not (checked := parse(latest["attempted_at"])):
+            return None
+        if latest["outcome"] == "failed":
+            return checked + links.error_delay(provider, latest["consecutive_failures"])
+        return checked + links.retry_delay(
+            provider, artwork=latest["outcome"] == "matched", missing_only=True
+        )
+
+    def annotate(target, deadlines):
+        # A provider without a completed lookup is immediately eligible.
+        earliest = min((deadline or now_utc for deadline in deadlines), default=now_utc)
+        if earliest > now_utc:
+            target["artwork_retry_at"] = earliest.isoformat()
+
+    for item in items:
+        members = identities[item["track_id"]]["equivalent_ids"]
+        annotate(item, (track_retry_at(members, provider) for provider in providers))
+    for person in people:
+        annotate(
+            person,
+            (
+                _person_retry_at(old, provider.config)
+                if (old := portraits.get((person["person_id"], provider.name)))
+                else None
+                for provider in providers
+                if isinstance(provider, ArtworkProvider)
+            ),
+        )
 
 
 def pending_images(services, corpus, track_ids, person_ids):

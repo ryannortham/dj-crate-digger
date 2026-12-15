@@ -271,3 +271,13 @@ def test_background_artwork_arrives_during_review_and_after_pagination(browser_p
         "nodes => nodes.map(node => Number(node.dataset.trackId))"
     ) == list(range(1, 52))
     expect(page.locator(".track-row .review-up").first).to_have_attribute("aria-pressed", "true")
+
+    # The queue still has missing links. Only the fresh song needs a lookup.
+    for item in items:
+        item["artwork_retry_at"] = "2099-01-01T00:00:00Z"
+        item["facts"]["dj_people"][0]["artwork_retry_at"] = "2099-01-01T00:00:00Z"
+    items[1] = {**items[1], "track_id": 52, "title": "Song 52"}
+    del items[1]["artwork_retry_at"]
+    page.reload()
+    expect(page.locator(".row-cover").nth(1).locator("img")).to_be_visible()
+    assert batches == [list(range(1, 51)), [51], [52]]

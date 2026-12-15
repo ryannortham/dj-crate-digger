@@ -463,6 +463,52 @@ def test_page_enrichment_misses_and_errors_survive_repeated_runs(svc, monkeypatc
     assert Store.calls == before + ["One", "DJ"]
 
 
+def test_listen_cooldown_follows_each_provider_lookup_across_refreshes(svc, monkeypatch):
+    class Other(Store):
+        name = "other"
+
+    first, second = [row["track_id"] for row in svc.queue_list(offline=True)["items"]]
+    providers = [Store(ProviderConfig(search_cooldown_days=0, lookup_budget=1))]
+    monkeypatch.setattr(svc, "providers", lambda: providers)
+    calls = []
+
+    def miss(self, track, budget):
+        budget.take()
+        calls.append((self.name, track.title))
+        return []
+
+    monkeypatch.setattr(Store, "search_artwork", miss)
+    svc.artwork_enrich([first, second])
+    one, two = svc.queue_list(offline=True)["items"]
+    assert one["artwork_retry_at"] and "artwork_retry_at" not in two
+    assert "artwork_retry_at" not in one["facts"]["dj_people"][0]
+    assert calls == [("art", "One")]
+
+    # The same recording is still due on a newly enabled provider.
+    providers.append(Other(ProviderConfig(search_cooldown_days=0)))
+    assert "artwork_retry_at" not in svc.queue_list(offline=True)["items"][0]
+    svc.artwork_enrich([first, second])
+    assert sorted(calls) == [("art", "One"), ("art", "Two"), ("other", "One"), ("other", "Two")]
+    assert all(item.get("artwork_retry_at") for item in svc.queue_list(offline=True)["items"])
+
+    # Age only one lookup. A refresh must not extend the others' deadlines.
+    old = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    with svc.db.connect() as conn:
+        conn.execute(
+            "UPDATE link_attempts SET attempted_at=? WHERE track_id=? AND provider='art'",
+            (old, first),
+        )
+        conn.execute(
+            "UPDATE track_links SET checked_at=? WHERE track_id=? AND provider='art'",
+            (old, first),
+        )
+    one, two = svc.queue_list(offline=True)["items"]
+    assert "artwork_retry_at" not in one and two["artwork_retry_at"]
+    calls.clear()
+    svc.artwork_enrich([first, second])
+    assert calls == [("art", "One")]
+
+
 def test_page_artwork_looks_up_every_provider_despite_saved_playback_preference(svc, monkeypatch):
     class Fallback(Store):
         name = "fallback"

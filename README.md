@@ -654,7 +654,10 @@ starts a catalogue search or creates a missing match. Range requests stay pinned
 source, and switching source or track cancels the previous player request.
 
 Listen loads missing covers and portraits in the background on first load
-and as more tracks are loaded. Images appear as each lookup completes, preserving list order,
+and as more tracks are loaded. Refreshing Listen waits at least an hour before repeating
+the same song lookup on the same provider. Each provider and each portrait has its own
+clock. New songs and lookups deferred by the request budget remain eligible immediately.
+Images appear as each lookup completes, preserving list order,
 scroll position and reviews. Requests wait for any active run and use independent provider enrichment
 budgets. Repeated pages reuse stored results: genuine misses retry after the provider's
 `artwork_cooldown_hours` (default 12 hours), errors after `error_cooldown_hours` (default one hour).

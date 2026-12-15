@@ -24,6 +24,8 @@ from crate_digger.providers.provider import (
 )
 from crate_digger.text.timeutil import parse
 
+LOOKUP_COOLDOWN = timedelta(hours=1)
+
 
 def _cover_evidence(link, image, title):
     evidence = dict(link.evidence or {})
@@ -165,12 +167,25 @@ def pending_artwork_ids(db, provider, track_ids, duos=()):
     return [row["id"] for row in due]
 
 
-def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
+def retry_delay(provider, *, artwork, missing_only):
     cooldown = (
         timedelta(hours=provider.config.artwork_cooldown_hours)
         if artwork and isinstance(provider, (ArtworkProvider, TrackArtworkProvider))
         else timedelta(days=provider.config.search_cooldown_days)
     )
+    return max(LOOKUP_COOLDOWN, cooldown) if missing_only else cooldown
+
+
+def error_delay(provider, failures):
+    hours = max(
+        provider.config.error_cooldown_hours,
+        (1, 24, 168, 720)[min(max(failures, 1), 4) - 1],
+    )
+    return timedelta(hours=hours)
+
+
+def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
+    cooldown = retry_delay(provider, artwork=artwork, missing_only=missing_only)
     with db.connect() as conn:
         rows = [db.tracks.get(conn, track_id) for track_id in dict.fromkeys(track_ids)]
         stored = db.links.for_provider(conn, provider.name)
@@ -228,7 +243,7 @@ def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
                     or (
                         not (link.evidence or {}).get("candidate", {}).get("artwork_url")
                         and (checked := parse(link.checked_at)) is not None
-                        and checked + cooldown < datetime.now(UTC)
+                        and checked + cooldown <= datetime.now(UTC)
                     )
                 )
             ):
@@ -239,7 +254,7 @@ def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
                 return result is None or result[1] < provider.config.match_threshold
             return False
         checked = parse(link.checked_at) if link else None
-        return not checked or checked + cooldown < datetime.now(UTC)
+        return not checked or checked + cooldown <= datetime.now(UTC)
 
     due = []
     seen = set()
@@ -354,11 +369,8 @@ def _save_match(db, conn, provider, row, identity, stored, artwork, found, score
 def _attempt_cooling(provider, attempt, has_references, artwork, cooldown):
     if attempt and attempt["outcome"] == "failed":
         attempted = parse(attempt["attempted_at"])
-        hours = max(
-            provider.config.error_cooldown_hours,
-            (0, 24, 168, 720)[min(max(attempt["consecutive_failures"], 1), 4) - 1],
-        )
-        if attempted and attempted + timedelta(hours=hours) > datetime.now(UTC):
+        wait = error_delay(provider, attempt["consecutive_failures"])
+        if attempted and attempted + wait > datetime.now(UTC):
             return True
     if (
         attempt

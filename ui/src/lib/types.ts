@@ -42,6 +42,7 @@ export interface Affinities {
   applied: boolean;
 }
 export interface Person {
+  artwork_retry_at?: string;
   provider?: string;
   external_id?: string;
   genre_tags?: string[];
@@ -103,6 +104,7 @@ interface Facts {
   charts?: string[];
 }
 export interface Track {
+  artwork_retry_at?: string;
   primary_genre?: {
     id: number;
     label: string;

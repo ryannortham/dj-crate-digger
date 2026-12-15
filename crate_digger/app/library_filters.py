@@ -12,6 +12,7 @@ from threading import Lock, RLock
 from typing import TYPE_CHECKING, NamedTuple
 
 from crate_digger.app.reads import LibraryReads
+from crate_digger.providers import artwork
 from crate_digger.ranking import taste
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.ranking.library import LibraryRanker
@@ -342,7 +343,7 @@ class LibraryCache:
         filter_options: bool = False,
     ) -> dict:
         result, index = self.snapshot(view)
-        return self._filter(
+        page = self._filter(
             result,
             index,
             view,
@@ -355,6 +356,11 @@ class LibraryCache:
             verdicts=verdicts,
             filter_options=filter_options,
         )
+        if view == "queue" and page["items"]:
+            with self.services.db.read() as conn:
+                identities = self.delivery_identities(conn, page["items"])
+                artwork.queue_cooldowns(conn, self.services.providers(), page["items"], identities)
+        return page
 
     @staticmethod
     def _index_items(items, corpus):

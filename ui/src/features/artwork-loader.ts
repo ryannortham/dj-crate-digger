@@ -333,40 +333,38 @@ export function requestArtwork(
   return working ?? Promise.resolve();
 }
 
+function cooling(item: { artwork_retry_at?: string }) {
+  return (
+    item.artwork_retry_at && Date.parse(item.artwork_retry_at) > Date.now()
+  );
+}
+
 function queueTrackArtwork(tracks: Track[]) {
   for (const track of tracks) {
-    const people = [
-      ...(track.facts?.dj_people ?? []),
-      ...(track.facts?.credits ?? []),
-    ];
-    const missing =
+    const id = track.track_id;
+    if (pending.has(id) || active.has(id) || checked.has(id)) continue;
+    const images = [];
+    if (
+      !cooling(track) &&
       !(track.links ?? track.facts?.links ?? []).some((link) =>
         artworkUrl(link.artwork_url),
-      ) ||
-      people.some(
-        (person) => !person.artwork?.some((image) => artworkUrl(image.url)),
-      );
-    if (
-      missing &&
-      !pending.has(track.track_id) &&
-      !active.has(track.track_id) &&
-      !checked.has(track.track_id)
-    ) {
-      pending.add(track.track_id);
-      beginArtwork(track.track_id, [
-        ...(!(track.links ?? track.facts?.links ?? []).some((link) =>
-          artworkUrl(link.artwork_url),
-        )
-          ? [coverKey(track.track_id)]
-          : []),
-        ...people
-          .filter(
-            (person) =>
-              person.person_id !== undefined &&
-              !person.artwork?.some((image) => artworkUrl(image.url)),
-          )
-          .map((person) => portraitKey(person.person_id!)),
-      ]);
+      )
+    )
+      images.push(coverKey(id));
+    for (const person of [
+      ...(track.facts?.dj_people ?? []),
+      ...(track.facts?.credits ?? []),
+    ]) {
+      if (
+        person.person_id !== undefined &&
+        !cooling(person) &&
+        !person.artwork?.some((image) => artworkUrl(image.url))
+      )
+        images.push(portraitKey(person.person_id));
+    }
+    if (images.length) {
+      pending.add(id);
+      beginArtwork(id, images);
     }
   }
 }

@@ -231,6 +231,26 @@ it("deduplicates overlapping pages and processes newly appended tracks", async (
   expect(submitted).toHaveLength(2);
 });
 
+it("skips recent lookups individually and retries at the deadline", async () => {
+  const retry = new Date(Date.now() + 3_600_000).toISOString();
+  const recent = { ...track(111), artwork_retry_at: retry, facts: {} };
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === "/api/runs"
+      ? { id: 1, status: "done" }
+      : { items: [], people: [] },
+  );
+  await vi.advanceTimersByTimeAsync(3_599_999);
+  await requestArtwork([recent, track(112)]);
+  await vi.advanceTimersByTimeAsync(1);
+  await requestArtwork([recent, track(112)]);
+  expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual([
+    "/api/runs",
+    "/api/artwork?track_ids=112",
+    "/api/runs",
+    "/api/artwork?track_ids=111",
+  ]);
+});
+
 it("continues budget-deferred work but stops when no progress is possible", async () => {
   const reports = [
     { used: 2, completed: 1, deferred: 1 },
