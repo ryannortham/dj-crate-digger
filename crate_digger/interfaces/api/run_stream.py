@@ -27,13 +27,20 @@ def frame(run: dict, after: int, *, snapshot: bool = False) -> tuple[str, int]:
     )
 
 
-async def events(runner, initial: dict, after: int, request):
+async def events(runner, initial: dict, after: int, request, *, version: int | None = None):
     run = initial
+    if version is None:
+        version = runner.run_version(run["id"]) if hasattr(runner, "run_version") else 0
     message, sequence = frame(run, after, snapshot=True)
     yield message
     heartbeat = monotonic()
     while run["status"] == "running":
-        await anyio.sleep(0.5)
+        if hasattr(runner, "wait_for_update"):
+            version = await anyio.to_thread.run_sync(
+                runner.wait_for_update, run["id"], version, 0.5
+            )
+        else:
+            await anyio.sleep(0.5)
         if await request.is_disconnected():
             return
         run = await anyio.to_thread.run_sync(runner.show, run["id"])

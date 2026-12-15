@@ -442,3 +442,117 @@ it("batches new portraits once and settles only the missing artist before the pe
   await requestArtwork([], people);
   expect(api).toHaveBeenCalledTimes(4);
 });
+
+it("streams individual track results as SSE progress arrives without waiting for poll timers", async () => {
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  let waitNext: (() => void) | undefined;
+  let closed = false;
+  const push = (event: string, run: Record<string, unknown>) => {
+    chunks.push(
+      encoder.encode(
+        `event: ${event}\ndata: ${JSON.stringify({ run, reset: false })}\n\n`,
+      ),
+    );
+    waitNext?.();
+    waitNext = undefined;
+  };
+  const close = () => {
+    closed = true;
+    waitNext?.();
+    waitNext = undefined;
+  };
+  const reader = {
+    async read() {
+      while (!chunks.length && !closed) {
+        await new Promise<void>((resolve) => {
+          waitNext = resolve;
+        });
+      }
+      const value = chunks.shift();
+      return value
+        ? { value, done: false as const }
+        : { value: undefined, done: true as const };
+    },
+    cancel: vi.fn().mockResolvedValue(undefined),
+    releaseLock: vi.fn(),
+  };
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    headers: new Headers({ "Content-Type": "text/event-stream" }),
+    body: { getReader: () => reader },
+  } as unknown as Response);
+
+  const items = [track(701), track(702)];
+  queryClient.setQueryData(["library", "queue", ""], { items, total: 2 });
+  const state = renderHook(() => ({
+    first: useArtworkPending(coverKey(701)),
+    second: useArtworkPending(coverKey(702)),
+  }));
+  vi.mocked(api)
+    .mockResolvedValueOnce({
+      id: 77,
+      status: "running",
+      progress: { sequence: 1 },
+    })
+    .mockResolvedValueOnce({
+      items: [],
+      people: [],
+      pending: { tracks: [701, 702], people: [] },
+    })
+    .mockResolvedValueOnce({
+      items: [
+        { track_id: 701, links: [{ provider: "tidal", artwork_url: cover }] },
+      ],
+      people: [],
+      pending: { tracks: [702], people: [] },
+    })
+    .mockResolvedValueOnce({
+      items: [
+        { track_id: 701, links: [{ provider: "tidal", artwork_url: cover }] },
+      ],
+      people: [],
+      pending: { tracks: [], people: [] },
+    });
+
+  let task: Promise<void>;
+  act(() => {
+    task = requestArtwork(items);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(state.result.current).toEqual({ first: true, second: true });
+
+  // First track resolves via SSE progress without advancing the 1200ms poll timer.
+  await act(async () => {
+    push("progress", {
+      id: 77,
+      status: "running",
+      progress: { sequence: 2 },
+      events: [{ sequence: 2, event: "link_matched" }],
+    });
+    await vi.advanceTimersByTimeAsync(150);
+  });
+  expect(state.result.current).toEqual({ first: false, second: true });
+  expect(
+    queryClient.getQueryData<Queue>(["library", "queue", ""])!.items[0]
+      .links?.[0].artwork_url,
+  ).toBe(cover);
+
+  // Second track misses and run finishes via SSE complete.
+  await act(async () => {
+    push("complete", {
+      id: 77,
+      status: "done",
+      progress: { sequence: 3 },
+      events: [{ sequence: 3, event: "run_finished" }],
+    });
+    close();
+    await task;
+  });
+  expect(state.result.current).toEqual({ first: false, second: false });
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+  fetchSpy.mockRestore();
+});

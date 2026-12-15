@@ -4279,7 +4279,6 @@ button.profile-track-select::after {
   }
 }
 
-.row-listening-mode,
 .row-details {
   display: none;
 }
@@ -4395,11 +4394,6 @@ button.profile-track-select::after {
 
 @media (max-width: 850px),
   (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
-  .row-listening-mode {
-    display: inline;
-    font-size: 0.75rem;
-    color: var(--muted-foreground);
-  }
   #tracks .track-title {
     display: block;
   }

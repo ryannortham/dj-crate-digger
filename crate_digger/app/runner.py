@@ -69,6 +69,8 @@ class Runner:
         self._lock = services.operation_lock
         self.current: int | None = None
         self._event_lock = threading.Lock()
+        self._update_condition = threading.Condition()
+        self._run_versions: dict[int, int] = {}
         self._login: dict[int, dict] = {}
         self._dig_lock = threading.Lock()
         self._dig_thread: threading.Thread | None = None
@@ -309,6 +311,7 @@ class Runner:
                     "message": payload.get("message", ""),
                     "line": describe(event, payload),
                 }
+            self._notify_update(run_id)
             if (
                 kind == "digs-start"
                 and event == "stage_finished"
@@ -366,7 +369,25 @@ class Runner:
                 db.runs.finish(conn, run_id, "failed", error=f"{type(error).__name__}: {error}")
         finally:
             self._login.pop(run_id, None)
+            self._notify_update(run_id)
         return self.show(run_id)
+
+    def _notify_update(self, run_id: int) -> None:
+        with self._update_condition:
+            self._run_versions[run_id] = self._run_versions.get(run_id, 0) + 1
+            self._update_condition.notify_all()
+
+    def run_version(self, run_id: int) -> int:
+        with self._update_condition:
+            return self._run_versions.get(run_id, 0)
+
+    def wait_for_update(self, run_id: int, version: int, timeout: float = 0.5) -> int:
+        with self._update_condition:
+            self._update_condition.wait_for(
+                lambda: self._run_versions.get(run_id, 0) != version,
+                timeout=timeout,
+            )
+            return self._run_versions.get(run_id, 0)
 
     def show(self, run_id: int) -> dict:
         """Stored events survive restart; a running login may overlay transient instructions."""

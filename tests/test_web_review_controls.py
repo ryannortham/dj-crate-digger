@@ -267,7 +267,7 @@ def test_phone_reviews_are_explicit_and_can_be_cleared(web_browser):
     page.set_viewport_size({"width": 320, "height": 640})
     page.locator(".row-details").nth(1).click()
     sheet = page.get_by_role("dialog", name="Track details", exact=True)
-    expect(sheet.get_by_text("No playback", exact=True)).to_be_visible()
+    expect(sheet.get_by_text("No playback", exact=True)).to_have_count(0)
     expect(sheet.get_by_role("button", name="Play this track", exact=True)).to_have_count(0)
     expect(sheet.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
     actions = sheet.locator("#sheet-embed .review-actions button")

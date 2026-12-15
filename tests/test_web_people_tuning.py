@@ -203,6 +203,8 @@ def mock_app(page):
                 data["runs"].append(body)
             else:
                 body = data["runs"]
+        elif path.startswith("/api/runs/") and path.endswith("/events"):
+            status, body = 503, {"detail": "SSE unavailable in mock"}
         elif path.startswith("/api/runs/"):
             body = data["runs"][int(path.rsplit("/", 1)[-1]) - 1]
         else:

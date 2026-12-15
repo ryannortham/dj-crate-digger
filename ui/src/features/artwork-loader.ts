@@ -1,5 +1,6 @@
 import { notifyRunnerComplete, waitForRunner } from "@/lib/runner-wait";
 import { api, ApiError, json, queryClient } from "@/lib/api";
+import { streamRun } from "@/lib/run-stream";
 import { replaceEqualDeep, type InfiniteData } from "@tanstack/react-query";
 import type {
   Appearance,
@@ -175,8 +176,15 @@ export async function enrichArtwork(
     ...trackIds.map((id) => ["track_ids", String(id)]),
     ...personIds.map((id) => ["person_ids", String(id)]),
   ]);
+  const ids = requestIds(trackIds, personIds);
   let previous: ArtworkSnapshot | undefined;
-  for (;;) {
+  let inFlight: Promise<void> | undefined;
+  let dirty = false;
+  let lastFetch = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const fetchSnapshot = async () => {
+    lastFetch = Date.now();
     const snapshot = await api<ArtworkSnapshot>(`/api/artwork?${query}`);
     const current = replaceEqualDeep(previous, snapshot);
     if (
@@ -189,7 +197,7 @@ export async function enrichArtwork(
     previous = current;
     if (snapshot.pending) {
       updateArtworkPending(
-        requestIds(trackIds, personIds),
+        ids,
         new Set([
           ...snapshot.pending.tracks.map(coverKey),
           ...snapshot.pending.people.map(portraitKey),
@@ -199,18 +207,79 @@ export async function enrichArtwork(
         ),
       );
     }
-    if (run.status !== "running") {
-      notifyRunnerComplete();
-      await Promise.all(
-        personIds.map((id) =>
-          queryClient.invalidateQueries({ queryKey: ["people", id] }),
-        ),
-      );
-      return run;
+  };
+
+  // Coalesce rapid SSE updates into one active snapshot fetch plus at most one trailing read.
+  const refresh = (): Promise<void> => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
     }
-    await pause();
-    run = await api<Run>(`/api/runs/${run.id}`);
+    if (inFlight) {
+      dirty = true;
+      return inFlight;
+    }
+    inFlight = (async () => {
+      do {
+        dirty = false;
+        await fetchSnapshot();
+      } while (dirty);
+    })().finally(() => {
+      inFlight = undefined;
+    });
+    return inFlight;
+  };
+
+  const scheduleRefresh = () => {
+    const wait = 150 - (Date.now() - lastFetch);
+    if (wait <= 0 || inFlight) {
+      void refresh().catch(() => {});
+      return;
+    }
+    if (!timer) {
+      timer = setTimeout(() => {
+        timer = undefined;
+        void refresh().catch(() => {});
+      }, wait);
+    }
+  };
+
+  await refresh();
+  if (run.status === "running") {
+    const controller = new AbortController();
+    let lastSequence = run.progress?.sequence ?? 0;
+    try {
+      run = await streamRun(run, controller.signal, (update) => {
+        run = update;
+        const sequence = update.progress?.sequence ?? 0;
+        if (sequence > lastSequence) {
+          lastSequence = sequence;
+          scheduleRefresh();
+        }
+      });
+    } catch {
+      // Fall back to polling when SSE is unavailable or interrupted mid-run.
+      while (run.status === "running") {
+        await pause();
+        run = await api<Run>(`/api/runs/${run.id}`);
+        if (run.status === "running") await refresh();
+      }
+    } finally {
+      controller.abort();
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    }
+    await refresh();
   }
+  notifyRunnerComplete();
+  await Promise.all(
+    personIds.map((id) =>
+      queryClient.invalidateQueries({ queryKey: ["people", id] }),
+    ),
+  );
+  return run;
 }
 
 const pending = new Set<number>();

@@ -20,10 +20,6 @@ import {
   TrackPlaybackButton,
 } from "@/features/playback";
 
-function listeningMode(track: Track) {
-  if (!isPlayable(track)) return "No playback";
-}
-
 type LibraryTrackRowProps = {
   track: Track;
   index: number;
@@ -77,7 +73,7 @@ function MobileTrackCard({
           aria-label={`Track details: ${track.title}`}
           onClick={onSelect}
         >
-          <TrackTitle track={track} playbackLabel={listeningMode(track)} />
+          <TrackTitle track={track} />
           {!actions && (
             <span className="row-details">
               {verdict && (
@@ -307,7 +303,7 @@ export function PhoneTrackRow({
         leading={<Cover track={track} className="row-cover" />}
         trailing={track.verdict && <ReviewIcon verdict={track.verdict} />}
       >
-        <TrackTitle track={track} playbackLabel={listeningMode(track)} />
+        <TrackTitle track={track} />
       </MobileListRow>
       {children}
     </div>

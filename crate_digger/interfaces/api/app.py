@@ -608,9 +608,10 @@ def _register_runs(app: FastAPI, services: Services, runner: Runner) -> None:
             if not cursor.isdecimal():
                 raise ValueError("Last-Event-ID must be a non-negative sequence number")
             after = max(after, int(cursor))
+        version = runner.run_version(run_id)
         initial = runner.show(run_id)
         return StreamingResponse(
-            run_events(runner, initial, after, request),
+            run_events(runner, initial, after, request, version=version),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )

@@ -813,6 +813,44 @@ def test_standalone_people_save_tidal_portraits_profiles_and_cooldowns(svc, monk
         svc.artwork_show(person_ids=[999999])
 
 
+def test_lookups_uses_top_down_sliding_window_without_stalling_on_slow_item():
+    import threading
+
+    from crate_digger.providers.lookups import lookups
+
+    release_first = threading.Event()
+    started, yielded = [], []
+    lock = threading.Lock()
+    in_flight = 0
+    max_in_flight = 0
+
+    def lookup(item):
+        nonlocal in_flight, max_in_flight
+        with lock:
+            started.append(item)
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+        try:
+            if item == 1:
+                assert release_first.wait(5)
+            return item * 10
+        finally:
+            with lock:
+                in_flight -= 1
+
+    provider = SimpleNamespace(lookup_workers=2)
+    for item, future in lookups(provider, [1, 2, 3, 4], lookup):
+        yielded.append((item, future.result()))
+        if item == 4:
+            release_first.set()
+
+    # Item 1 stays blocked while items 2, 3, and 4 all start in order and yield ahead of it.
+    assert max_in_flight <= 2
+    assert started[:2] == [1, 2]
+    assert [item for item, _ in yielded] == [2, 3, 4, 1]
+    assert [value for _, value in yielded] == [20, 30, 40, 10]
+
+
 @pytest.mark.parametrize("ids", [[], [0], [-1], ["1"], [True], list(range(1, 202))])
 def test_artwork_rejects_invalid_person_batches(svc, ids):
     with pytest.raises(ValueError):

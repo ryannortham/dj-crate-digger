@@ -1163,9 +1163,8 @@ export function Inspector({
     return credits;
   }
   const credits = trackCredits();
-  const renderProviderLinks = (caption?: string) => (
+  const renderProviderLinks = () => (
     <div className="detail-providers mb-2 flex min-h-9 items-center">
-      {caption && <small className="text-muted-foreground">{caption}</small>}
       {playerLink && <PlayerProviderLink link={playerLink} preview={preview} />}
       {!detail && !shown.error && section !== "card" ? (
         <div className="flex gap-1" aria-hidden="true">
@@ -1282,7 +1281,6 @@ export function Inspector({
     );
     if (section === "card") {
       const playable = isPlayable(track);
-      const caption = onPlayTrack && !playable ? "No playback" : undefined;
       return (
         <MediaCard
           id="detail-heading"
@@ -1307,7 +1305,7 @@ export function Inspector({
           summary={
             <>
               {genre}
-              {renderProviderLinks(caption)}
+              {renderProviderLinks()}
             </>
           }
         />

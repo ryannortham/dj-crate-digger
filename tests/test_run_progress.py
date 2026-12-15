@@ -323,6 +323,61 @@ def test_stream_delivers_committed_completion_even_without_a_new_sequence():
     assert '"saved": true' in messages[1]
 
 
+def test_stream_wakes_immediately_when_runner_records_progress(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    services = app_services(tmp_path)
+    allow_event = threading.Event()
+    allow_finish = threading.Event()
+
+    def enrich(progress):
+        assert allow_event.wait(5)
+        progress(
+            "link_matched",
+            {
+                "label": "Tidal",
+                "track_id": 1,
+                "done": 1,
+                "total": 2,
+                "track": "Artist - Song",
+                "outcome": "matched",
+                "error": "",
+            },
+        )
+        assert allow_finish.wait(5)
+        return {"status": "done"}
+
+    monkeypatch.setattr(services, "artwork_enrich", enrich)
+    runner = Runner(services)
+    initial = runner.submit("artwork-enrich", {})
+
+    class Request:
+        async def is_disconnected(self):
+            return False
+
+    received = []
+    event_latency = None
+
+    async def collect():
+        nonlocal event_latency
+        t0 = None
+        async for message in events(runner, initial, 0, Request()):
+            received.append(message)
+            if len(received) == 1:
+                t0 = time.monotonic()
+                allow_event.set()
+            elif "event: progress" in message and event_latency is None:
+                event_latency = time.monotonic() - t0
+                allow_finish.set()
+
+    anyio.run(collect)
+    assert event_latency is not None
+    assert event_latency < 0.35
+    assert any("event: progress" in m for m in received)
+    assert "event: complete" in received[-1]
+
+
 def test_progress_reports_completed_track_weights_instead_of_request_groups(tmp_path):
     # The real backend double exercises cache handling without any live API requests.
     from crate_digger.judging.questions import FIT

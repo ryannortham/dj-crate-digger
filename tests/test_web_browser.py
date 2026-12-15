@@ -126,6 +126,8 @@ def mock_routes(
                     else {},
                     "error": None,
                 }
+            elif path.startswith("/api/runs/") and path.endswith("/events"):
+                status, body = 503, {"detail": "SSE unavailable in mock"}
             else:
                 raise AssertionError(f"Unexpected API request: {path}")
             request.fulfill(status=status, json=body)

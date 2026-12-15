@@ -60,6 +60,12 @@ def library_page(tmp_path, browser_page):
             if url.path.startswith("/assets/"):
                 fulfil_web_asset(request)
                 return
+            if url.path.startswith("/api/runs/") and url.path.endswith("/events"):
+                # Synchronous TestClient buffers SSE until completion, blocking concurrent page requests.
+                request.fulfill(
+                    status=503, json={"detail": "SSE unavailable in synchronous fixture"}
+                )
+                return
             response = client.request(
                 request.request.method,
                 url.path + (f"?{url.query}" if url.query else ""),
@@ -213,16 +219,20 @@ def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_p
     expect(page.locator(".track-row")).to_have_count(12)
     expect(page.locator("#count")).to_have_count(0)
     page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
-    expect(page.locator(".track-row")).to_have_count(62)
-    selected = expected[35]
+    expect(page.locator(".track-row")).to_have_count(37)
+    selected = expected[15]
     page.locator(f'[data-track-id="{selected["track_id"]}"]').click()
     with page.expect_response(lambda r: r.url.endswith(f"/tracks/{selected['track_id']}/review")):
         page.locator(f'[data-outcome-track-id="{selected["track_id"]}"] .review-down').click()
     expect(page.locator(f'[data-track-id="{selected["track_id"]}"]')).to_have_count(1)
-    expect(page.locator(".track-row")).to_have_count(62)
+    expect(page.locator(".track-row")).to_have_count(37)
     expect(page.locator("#count")).to_have_count(0)
-    with page.expect_response(lambda r: "/api/queue?limit=112&offset=0" in r.url):
+    with page.expect_response(lambda r: "/api/queue?limit=62&offset=0" in r.url):
         page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
+    expect(page.locator(".track-row")).to_have_count(62)
+    page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
+    expect(page.locator(".track-row")).to_have_count(87)
+    page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
     expect(page.locator(".track-row")).to_have_count(110)
     assert page.locator(".track-select").evaluate_all(
         "nodes => nodes.map(n => Number(n.dataset.trackId))"
