@@ -167,7 +167,7 @@ def test_touch_workspace_rotation(web_browser, preview_origin):
     page.reload()
     check_phone_brand(page)
     page.set_viewport_size({"width": 1024, "height": 768})
-    page.wait_for_function("document.querySelector('#inspector-panel')?.clientWidth >= 256")
+    page.wait_for_function("() => document.querySelector('#inspector-panel')?.clientWidth >= 256")
     expect(page.locator("#toggle-detail")).to_have_attribute("aria-expanded", "true")
 
 
