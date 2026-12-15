@@ -120,7 +120,7 @@
   }
   html:has(.app-shell),
   body:has(.app-shell) {
-    overflow: hidden;
+    overflow: clip;
     overscroll-behavior: none;
   }
   body:has(.app-shell) {
@@ -265,7 +265,7 @@ body {
   inset: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: clip;
   overscroll-behavior: none;
 }
 .topbar {
@@ -459,6 +459,7 @@ main {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   overscroll-behavior-y: none;
   background: var(--background);
   padding: var(--page-top-inset) var(--workspace-gutter) 48px;
@@ -2663,6 +2664,7 @@ main:has(#workspace[data-view="dig"]) {
     --bar-background: var(--background);
     flex: 1;
     min-height: 0;
+    overflow: clip;
     display: flex;
     flex-direction: column;
   }
@@ -2670,6 +2672,7 @@ main:has(#workspace[data-view="dig"]) {
     flex: 1;
     min-height: 0;
     height: auto;
+    overflow: clip;
   }
   .main-panel {
     --page-top-inset: 22px;
