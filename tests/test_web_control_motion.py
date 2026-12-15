@@ -79,6 +79,7 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
     expect(group).to_have_accessible_description(
         "Use 20% of searches to explore less familiar artists from your collection."
     )
+    page.wait_for_function("!document.querySelector('.loading-transition-snapshot')")
     shared_timing(page.locator(".setting-choice"))
     page.route(
         "**/api/settings",
@@ -91,6 +92,7 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
     expect(explore).to_be_checked()
 
     page.get_by_role("tab", name="Connections", exact=True).click()
+    page.wait_for_function("!document.querySelector('.loading-transition-snapshot')")
 
     shared_timing(page.locator('[data-slot="input"]'))
     shared_timing(page.locator('[data-slot="switch"]'))
