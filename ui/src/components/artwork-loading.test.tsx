@@ -84,7 +84,10 @@ it("keeps the branded not-found artwork behind the spinner for covers and portra
     expect(artwork).toHaveAttribute("data-artwork", "loading");
     expect(artwork.style.getPropertyValue("--art-hue")).toBe("");
     expect(artwork.textContent).toBe("");
-    expect(artwork.querySelector(".artwork-fallback-mark")).not.toBeNull();
+    expect(artwork.querySelector(".artwork-fallback-mark")).toHaveAttribute(
+      "viewBox",
+      "-0.806142 0.386246 21.333333 21.333333",
+    );
     expect(artwork.querySelector(".artwork-spinner")).not.toBeNull();
   }
 });

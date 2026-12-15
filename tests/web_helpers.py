@@ -100,7 +100,7 @@ def check_phone_brand(screen, *, centre=30, interactive=True):
             blocked: blocked.map(el => el.ariaLabel || el.textContent || el.tagName),
         };
     }""")
-    assert metrics["size"] == [20, 20], metrics
+    assert metrics["size"] == [28, 28], metrics
     assert metrics["target"] == ([44, 44] if interactive else None), metrics
     assert metrics["inBounds"], metrics
     assert abs(metrics["inset"] - 16) < 1, metrics

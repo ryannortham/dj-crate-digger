@@ -38,12 +38,22 @@ export function ScreenBrandMark({
   );
 }
 
-export function BrandMark({ className }: { className: string }) {
+export function BrandMark({
+  className,
+  centered = false,
+}: {
+  className: string;
+  centered?: boolean;
+}) {
   return (
     <svg
       aria-hidden="true"
       className={className}
-      viewBox="0 0 20.913438 20.913438"
+      viewBox={
+        centered
+          ? "-0.806142 0.386246 21.333333 21.333333"
+          : "0 0 20.913438 20.913438"
+      }
     >
       <use href={`${favicon}#mark`} />
     </svg>

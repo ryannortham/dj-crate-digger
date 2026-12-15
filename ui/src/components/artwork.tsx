@@ -52,7 +52,7 @@ export function PlayingArtwork({ track }: { track: Track }) {
     <div className="playing-art">
       <Cover track={track} className="hero-cover" />
       <div className="record-sleeve" aria-hidden="true">
-        <BrandMark className="playing-art-mark" />
+        <BrandMark centered className="playing-art-mark" />
       </div>
     </div>
   );
@@ -121,7 +121,7 @@ export const Artwork = memo(function Artwork({
         data-artwork={ready ? "ready" : loading ? "loading" : "missing"}
       >
         <span className="artwork-fallback">
-          <BrandMark className="artwork-fallback-mark" />
+          <BrandMark centered className="artwork-fallback-mark" />
         </span>
         {source && (
           <img
