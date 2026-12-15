@@ -229,9 +229,9 @@ def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_p
     expect(page.locator("#count")).to_have_count(0)
     with page.expect_response(lambda r: "/api/queue?limit=62&offset=0" in r.url):
         page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
-    expect(page.locator(".track-row")).to_have_count(62)
+    expect(page.locator(".track-row")).to_have_count(63)
     page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
-    expect(page.locator(".track-row")).to_have_count(87)
+    expect(page.locator(".track-row")).to_have_count(88)
     page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
     expect(page.locator(".track-row")).to_have_count(110)
     assert page.locator(".track-select").evaluate_all(

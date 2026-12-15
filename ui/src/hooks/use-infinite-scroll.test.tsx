@@ -45,6 +45,7 @@ function List({
   isError = false,
   onLoad,
   rootMargin,
+  waitForScroll,
   disconnectOnIntersect,
   scope,
 }: {
@@ -54,6 +55,7 @@ function List({
   isError?: boolean;
   onLoad: () => unknown;
   rootMargin?: string;
+  waitForScroll?: boolean;
   disconnectOnIntersect?: boolean;
   scope?: string;
 }) {
@@ -65,6 +67,7 @@ function List({
     isError,
     onLoad,
     rootMargin,
+    waitForScroll,
     disconnectOnIntersect,
     scope,
   });
@@ -82,7 +85,7 @@ it("observes only while loading is allowed and cleans up on disable/unmount", ()
   const first = observers[0];
   expect(first.options).toEqual({
     root: view.container.querySelector("main"),
-    rootMargin: "0px 0px 400px 0px",
+    rootMargin: "0px 0px 600px 0px",
   });
   act(() => first.notify(false));
   expect(onLoad).not.toHaveBeenCalled();
@@ -128,4 +131,29 @@ it("does not observe exhausted, fetching or failed lists", () => {
   view.rerender(<List onLoad={onLoad} isError />);
   expect(observers).toHaveLength(0);
   expect(onLoad).not.toHaveBeenCalled();
+});
+
+it("defers the expanded prefetch margin on initial pages until the user scrolls", () => {
+  const onLoad = vi.fn();
+  const view = render(<List onLoad={onLoad} waitForScroll scope="queue" />);
+  const main = view.container.querySelector("main")!;
+  expect(observers).toHaveLength(1);
+  expect(observers[0].options.rootMargin).toBe("0px");
+
+  act(() => {
+    main.scrollTop = 12;
+    main.dispatchEvent(new Event("scroll"));
+  });
+  expect(observers).toHaveLength(2);
+  expect(observers[0].disconnect).toHaveBeenCalledOnce();
+  expect(observers[1].options.rootMargin).toBe("0px 0px 600px 0px");
+
+  view.rerender(<List onLoad={onLoad} waitForScroll scope="reviewed" />);
+  expect(observers).toHaveLength(3);
+  expect(observers[2].options.rootMargin).toBe("0px 0px 600px 0px");
+
+  main.scrollTop = 0;
+  view.rerender(<List onLoad={onLoad} waitForScroll scope="downloads" />);
+  expect(observers).toHaveLength(4);
+  expect(observers[3].options.rootMargin).toBe("0px");
 });

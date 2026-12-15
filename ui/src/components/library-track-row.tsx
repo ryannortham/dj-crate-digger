@@ -337,20 +337,27 @@ export function LibraryTrackSkeleton({
   mobile = false,
   dateHeading = "Last played",
   actionHeading = "Review",
+  count = 6,
+  showHeading = true,
+  label = "Preparing your tracks",
 }: {
   mobile?: boolean;
   dateHeading?: string;
   actionHeading?: string;
+  count?: number;
+  showHeading?: boolean;
+  label?: string;
 }) {
   if (mobile)
     return (
       <MobilePanel
         variant="stack"
         role="status"
-        aria-label="Preparing your tracks"
+        aria-label={label}
         className="track-skeleton"
       >
-        {Array.from({ length: 6 }, (_, index) => (
+        <span className="sr-only">{label}…</span>
+        {Array.from({ length: count }, (_, index) => (
           <MediaCard
             layout="cover"
             loading
@@ -361,18 +368,16 @@ export function LibraryTrackSkeleton({
       </MobilePanel>
     );
   return (
-    <div
-      role="status"
-      aria-label="Preparing your tracks"
-      className="track-skeleton"
-    >
-      <span className="sr-only">Preparing your tracks…</span>
-      <LibraryTrackHeading
-        aria-hidden="true"
-        dateHeading={dateHeading}
-        actionHeading={actionHeading}
-      />
-      {Array.from({ length: 6 }, (_, index) => (
+    <div role="status" aria-label={label} className="track-skeleton">
+      <span className="sr-only">{label}…</span>
+      {showHeading && (
+        <LibraryTrackHeading
+          aria-hidden="true"
+          dateHeading={dateHeading}
+          actionHeading={actionHeading}
+        />
+      )}
+      {Array.from({ length: count }, (_, index) => (
         <div
           className="track-row-skeleton pointer-events-none"
           aria-hidden="true"

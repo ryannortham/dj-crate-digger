@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 
 /** Observe a list's sentinel while its next page is safe to request. */
 export function useInfiniteScroll(
@@ -10,7 +10,8 @@ export function useInfiniteScroll(
     isError = false,
     onLoad,
     rootRef,
-    rootMargin = "0px 0px 400px 0px",
+    rootMargin = "0px 0px 600px 0px",
+    waitForScroll = false,
     disconnectOnIntersect = true,
     scope,
   }: {
@@ -22,12 +23,42 @@ export function useInfiniteScroll(
     onLoad: () => unknown;
     rootRef?: RefObject<HTMLElement | null>;
     rootMargin?: string;
+    waitForScroll?: boolean;
     disconnectOnIntersect?: boolean;
   },
 ) {
+  const [scrolledScope, setScrolledScope] = useState<string | null>(null);
+  const currentScope = scope ?? "";
+  const scrolled = scrolledScope === currentScope;
+
+  useEffect(() => {
+    if (!enabled || !hasNextPage || !waitForScroll || scrolled) return;
+    const element = sentinel.current;
+    const root = (rootRef ? rootRef.current : element)?.closest("main");
+    if (!root || root.scrollTop > 0) return;
+    const onScroll = () => {
+      if (root.scrollTop > 0) setScrolledScope(currentScope);
+    };
+    root.addEventListener("scroll", onScroll, { passive: true });
+    return () => root.removeEventListener("scroll", onScroll);
+  }, [
+    sentinel,
+    rootRef,
+    enabled,
+    hasNextPage,
+    waitForScroll,
+    scrolled,
+    currentScope,
+  ]);
+
   useEffect(() => {
     const element = sentinel.current;
     if (!enabled || !hasNextPage || isFetching || isError || !element) return;
+    const root = (rootRef ? rootRef.current : element)?.closest("main");
+    const activeMargin =
+      waitForScroll && !scrolled && (root?.scrollTop ?? 0) === 0
+        ? "0px"
+        : rootMargin;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
@@ -36,8 +67,8 @@ export function useInfiniteScroll(
         }
       },
       {
-        root: (rootRef ? rootRef.current : element)?.closest("main"),
-        rootMargin,
+        root,
+        rootMargin: activeMargin,
       },
     );
     observer.observe(element);
@@ -50,6 +81,8 @@ export function useInfiniteScroll(
     isError,
     onLoad,
     rootRef,
+    waitForScroll,
+    scrolled,
     rootMargin,
     disconnectOnIntersect,
     scope,

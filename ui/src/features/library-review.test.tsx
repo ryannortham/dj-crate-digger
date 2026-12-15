@@ -167,7 +167,7 @@ it.each(["up", "down", "dismiss"] as const)(
   },
 );
 
-it("requests 15 reviewed tracks initially and 50 on continuation", async () => {
+it("requests 15 reviewed tracks initially and 25 on continuation", async () => {
   const firstPage = Array.from({ length: 15 }, (_, index) => ({
     track_id: index + 1,
     artist: "Producer",
@@ -177,7 +177,7 @@ it("requests 15 reviewed tracks initially and 50 on continuation", async () => {
   const fetch = vi.fn((url: string) => {
     if (url.startsWith("/api/tracks/reviewed?limit=15&offset=0"))
       return Promise.resolve(Response.json({ items: firstPage, total: 40 }));
-    if (url.startsWith("/api/tracks/reviewed?limit=50&offset=15"))
+    if (url.startsWith("/api/tracks/reviewed?limit=25&offset=15"))
       return Promise.resolve(
         Response.json({
           items: [
@@ -208,7 +208,7 @@ it("requests 15 reviewed tracks initially and 50 on continuation", async () => {
   ).toBe(true);
   expect(
     fetch.mock.calls.some(([url]) =>
-      String(url).startsWith("/api/tracks/reviewed?limit=50&offset=15"),
+      String(url).startsWith("/api/tracks/reviewed?limit=25&offset=15"),
     ),
   ).toBe(true);
   expect(result.current.tracks).toHaveLength(16);

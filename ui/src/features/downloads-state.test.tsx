@@ -90,7 +90,7 @@ it("uses recorded download receipts to explain each trace stage", () => {
   expect(waiting[3].detail).not.toContain("verified");
 });
 
-it("prefetches 15 downloads initially and requests 50 on continuation", async () => {
+it("prefetches 15 downloads initially and requests 25 on continuation", async () => {
   queryClient.clear();
   const firstPage = Array.from({ length: 15 }, (_, index) => ({
     track_id: index + 1,
@@ -116,6 +116,6 @@ it("prefetches 15 downloads initially and requests 50 on continuation", async ()
     getNextPageParam: options.getNextPageParam,
   });
   expect(vi.mocked(api)).toHaveBeenCalledWith(
-    "/api/downloads?tab=on-deck&limit=50&offset=15&",
+    "/api/downloads?tab=on-deck&limit=25&offset=15&",
   );
 });
