@@ -17,21 +17,26 @@
   },
   "services": {
     "crate-digger": {
+      "cap_drop": [
+        "ALL"
+      ],
       "container_name": "crate-digger",
       "environment": {
-        "FORWARDED_ALLOW_IPS": "${CRATE_DIGGER_TRUSTED_PROXIES:-127.0.0.1,::1}",
+        "CRATE_DIGGER_TRUSTED_PROXIES": "${CRATE_DIGGER_TRUSTED_PROXIES:-127.0.0.1,::1}",
         "TZ": "Australia/Melbourne"
       },
-      "image": "ghcr.io/ryannortham/dj-crate-digger@sha256:23bb8acf84ae2462278dcaf3078b83e145b60189b43280968ca2fcac50f5ddde",
+      "image": "ghcr.io/ryannortham/dj-crate-digger@sha256:bc84870ec82bbd90260166c21d47feebd4f4efbb41bf7411cbe8c5d726c31c9d",
       "init": true,
       "labels": {
         "wud.watch": "false",
-        "org.opencontainers.image.revision": "9fe9d3c96c7bdfeb9d91c01308b4e39fcb550566"
+        "org.opencontainers.image.revision": "37a4e723f28a847a3bfc878c3b1c5ed0f4e7ceb5"
       },
+      "mem_limit": "4g",
       "networks": {
         "caddy_default": null,
         "hermes_default": null
       },
+      "pids_limit": 512,
       "ports": [
         "127.0.0.1:${CRATE_DIGGER_PORT:-8000}:8000"
       ],
