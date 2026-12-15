@@ -50,6 +50,7 @@
   --motion-content: 160ms;
   --motion-panel: 200ms;
   --motion-progress: 600ms;
+  --motion-watermark: 2400ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   view-transition-name: none;
   --workspace-gutter: --spacing(7);
@@ -427,6 +428,7 @@ body {
   min-width: 0;
 }
 .main-panel {
+  position: relative;
   --page-top-inset: 28px;
   --workspace-search-width: min(24rem, max(0px, calc(100vw - 40rem)));
   display: flex;
@@ -2437,6 +2439,58 @@ main:has(#workspace[data-view="dig"]) {
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+}
+/* Keep the workspace and its header mounted while the first region loads.
+   The mark sits outside the scrollport and never covers navigation or playback. */
+.page-watermark {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: clamp(4rem, 12cqi, 6rem);
+  aspect-ratio: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-content) var(--ease-standard);
+}
+.page-watermark svg {
+  opacity: 0.12;
+}
+:is(.main-panel:has(main [data-page-loading]), .owner-entry[data-page-loading])
+  > .page-watermark {
+  opacity: 1;
+  transition-delay: var(--motion-fast);
+
+  @starting-style {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    svg {
+      animation: watermark-pulse var(--motion-watermark) ease-in-out infinite;
+    }
+  }
+}
+@keyframes watermark-pulse {
+  0%,
+  100% {
+    opacity: 0.08;
+  }
+  50% {
+    opacity: 0.16;
+  }
+}
+.loading-transition[data-page-loading] > .loading-transition-content,
+.workspace-panels:has(.main-panel [data-page-loading])
+  :is(.player-content[aria-hidden="true"], #detail[aria-busy="true"]),
+.main-panel:has([data-page-loading]) [data-overview-pending="true"],
+.workspace-panels:has(.main-panel [data-page-loading])
+  [data-overview-pending="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-watermark {
+    transition: none;
+  }
 }
 .loading-transition {
   position: relative;

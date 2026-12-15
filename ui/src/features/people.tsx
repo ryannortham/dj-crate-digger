@@ -313,13 +313,7 @@ function ProfileSectionsSkeleton({
     </div>
   );
 }
-function ProfileSkeleton({
-  onBack,
-  person,
-}: {
-  onBack: () => void;
-  person?: Person;
-}) {
+function ProfileSkeleton({ person }: { person?: Person }) {
   const alignCards = useAlignedMediaCards();
   const compact = useMobile();
   if (compact)
@@ -372,15 +366,6 @@ function ProfileSkeleton({
           ) : (
             <Skeleton className="profile-hero-image" />
           )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="profile-back"
-            aria-label="Back"
-            onClick={onBack}
-          >
-            <ArrowLeft />
-          </Button>
           <div
             className="profile-hero-identity w-full"
             aria-hidden={person ? undefined : true}
@@ -1347,16 +1332,17 @@ function Profile({
           </header>
         </WorkspaceHeader>
       )}
-      {!compact && query.error && !person && (
+      {!compact && !headerPerson && (
         <Button variant="ghost" aria-label="Back" onClick={onBack}>
           <ArrowLeft />
           Back
         </Button>
       )}
       <LoadingTransition
+        page
         loading={query.isPending && !summary}
         className="profile-fill-transition"
-        fallback={<ProfileSkeleton onBack={onBack} />}
+        fallback={<ProfileSkeleton />}
       >
         {query.error && !person ? (
           <RetryState retry={() => void query.refetch()} />
@@ -1555,6 +1541,7 @@ export function People({
       </p>
       <DigSelectionError selection={digSelection} />
       <LoadingTransition
+        page
         loading={query.isPending}
         fallback={<PeopleSkeleton />}
       >

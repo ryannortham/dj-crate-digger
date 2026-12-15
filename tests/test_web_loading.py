@@ -20,6 +20,19 @@ def _check_track_loading(page, width, view, playable):
         page.goto(f"http://crate.test/?view={view}")
     loading = page.get_by_role("status", name="Preparing your tracks", exact=True)
     expect(loading).to_be_visible()
+    mark = page.locator(".main-panel > .page-watermark")
+    expect(mark).to_have_css("opacity", "1")
+    expect(mark.locator("svg")).to_have_css("opacity", "0.12")
+    assert mark.evaluate("""mark => {
+        const box = mark.getBoundingClientRect();
+        const panel = mark.parentElement.getBoundingClientRect();
+        return Math.abs(box.x + box.width / 2 - panel.x - panel.width / 2) < 1
+            && Math.abs(box.y + box.height / 2 - panel.y - panel.height / 2) < 1
+            && Math.abs(box.width - box.height) < 1;
+    }""")
+    if width != 390:
+        expect(page.locator(".player-content")).to_have_css("opacity", "0")
+        expect(page.locator("#detail")).to_have_css("opacity", "0")
     filters = filter_controls(page, "tracks")
     row = loading.locator(".track-row-skeleton").first
     columns = row.evaluate("el => getComputedStyle(el).gridTemplateColumns")
@@ -70,6 +83,7 @@ def _check_track_loading(page, width, view, playable):
             }
         )
     expect(loading).to_have_count(0)
+    expect(mark).to_have_css("opacity", "0")
     expect(page.locator(".track-title strong").first).to_have_text("Discovery")
     for control in filters:
         expect(control).to_be_enabled()

@@ -13,16 +13,20 @@ export function LoadingTransition({
   children,
   className,
   inline = false,
+  page = false,
 }: {
   loading: boolean;
   fallback: ReactNode;
   children: ReactNode;
   className?: string;
   inline?: boolean;
+  /** The main content of a screen, before any data has arrived. */
+  page?: boolean;
 }) {
   const host = useRef<HTMLElement>(null);
   const content = useRef<HTMLElement>(null);
   const wasLoading = useRef(loading);
+  const firstLoad = useRef(loading);
   const snapshot = useRef<HTMLElement | null>(null);
   const active = useRef<{
     animations: Animation[];
@@ -45,10 +49,17 @@ export function LoadingTransition({
     if (loading) {
       cleanup();
       wasLoading.current = true;
-      snapshot.current = element.cloneNode(true) as HTMLElement;
-      return;
+      // Reserve the actual layout, even when the watermark replaces it.
+      // Later filter changes and retries use the ordinary region skeleton.
+      const waiting = page && firstLoad.current;
+      if (waiting) container.dataset.pageLoading = "";
+      snapshot.current = element.cloneNode(!waiting) as HTMLElement;
+      return () => {
+        delete container.dataset.pageLoading;
+      };
     }
 
+    firstLoad.current = false;
     const outgoing = snapshot.current;
     const shouldAnimate = wasLoading.current && outgoing !== null;
     wasLoading.current = false;
@@ -105,7 +116,7 @@ export function LoadingTransition({
       delete container.dataset.loadingTransition;
     };
     void Promise.allSettled([fadeOut.finished, fadeIn.finished]).then(finish);
-  }, [loading, inline]);
+  }, [loading, inline, page]);
 
   useLayoutEffect(
     () => () => {

@@ -196,6 +196,7 @@ export function Discovery() {
     );
   return (
     <LoadingTransition
+      page
       loading={settings.isPending && integrations.isPending}
       fallback={
         <Loading text="Loading settings…">

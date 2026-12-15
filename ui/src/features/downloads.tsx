@@ -408,6 +408,7 @@ export function Downloads({
       {mobile && progress}
       <TabsContent value={tab} id="workspace" className="downloads-list">
         <LoadingTransition
+          page={!shown.length}
           loading={query.isPending}
           fallback={
             <LibraryTrackSkeleton
@@ -696,7 +697,11 @@ function DownloadProgress({
   if (collapsed && !submitting) return null;
   return (
     <MobilePanel variant="stack" asChild>
-      <section className="dig-run-panel" aria-label="Downloads overview">
+      <section
+        className="dig-run-panel"
+        aria-label="Downloads overview"
+        data-overview-pending={loading}
+      >
         {!mobile && (
           <>
             <header className="detail-heading dig-run-heading">

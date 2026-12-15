@@ -909,6 +909,7 @@ export function TrackList({
   );
   const renderTracks = () => (
     <LoadingTransition
+      page
       loading={library.listPending && !library.error}
       fallback={
         <div id="tracks" ref={root} aria-label="Tracks" aria-busy="true">

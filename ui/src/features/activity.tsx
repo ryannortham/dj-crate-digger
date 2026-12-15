@@ -500,6 +500,7 @@ export function Activity({ onConnections }: ConnectionNavigation) {
         onEnabledChange={setEnabled}
       />
       <LoadingTransition
+        page
         loading={runs.isPending}
         fallback={
           <Loading text="Loading logs…">

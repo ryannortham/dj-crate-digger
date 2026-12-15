@@ -1053,6 +1053,7 @@ function RecentSearches({
   const renderSearchHistory = () => (
     <div className="dig-history">
       <LoadingTransition
+        page
         loading={query.isPending}
         fallback={
           <Loading text="Loading dig history…">
@@ -1145,6 +1146,7 @@ function RecentSearches({
         createPortal(
           <LoadingTransition
             loading={query.isPending}
+            page
             fallback={<DigSidebarSkeleton history />}
           >
             {details}
@@ -2299,6 +2301,7 @@ export function Dig({
       )}
       <TabsContent value="next">
         <LoadingTransition
+          page
           loading={query.isPending}
           fallback={
             <Loading text="Loading your next dig…">
@@ -2311,6 +2314,7 @@ export function Dig({
       </TabsContent>
       <TabsContent value="history">
         <LoadingTransition
+          page
           loading={query.isPending}
           fallback={
             <Loading text="Loading your next dig…">
@@ -2327,6 +2331,7 @@ export function Dig({
         createPortal(
           <LoadingTransition
             loading={query.isPending}
+            page
             fallback={<DigSidebarSkeleton history={tab === "history"} />}
           >
             {data && tab === "next" ? renderDigRun() : null}

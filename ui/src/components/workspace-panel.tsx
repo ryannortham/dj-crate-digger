@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ScreenBrandMark } from "@/components/brand-mark";
+import { PageWatermark, ScreenBrandMark } from "@/components/brand-mark";
 
 import type { Track } from "@/lib/types";
 type OpenTrack = (track: Track, items: Track[]) => void;
@@ -28,6 +28,7 @@ export function WorkspacePanel({
           <ScreenBrandMark />
         </div>
         <TrackDetails value={openTrack}>{children}</TrackDetails>
+        <PageWatermark />
       </div>
     </HeaderTarget>
   );

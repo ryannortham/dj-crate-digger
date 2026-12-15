@@ -331,6 +331,18 @@ def test_loading_transition_crossfades_with_shared_tokens(browser_page):
             expect(page.get_by_role("status", name="Loading artists")).to_be_visible()
             page.wait_for_function("!document.activeViewTransition")
             assert pending
+            mark = page.locator(".main-panel > .page-watermark")
+            expect(mark).to_have_css("opacity", "1")
+            expect(mark).to_have_attribute("aria-hidden", "true")
+            expect(mark).to_have_css("pointer-events", "none")
+            expect(mark.locator("svg")).to_have_css(
+                "animation-name", "none" if reduced else "watermark-pulse"
+            )
+            expect(page.locator("[data-page-loading] > .loading-transition-content")).to_have_css(
+                "opacity", "0"
+            )
+            expect(page.locator(".workspace-header")).to_be_visible()
+            expect(page.locator("#playing strong")).to_have_text("Discovery")
 
             page.evaluate("""() => {
                 window._loadingAnimations = [];
@@ -374,6 +386,8 @@ def test_loading_transition_crossfades_with_shared_tokens(browser_page):
             page.wait_for_function("!document.querySelector('.loading-transition-snapshot')")
             page.evaluate("window._stopSampling = true")
             animations = page.evaluate("window._loadingAnimations")
+            expect(mark).to_have_css("opacity", "0")
+            expect(page.locator("main [data-page-loading]")).to_have_count(0)
 
             if reduced:
                 assert not animations

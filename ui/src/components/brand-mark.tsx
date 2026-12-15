@@ -38,6 +38,14 @@ export function ScreenBrandMark({
   );
 }
 
+export function PageWatermark() {
+  return (
+    <div className="page-watermark" aria-hidden="true">
+      <BrandMark centered className="size-full text-primary" />
+    </div>
+  );
+}
+
 export function BrandMark({
   className,
   centered = false,

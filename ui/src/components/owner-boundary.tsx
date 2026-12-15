@@ -1,6 +1,6 @@
 import { MobilePanel } from "@/components/screen";
 import { Eye, EyeOff } from "lucide-react";
-import { ScreenBrandMark } from "@/components/brand-mark";
+import { PageWatermark, ScreenBrandMark } from "@/components/brand-mark";
 import {
   useEffect,
   useRef,
@@ -129,6 +129,15 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
     }
   }
   if (state?.authenticated) return children;
+  if (!state && !error)
+    return (
+      <main className="owner-entry" data-page-loading="">
+        <span role="status" className="sr-only">
+          Connecting…
+        </span>
+        <PageWatermark />
+      </main>
+    );
   const feedback = error && (
     <Alert variant="destructive">
       <AlertDescription>{error}</AlertDescription>

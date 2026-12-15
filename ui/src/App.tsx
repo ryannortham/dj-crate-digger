@@ -148,7 +148,6 @@ import {
   isPlayable,
   adjacentPlayableTrack,
 } from "@/features/playback";
-import { Loading } from "@/components/shared";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { CompactSettings, SettingsIndex } from "@/features/compact-settings";
 import { useMedia } from "@/hooks/use-media";
@@ -969,21 +968,7 @@ function Workspace({
         />
       ) : (
         <div id="workspace" data-view={view}>
-          <Suspense
-            fallback={
-              <Loading text="Loading page…">
-                <div className="space-y-7">
-                  {[0, 1, 2].map((section) => (
-                    <div className="space-y-4" key={section}>
-                      <Skeleton className="h-6 w-40" />
-                      <Skeleton className="h-9 w-full max-w-xl" />
-                      <Skeleton className="h-9 w-full max-w-xl" />
-                    </div>
-                  ))}
-                </div>
-              </Loading>
-            }
-          >
+          <Suspense fallback={<PageWait text="Loading page…" />}>
             {view === "settings" ? (
               <SettingsIndex
                 navigate={navigate}
@@ -992,7 +977,7 @@ function Workspace({
                 )}
               />
             ) : pendingSetup() ? (
-              <Loading text="Checking your setup…" />
+              <PageWait text="Checking your setup…" />
             ) : view === "dig" && setup.data?.setup?.needed && !setupSkipped ? (
               <SetupPrompt
                 onConnections={() => navigate("connections")}
@@ -1642,6 +1627,19 @@ function Workspace({
     </PlaybackProvider>
   );
 }
+function PageWait({ text }: { text: string }) {
+  return (
+    <span
+      data-page-loading=""
+      className="sr-only"
+      role="status"
+      aria-label={text}
+    >
+      {text}
+    </span>
+  );
+}
+
 function Application() {
   const { view, person, navigate, backFromPerson } = useRoute();
   const [preset, setPreset] = useState<string[]>();
