@@ -180,14 +180,14 @@ const viewTitles: Record<View, string> = {
   activity: "Logs",
 };
 const navigation = [
-  ["dig", "New Dig", Pickaxe],
   ["queue", "Listen", ListMusic],
+  ["dig", "New Dig", Pickaxe],
   ["people", "Artists", Users],
   ["downloads", "Downloads", Download],
 ] as const;
 function readRoute() {
   const params = new URLSearchParams(location.search);
-  const requested = params.get("view") ?? pageState()?.landing;
+  const requested = params.get("view");
   const retiredSettingsView =
     requested === "tuning" || requested === "shortcuts";
   const view = retiredSettingsView ? "discovery" : requested;
@@ -197,22 +197,15 @@ function readRoute() {
   }
   return {
     view:
-      view && view in viewTitles
+      view && Object.hasOwn(viewTitles, view)
         ? (view as View)
-        : window.matchMedia(mobileQuery).matches
-          ? ("queue" as const)
-          : ("dig" as const),
+        : ("queue" as const),
     person: Number(params.get("person")) || undefined,
   };
 }
 function useRoute() {
   const lastTabs = useRef(new Map<View, string>());
-  const [route, setRoute] = useState(() => {
-    const initial = readRoute();
-    if (!new URLSearchParams(location.search).has("view"))
-      history.replaceState({ ...pageState(), landing: initial.view }, "");
-    return initial;
-  });
+  const [route, setRoute] = useState(readRoute);
   const commitRoute = useScreenTransition(route, setRoute);
   useEffect(() => {
     let frame: number;
@@ -819,12 +812,12 @@ function Workspace({
   }, [load, runs.run]);
   const renderBrand = () => (
     <a
-      href="?view=dig"
+      href="?view=queue"
       className="brand"
       aria-label="Crate Digger"
       onClick={(event) => {
         event.preventDefault();
-        openDig();
+        navigate("queue");
       }}
     >
       <BrandMark className="brand-logo size-5 text-primary" />

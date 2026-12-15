@@ -516,7 +516,9 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
 
 `crate-digger serve` exposes, on one port:
 
-- `/` – Library web app. Open the address printed by `serve`; the browser connects automatically. Review the current queue or revisit reviewed tracks, inspect where tracks were
+- `/` – Library web app. Open the address printed by `serve` to start in **Listen** on desktop or phone.
+  Select the Crate Digger logo in the desktop sidebar to return to **Listen**.
+  Review the current queue or revisit reviewed tracks, inspect where tracks were
   played, and use Like, Skip, Dislike and Undo. **New Dig** prepares sets and starts a dig run and shows its progress and result. The theme is remembered per device.
   On Deck shows the next automatic batch and manually added selectors immediately, then updates
   their cards as background searches finish. Reserve candidates stay hidden until a search finds

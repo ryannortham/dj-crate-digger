@@ -37,7 +37,7 @@ def settle(locator):
 def check_phone_navigation(page, *, downloads=False):
     """The bottom bar has three or four evenly spaced library destinations."""
     nav = page.get_by_role("navigation", name="Library")
-    labels = ["New Dig", "Listen", "Artists"]
+    labels = ["Listen", "New Dig", "Artists"]
     if downloads:
         labels.append("Downloads")
     expect(nav.get_by_role("button")).to_have_count(len(labels))

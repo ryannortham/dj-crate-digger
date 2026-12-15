@@ -86,7 +86,9 @@ def open_preview(page, preview_origin, *, remember=False):
         expect(page.get_by_role("checkbox")).to_be_checked()
     page.get_by_role("button", name="Sign in").click()
     expect(page.locator(".brand-logo use")).to_be_visible(timeout=15000)
-    page.get_by_role("button", name="Listen", exact=True).click()
+    expect(page.get_by_role("button", name="Listen", exact=True)).to_have_attribute(
+        "aria-current", "page"
+    )
 
 
 def test_remembered_login_survives_browser_restart(web_playwright, tmp_path, preview_origin):

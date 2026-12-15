@@ -5,7 +5,6 @@ type PageState = {
   from?: string;
   detailScroll?: number;
   folder?: { path: string; back?: string };
-  landing?: string;
   layers?: Record<string, string>;
   topLayer?: string;
 };
@@ -67,7 +66,7 @@ export function useTabBack(
   useEffect(() => {
     function restore() {
       const params = new URLSearchParams(location.search);
-      if ((params.get("view") ?? pageState()?.landing) === view)
+      if (params.get("view") === view)
         change(params.get("tab") === "history" ? "history" : initial);
     }
     window.addEventListener("popstate", restore);

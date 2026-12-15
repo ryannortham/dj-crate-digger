@@ -44,7 +44,7 @@ export class ErrorBoundary extends Component<Props, State> {
           {!scope && (
             <h1>
               <a
-                href="?view=dig"
+                href="?view=queue"
                 className="error-brand"
                 aria-label="Crate Digger"
               >

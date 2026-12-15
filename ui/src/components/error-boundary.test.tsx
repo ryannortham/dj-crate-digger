@@ -23,7 +23,7 @@ it("shows branded recovery with collapsed real diagnostics and no duplicate toas
   );
   expect(screen.getByRole("link", { name: "Crate Digger" })).toHaveAttribute(
     "href",
-    "?view=dig",
+    "?view=queue",
   );
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
     "Crate Digger",
