@@ -425,7 +425,7 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     local_audio(page)
     page.goto("http://crate.test/?view=downloads&tab=queue#token=fixture")
     page.get_by_role("button", name="Play Discovery 2", exact=True).click()
-    page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    page.wait_for_function("() => document.querySelector('audio').currentTime > 0")
     page.locator(".mini-identity").click()
     page.get_by_role("button", name="Play queue", exact=True).click()
     drawer = page.get_by_role("dialog", name="Play queue", exact=True)
@@ -435,7 +435,7 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     expect(drawer.get_by_role("button", name="Discovery 1 Producer", exact=True)).to_have_count(0)
     drawer.get_by_role("button", name="Discovery 3 Producer", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 3")
-    page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    page.wait_for_function("() => document.querySelector('audio').currentTime > 0")
     expect(drawer.get_by_role("button", name="Discovery 4 Producer", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
     page.locator("#close-detail").click()
@@ -443,7 +443,7 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     page.locator(".mini-identity").click()
     page.get_by_role("button", name="Next track", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 4")
-    page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    page.wait_for_function("() => document.querySelector('audio').currentTime > 0")
     expect(page.get_by_role("button", name="Next track", exact=True)).to_be_disabled()
 
 
@@ -606,7 +606,7 @@ def test_download_lists_automatically_load_all_pages(download_page):
     baseline = tabs.bounding_box()
     main.hover()
     page.mouse.wheel(0, 160)
-    page.wait_for_function("document.querySelector('main').scrollTop > 0")
+    page.wait_for_function("() => document.querySelector('main').scrollTop > 0")
     expect(tabs).to_be_in_viewport(ratio=1)
     assert tabs.bounding_box() == baseline
     page.mouse.wheel(0, -50)

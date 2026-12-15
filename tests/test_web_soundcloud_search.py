@@ -132,7 +132,7 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(browser_page, tmp
         page.get_by_role("button", name="Listen", exact=True).click()
         expect(page.locator(".track-row")).to_contain_text("That's Just Jazz!")
         page.get_by_role("button", name="Play", exact=True).click()
-        page.wait_for_function("document.querySelector('audio').currentTime > 0.1")
+        page.wait_for_function("() => document.querySelector('audio').currentTime > 0.1")
         expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
         expect(page.locator('svg[data-provider-logo="soundcloud"]')).to_be_visible()
         assert any("segment" in request.url.path for request in upstream)
