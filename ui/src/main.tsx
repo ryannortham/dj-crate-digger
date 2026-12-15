@@ -9,6 +9,13 @@ import "./styles.css";
 import "./features/compact-settings.css";
 import "./features/compact-listening.css";
 
+// iOS Safari ignores viewport user-scalable=no; block its pinch gesture events.
+const preventPinchZoom = (event: Event) => event.preventDefault();
+document.addEventListener("gesturestart", preventPinchZoom, { passive: false });
+document.addEventListener("gesturechange", preventPinchZoom, {
+  passive: false,
+});
+
 // Retire the former browser token storage; HTTP-only session cookies provide access.
 try {
   localStorage.removeItem("crate-digger-token");

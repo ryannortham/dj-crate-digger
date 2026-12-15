@@ -118,6 +118,10 @@
   #root {
     height: 100%;
   }
+  html,
+  body {
+    touch-action: pan-x pan-y;
+  }
   body {
     @apply bg-background text-foreground font-sans text-base antialiased;
     margin: 0;
