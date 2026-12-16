@@ -79,8 +79,12 @@ same variant. Desktop keeps its grid and sidebar layout.
   Pass the class from `actions` to the primary control, such as an `iconOnly`
   [`DigToggle`](../features/dig-toggle.tsx). Use `loading` on the same layout to
   reserve geometry without enabling actions.
-- Pass the same `mobile` flag to [`LibraryTrackRow`, `LibraryTrackHeading` and
-  `LibraryTrackSkeleton`](library-track-row.tsx). The mobile row uses
+- For lists of unknown length, use [`ListLoading`](shared.tsx) inside a
+  [`LoadingTransition`](loading-transition.tsx). Keep the section heading visible.
+  Use `page` for the initial watermark and place one indicator below existing
+  rows when fetching another page. Keep skeletons for fixed-size content.
+- Pass the same `mobile` flag to [`LibraryTrackRow` and
+  `LibraryTrackHeading`](library-track-row.tsx). The mobile row uses
   `MediaCard layout="cover"`. Pass `onPlay` for the artwork and `onSelect` for
   details. Use `actions` for an independent progress target and `footer` for
   full-width job details. Set `showVerdict={false}` where every row has the same
@@ -101,7 +105,7 @@ same variant. Desktop keeps its grid and sidebar layout.
 - Use [`MobileListRow`](mobile-list-row.tsx) for one navigation or playback button.
   Choose `variant="icon"` for Settings or `"cover"` for tracks. Supply `leading`,
   text as children and optional `trailing` information. Use `chevron={false}` for
-  direct actions. `MobileListRowSkeleton` accepts the same artwork variant.
+  direct actions.
 - For a native summary or Radix disclosure, put `data-mobile-trigger` on the
   existing trigger and pass its label, leading icon, subtitle and trailing status
   to `MobileRowContent`. Keep the disclosure chevron last so that it follows

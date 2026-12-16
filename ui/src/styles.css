@@ -1136,8 +1136,7 @@ main.library-view {
   font-size: clamp(28px, 5vw, 72px);
 }
 .list-heading,
-.track-row,
-.track-row-skeleton {
+.track-row {
   --track-leading-width: 146px;
   cursor: pointer;
   display: grid;
@@ -1163,10 +1162,6 @@ main.library-view {
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
-.track-row-skeleton .track-facts {
-  flex-wrap: nowrap;
-  overflow: hidden;
-}
 .track-providers {
   display: flex;
   align-items: center;
@@ -1179,8 +1174,7 @@ main.library-view {
 .column-track {
   padding-left: var(--track-leading-width);
 }
-.track-row,
-.track-row-skeleton {
+.track-row {
   border-radius: var(--radius-lg);
   padding: 7px var(--track-row-inset);
 }
@@ -1203,8 +1197,7 @@ main.library-view {
   align-items: center;
   min-width: 0;
 }
-.track-select,
-.track-select-skeleton {
+.track-select {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr);
   gap: 10px;
@@ -2796,8 +2789,7 @@ main:has(#workspace[data-view="dig"]) {
   .list-heading {
     display: none;
   }
-  .track-row,
-  .track-row-skeleton {
+  .track-row {
     padding: 10px var(--track-row-inset);
     grid-template-columns: minmax(0, 1fr) var(--review-actions-width);
     gap: 4px;
@@ -2805,8 +2797,7 @@ main:has(#workspace[data-view="dig"]) {
   .track-entry {
     grid-template-columns: 32px minmax(0, 1fr);
   }
-  .track-select,
-  .track-select-skeleton {
+  .track-select {
     grid-template-columns: 44px minmax(0, 1fr);
     gap: 9px;
   }
@@ -3975,7 +3966,8 @@ button.profile-track-select::after {
   transform: rotate(90deg);
 }
 
-.grouping-section-content:not([hidden]) {
+.grouping-section-content:not([hidden]),
+.grouping-section-content .loading-transition-content {
   display: grid;
   gap: --spacing(5);
 }
@@ -4341,7 +4333,7 @@ button.profile-track-select::after {
   }
 }
 @container track-list (max-width: 68rem) {
-  :is(.list-heading, .track-row, .track-row-skeleton) {
+  :is(.list-heading, .track-row) {
     grid-template-columns:
       minmax(0, 1fr) 7rem 7rem var(--date-column-width)
       var(--action-column, var(--review-actions-width));
@@ -4349,8 +4341,7 @@ button.profile-track-select::after {
   .column-set,
   .latest-set,
   .track-facts .dj-profile:nth-child(n + 3),
-  .track-facts .portrait-count,
-  .track-facts > [data-slot="skeleton"]:nth-child(n + 3) {
+  .track-facts .portrait-count {
     display: none;
   }
   .compact-portrait-count {
@@ -4358,17 +4349,16 @@ button.profile-track-select::after {
   }
 }
 @container track-list (max-width: 58rem) {
-  :is(.list-heading, .track-row, .track-row-skeleton) {
+  :is(.list-heading, .track-row) {
     --action-column: ;
   }
   .column-review,
-  .track-row .review-actions,
-  .track-row-skeleton .review-actions {
+  .track-row .review-actions {
     display: none;
   }
 }
 @container track-list (max-width: 52rem) {
-  :is(.list-heading, .track-row, .track-row-skeleton) {
+  :is(.list-heading, .track-row) {
     --track-leading-width: 100px;
   }
   .track-entry {
@@ -4379,7 +4369,7 @@ button.profile-track-select::after {
   }
 }
 @container track-list (max-width: 48rem) {
-  :is(.list-heading, .track-row, .track-row-skeleton) {
+  :is(.list-heading, .track-row) {
     grid-template-columns: minmax(0, 1fr) 7rem 7rem;
   }
   .last-seen,
@@ -4388,7 +4378,7 @@ button.profile-track-select::after {
   }
 }
 @container track-list (max-width: 36rem) {
-  :is(.list-heading, .track-row, .track-row-skeleton) {
+  :is(.list-heading, .track-row) {
     grid-template-columns: minmax(0, 1fr) 7rem;
   }
   .track-genre,

@@ -237,19 +237,9 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     loading = app_page.get_by_role("status", name="Loading artists", exact=True)
     expect(loading).to_be_visible()
     filters = filter_controls(app_page, "artists")
-    expect(loading.locator(".person-row")).to_have_count(6)
-    expect(loading.locator(".people-grid")).to_have_attribute("aria-hidden", "true")
-    card = loading.locator(".person-row").first
-    expect(card.locator(".person-identity")).to_be_hidden()
-    expect(card.locator(".person-genres")).to_be_hidden()
-    expect(card).to_have_attribute("data-media-card", "portrait")
-    expect(card.locator(".portrait-card-action")).to_be_visible()
-    expect(card.locator("button")).to_have_count(0)
-    expect(loading.locator(".person-row").nth(3)).to_be_in_viewport(ratio=1)
-    loading_height = card.bounding_box()["height"]
-    assert card.locator('[data-slot="skeleton"]').first.evaluate(
-        "el => parseFloat(getComputedStyle(el).animationDuration) < 0.001"
-    )
+    expect(app_page.locator(".person-row")).to_have_count(0)
+    expect(loading.locator("svg")).to_have_css("animation-name", "none")
+    assert loading.bounding_box()["height"] <= 44
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     held.pop().fulfill(
         json={
@@ -259,7 +249,7 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     )
     expect(loading).to_have_count(0)
     expect(app_page.locator(".portrait-card-summary")).to_contain_text("0 tracks")
-    assert abs(app_page.locator(".person-row").bounding_box()["height"] - loading_height) < 1
+    expect(app_page.locator(".person-row")).to_have_attribute("data-media-card", "portrait")
     for control in filters:
         expect(control).to_be_enabled()
     app_page.route(
@@ -293,9 +283,10 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
         section: app_page.locator(f".mobile-profile-heading .{section}").bounding_box()
         for section in ("portrait-card", "profile-details", "profile-facts", "profile-controls")
     }
-    expect(
-        app_page.get_by_role("status", name="Loading artist sections").locator(".profile-section")
-    ).to_have_count(3)
+    sections = app_page.get_by_role("status", name="Loading artist sections")
+    expect(sections.locator(".profile-section h3")).to_have_text(["Tracks", "Collection", "Sets"])
+    expect(sections.locator("[data-list-loading]")).to_have_count(3)
+    expect(sections.locator('[data-slot="skeleton"]')).to_have_count(0)
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     # Navigation remains available while a slow profile request is in flight.
     app_page.get_by_role("button", name="Back", exact=True).click()

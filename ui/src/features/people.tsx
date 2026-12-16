@@ -1,6 +1,5 @@
 import { ArtistGenreTags, GenreTagItems } from "@/components/artist-genre-tags";
 import { LoadingTransition } from "@/components/loading-transition";
-import { MobileListRowSkeleton } from "@/components/mobile-list-row";
 import { PhoneTrackRow } from "@/components/library-track-row";
 import { useOpenTrack, WorkspaceHeader } from "@/components/workspace-panel";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
@@ -21,7 +20,6 @@ import { requestArtwork } from "@/features/artwork-loader";
 import { MediaCard, type CardFact } from "@/components/media-card";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import "./people-loading.css";
 import "./compact-people.css";
 import { useMobile } from "@/hooks/use-mobile";
 import { TrackTitle } from "@/components/track-title";
@@ -68,7 +66,7 @@ import {
   MobilePanel,
   useScreenDialog,
 } from "@/components/screen";
-import { ExternalLink, Failure } from "@/components/shared";
+import { ExternalLink, Failure, ListLoading } from "@/components/shared";
 import { Portrait } from "@/components/artwork";
 import { ReviewActions, type LibraryState } from "./library";
 import { TrackPlaybackButton } from "./playback";
@@ -80,83 +78,55 @@ const profileSections = [
   ["collection", "Collection"],
   ["tracklists", "Sets"],
 ] as const;
-function GenreTagsSkeleton() {
-  return (
-    <ul className="profile-genre-tags" aria-hidden="true">
-      {["w-10", "w-16", "w-8", "w-16"].map((width, index) => (
-        <GenreTag key={index} asChild>
-          <li>
-            <Skeleton className={`h-4 ${width}`} />
-          </li>
-        </GenreTag>
-      ))}
-    </ul>
-  );
-}
-function artistFacts(person?: Person): CardFact[] {
+function artistFacts(person: Person): CardFact[] {
   return [
-    { label: "Collection", value: person?.collection_tracks ?? 0 },
-    { label: "Sets", value: person?.tracklists ?? 0 },
-    { label: "Liked", value: person?.liked_tracks ?? 0 },
-    ...(person
-      ? (person.search_waits ?? []).map((wait) => ({
-          label: "Cooldown until",
-          className: "person-search",
-          value: (
-            <Hint
-              content={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
-            >
-              <time dateTime={wait.until}>
-                {new Date(wait.until).toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                })}
-              </time>
-            </Hint>
-          ),
-        }))
-      : [{ label: "Cooldown until" }]),
+    { label: "Collection", value: person.collection_tracks ?? 0 },
+    { label: "Sets", value: person.tracklists ?? 0 },
+    { label: "Liked", value: person.liked_tracks ?? 0 },
+    ...(person.search_waits ?? []).map((wait) => ({
+      label: "Cooldown until",
+      className: "person-search",
+      value: (
+        <Hint
+          content={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
+        >
+          <time dateTime={wait.until}>
+            {new Date(wait.until).toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "short",
+            })}
+          </time>
+        </Hint>
+      ),
+    })),
   ];
 }
-function artistSupplementary(person?: Person) {
-  return {
-    content: person && (
-      <>
-        <ArtistAffinities
-          personId={person.person_id!}
-          initial={person.affinities}
-        />
-        {!!person.genre_tags?.length && (
-          <div className="person-genres">
-            <span className="text-muted-foreground">Genres:</span>
-            <ArtistGenreTags genres={person.genre_tags} />
-          </div>
-        )}
-      </>
-    ),
-    skeleton: (
-      <>
-        <ArtistAffinitiesSkeleton />
-        <div className="person-genres" aria-hidden="true">
-          <Skeleton className="h-3 w-12" />
-          <div className="person-genre-overflow">
-            <GenreTagsSkeleton />
-          </div>
+function artistSupplementary(person: Person) {
+  return (
+    <>
+      <ArtistAffinities
+        personId={person.person_id!}
+        initial={person.affinities}
+      />
+      {!!person.genre_tags?.length && (
+        <div className="person-genres">
+          <span className="text-muted-foreground">Genres:</span>
+          <ArtistGenreTags genres={person.genre_tags} />
         </div>
-      </>
-    ),
-  };
+      )}
+    </>
+  );
 }
 function profileTrackFacts(
   section: "recommendations" | "collection",
-  item?: Track,
+  item: Track,
 ) {
   const facts: CardFact[] =
     section === "recommendations"
       ? [
           {
             label: "Recommended",
-            value: item?.recommended_at && (
+            value: item.recommended_at && (
               <time dateTime={item.recommended_at}>
                 {dateLabel(item.recommended_at)}
               </time>
@@ -165,7 +135,7 @@ function profileTrackFacts(
           {
             label: "Reviewed",
             className: "profile-reviewed-date",
-            value: item?.reviewed_at && (
+            value: item.reviewed_at && (
               <time dateTime={item.reviewed_at}>
                 {dateLabel(item.reviewed_at)}
               </time>
@@ -173,20 +143,20 @@ function profileTrackFacts(
           },
         ]
       : [
-          { label: "Plays", value: item?.play_count },
+          { label: "Plays", value: item.play_count },
           {
             label: "Last played",
-            value: item?.last_played && dateLabel(item.last_played),
+            value: item.last_played && dateLabel(item.last_played),
           },
           {
             label: "Added",
-            value: item?.date_added && dateLabel(item.date_added),
+            value: item.date_added && dateLabel(item.date_added),
           },
         ];
   const metadata: CardFact[] = [
     {
       label: "Genre",
-      value: item?.genre && (
+      value: item.genre && (
         <ul className="profile-genre-tags" aria-label="Genre">
           <GenreTag asChild>
             <li>{item.genre}</li>
@@ -194,11 +164,10 @@ function profileTrackFacts(
         </ul>
       ),
     },
-    { label: "BPM", value: item?.bpm || null },
-    { label: "Key", value: item?.musical_key },
+    { label: "BPM", value: item.bpm || null },
+    { label: "Key", value: item.musical_key },
   ];
-  const visible = (row: CardFact) =>
-    !item || (row.value != null && row.value !== "");
+  const visible = (row: CardFact) => row.value != null && row.value !== "";
   return { facts: facts.filter(visible), metadata: metadata.filter(visible) };
 }
 function CollectionCount({ total }: { total: number }) {
@@ -210,107 +179,42 @@ function CollectionCount({ total }: { total: number }) {
   );
 }
 
-function PeopleSkeleton({
-  count = 6,
-  label = "Loading artists",
-}: {
-  count?: number;
-  label?: string;
-} = {}) {
-  const compact = useMobile();
-  return (
-    <div role="status" aria-label={label} className="people-loading">
-      <span className="sr-only">{label}…</span>
-      <MobilePanel variant="stack" className="people-grid" aria-hidden="true">
-        {Array.from({ length: count }, (_, index) => (
-          <MediaCard
-            layout={compact ? "portrait" : "artist"}
-            className={compact ? "person-row" : undefined}
-            key={index}
-            loading
-            facts={artistFacts()}
-            supplementary={artistSupplementary()}
-          />
-        ))}
-      </MobilePanel>
-    </div>
-  );
-}
-function ProfileSectionsSkeleton({
+function ProfileSectionsLoading({
   compact,
-  alignCards,
   label = "Loading artist sections",
 }: {
   compact: boolean;
-  alignCards?: (container: HTMLDivElement | null) => void;
   label?: string;
 }) {
-  if (compact)
-    return (
-      <MobilePanel
-        variant="stack"
-        role="status"
-        aria-label={label}
-        className="profile-sections"
-      >
-        <span className="sr-only">{label}…</span>
-        {profileSections.map(([section]) => (
-          <MobilePanel
-            key={section}
-            className="profile-section"
-            aria-hidden="true"
-          >
-            <Skeleton className="h-5 w-32" />
-            <MobileListRowSkeleton variant="cover" />
-          </MobilePanel>
-        ))}
-      </MobilePanel>
-    );
   return (
-    <div
+    <MobilePanel
+      variant="stack"
       role="status"
       aria-label={label}
-      ref={alignCards}
       className="profile-sections"
     >
       <span className="sr-only">{label}…</span>
-      {profileSections.map(([section]) => (
-        <div
-          key={section}
-          className={`profile-section profile-section-${section}`}
-          aria-hidden="true"
-        >
-          <div className="px-1 py-4">
-            <Skeleton className="h-6 w-40" />
-          </div>
-          <div className="profile-rows">
-            {[0, 1].map((row) =>
-              section === "tracklists" ? (
-                <Card key={row} className="profile-item-card">
-                  <Skeleton className="h-4 w-2/3" />
-                  <Skeleton className="h-3 w-1/3" />
-                </Card>
-              ) : (
-                <MediaCard
-                  key={row}
-                  loading
-                  layout={
-                    section === "recommendations"
-                      ? "recommendation"
-                      : "collection"
-                  }
-                  {...profileTrackFacts(section)}
-                />
-              ),
-            )}
-          </div>
-        </div>
-      ))}
-    </div>
+      {profileSections.map(([section]) => {
+        const title = profileSectionLabel(section, compact);
+        return (
+          <MobilePanel
+            key={section}
+            className={`profile-section profile-section-${section}`}
+            aria-hidden="true"
+          >
+            <h3
+              className={compact ? "font-semibold" : "px-1 py-4 font-semibold"}
+            >
+              {title}
+            </h3>
+            <ListLoading label={`Loading ${title}`} />
+          </MobilePanel>
+        );
+      })}
+    </MobilePanel>
   );
 }
-function ProfileSkeleton({ person }: { person?: Person }) {
-  const alignCards = useAlignedMediaCards();
+function ProfileSkeleton() {
   const compact = useMobile();
   if (compact)
     return (
@@ -322,9 +226,7 @@ function ProfileSkeleton({ person }: { person?: Person }) {
       >
         <MediaCard
           layout="portrait"
-          loading={!person}
-          person={person}
-          identity={person && <h1 id="person-heading">{person.name}</h1>}
+          loading
           summary={<Skeleton className="h-4 w-16" />}
           actions={(tile) => <Skeleton className={tile} />}
         />
@@ -341,42 +243,18 @@ function ProfileSkeleton({ person }: { person?: Person }) {
           <Skeleton className="h-4 w-24" />
           <ArtistAffinitiesSkeleton />
         </MobilePanel>
-        {profileSections.map(([section]) => (
-          <MobilePanel
-            key={section}
-            className="profile-section"
-            aria-hidden="true"
-          >
-            <Skeleton className="h-5 w-32" />
-            <MobileListRowSkeleton variant="cover" />
-          </MobilePanel>
-        ))}
+        <div aria-hidden="true">
+          <ProfileSectionsLoading compact />
+        </div>
       </MobilePanel>
     );
   return (
     <>
       <header className="profile-heading profile-loading">
         <div className="profile-portrait">
-          {person ? (
-            <Portrait person={person} className="profile-hero-image" />
-          ) : (
-            <Skeleton className="profile-hero-image" />
-          )}
-          <div
-            className="profile-hero-identity w-full"
-            aria-hidden={person ? undefined : true}
-          >
-            <div className="profile-links" aria-hidden="true">
-              <Skeleton className="size-9" />
-              <Skeleton className="size-9" />
-            </div>
-            {person ? (
-              <h1 id="person-heading" className="min-w-0 break-words">
-                {person.name}
-              </h1>
-            ) : (
-              <Skeleton className="h-8 w-40 max-w-full" />
-            )}
+          <Skeleton className="profile-hero-image" />
+          <div className="profile-hero-identity w-full" aria-hidden="true">
+            <Skeleton className="h-8 w-40 max-w-full" />
           </div>
         </div>
         <div className="profile-details" aria-hidden="true">
@@ -388,10 +266,6 @@ function ProfileSkeleton({ person }: { person?: Person }) {
               ))}
             </div>
             <Skeleton className="h-5 w-20" />
-          </div>
-          <div className="profile-genres">
-            <Skeleton className="my-1 h-3 w-16" />
-            <GenreTagsSkeleton />
           </div>
         </div>
         <div className="profile-facts" aria-hidden="true">
@@ -418,11 +292,7 @@ function ProfileSkeleton({ person }: { person?: Person }) {
           <ArtistAffinitiesSkeleton />
         </div>
       </header>
-      <ProfileSectionsSkeleton
-        compact={false}
-        alignCards={alignCards}
-        label="Loading artist profile"
-      />
+      <ProfileSectionsLoading compact={false} label="Loading artist profile" />
     </>
   );
 }
@@ -485,33 +355,6 @@ export function prefetchPeopleDirectory() {
 function getProfileRecommendations(id: number, role?: Role, offset = 0) {
   return api<Page<Track>>(
     `/api/people/${id}/recommendations?${new URLSearchParams({ ...(role ? { role } : {}), limit: String(profilePageSize), offset: String(offset) })}`,
-  );
-}
-function ProfileTracksSkeleton({
-  compact,
-  count = 2,
-  label = "Loading tracks",
-}: {
-  compact: boolean;
-  count?: number;
-  label?: string;
-}) {
-  return (
-    <div className="profile-rows" role="status" aria-label={label}>
-      <span className="sr-only">{label}…</span>
-      {Array.from({ length: count }, (_, row) =>
-        compact ? (
-          <MobileListRowSkeleton key={row} variant="cover" />
-        ) : (
-          <MediaCard
-            key={row}
-            loading
-            layout="recommendation"
-            {...profileTrackFacts("recommendations")}
-          />
-        ),
-      )}
-    </div>
   );
 }
 function PhoneTrackFacts({
@@ -824,7 +667,17 @@ function ProfileRows({
       cardCount={preview ? 3 : rows.length}
       cardScope={locationKey}
       className="profile-fill-transition"
-      fallback={<ProfileTracksSkeleton compact={compact} />}
+      fallback={
+        <ListLoading
+          label={
+            section === "tracklists"
+              ? "Loading sets"
+              : section === "collection"
+                ? "Loading collection"
+                : "Loading tracks"
+          }
+        />
+      }
     >
       {query.error && !query.data ? (
         <RetryState retry={() => void query.refetch()} />
@@ -844,11 +697,10 @@ function ProfileRows({
           )}
           {preview ? rows.slice(0, 3) : rows}
           <ProfileRowsFooter
-            compact={compact}
             preview={preview}
             total={total}
             hasNextPage={hasNextPage}
-            isFetching={isFetching}
+            isFetching={query.isFetchingNextPage}
             error={query.error}
             sentinel={sentinel}
             onShowAll={() => {
@@ -876,7 +728,6 @@ function profileSectionLabel(section: ProfileSection, compact: boolean) {
   return profileSections.find(([key]) => key === section)?.[1];
 }
 function ProfileRowsFooter({
-  compact,
   preview,
   total,
   hasNextPage,
@@ -886,7 +737,6 @@ function ProfileRowsFooter({
   onShowAll,
   onRetry,
 }: {
-  compact: boolean;
   preview: boolean;
   total: number;
   hasNextPage: boolean;
@@ -910,13 +760,7 @@ function ProfileRowsFooter({
       {error && <Failure error={error} retry={onRetry} />}
       {!preview && hasNextPage && (
         <div ref={sentinel} className="min-h-px">
-          {isFetching && !error && (
-            <ProfileTracksSkeleton
-              compact={compact}
-              count={2}
-              label="Loading more items"
-            />
-          )}
+          {isFetching && !error && <ListLoading label="Loading more items" />}
         </div>
       )}
     </>
@@ -1358,12 +1202,7 @@ function Profile({
               <LoadingTransition
                 loading={!person}
                 className="profile-fill-transition"
-                fallback={
-                  <ProfileSectionsSkeleton
-                    compact={compact}
-                    alignCards={alignCards}
-                  />
-                }
+                fallback={<ProfileSectionsLoading compact={compact} />}
               >
                 {person && (
                   <Accordion
@@ -1542,7 +1381,7 @@ export function People({
         loading={query.isPending}
         cardCount={people.length}
         cardScope={search}
-        fallback={<PeopleSkeleton />}
+        fallback={<ListLoading label="Loading artists" />}
       >
         {query.error && !query.data ? (
           <RetryState retry={() => void query.refetch()} />
@@ -1624,13 +1463,8 @@ export function People({
             {hasNextPage && (
               <>
                 <div ref={more} className="h-px" aria-hidden="true" />
-                {isFetching && !query.error && (
-                  <div className={compact ? "mt-[var(--item-inset)]" : "mt-3"}>
-                    <PeopleSkeleton
-                      count={compact ? 1 : 3}
-                      label="Loading more artists"
-                    />
-                  </div>
+                {query.isFetchingNextPage && !query.error && (
+                  <ListLoading label="Loading more artists" />
                 )}
               </>
             )}

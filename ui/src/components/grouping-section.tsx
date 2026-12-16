@@ -8,8 +8,8 @@ import {
   CollapsibleTrigger,
   CollapsibleContent,
 } from "@/components/ui/collapsible";
-import { Failure, Loading } from "@/components/shared";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Failure, ListLoading } from "@/components/shared";
+import { LoadingTransition } from "@/components/loading-transition";
 
 export function GroupingSection({
   id,
@@ -70,19 +70,12 @@ export function GroupingSection({
             )}
           </header>
           <CollapsibleContent className="grouping-section-content">
-            {loading ? (
-              <Loading text={loading}>
-                <div className="space-y-3">
-                  {[0, 1, 2].map((row) => (
-                    <Skeleton key={row} className="h-10 w-full" />
-                  ))}
-                </div>
-              </Loading>
-            ) : error ? (
-              <Failure error={error} retry={retry} />
-            ) : (
-              children
-            )}
+            <LoadingTransition
+              loading={!!loading}
+              fallback={<ListLoading label={loading ?? "Loading…"} />}
+            >
+              {error ? <Failure error={error} retry={retry} /> : children}
+            </LoadingTransition>
           </CollapsibleContent>
         </section>
       </Collapsible>

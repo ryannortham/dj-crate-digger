@@ -1,4 +1,4 @@
-"""Track list and player geometry remain stable when data arrives."""
+"""Track lists use the watermark while fixed player geometry remains stable."""
 
 from playwright.sync_api import expect
 from test_web_browser import mock_routes
@@ -34,14 +34,12 @@ def _check_track_loading(page, width, view, playable):
         expect(page.locator(".player-content")).to_have_css("opacity", "0")
         expect(page.locator("#detail")).to_have_css("opacity", "0")
     filters = filter_controls(page, "tracks")
-    row = loading.locator(".track-row-skeleton").first
-    columns = row.evaluate("el => getComputedStyle(el).gridTemplateColumns")
-    row_height = row.bounding_box()["height"]
-    copy = ".cover-card-copy" if width == 390 else ".track-select-skeleton"
-    identity_x = row.locator(copy).bounding_box()["x"]
+    expect(page.locator("#tracks .track-row")).to_have_count(0)
+    expect(page.locator('#tracks [data-slot="skeleton"]')).to_have_count(0)
+    expect(loading.locator("svg")).to_have_count(1)
+    assert loading.bounding_box()["height"] <= 44
     identity = page.locator(".mini-text" if width == 390 else ".player .playing")
     if width == 390:
-        expect(row).to_have_attribute("data-media-card", "cover")
         expect(loading.locator(".list-heading")).to_have_count(0)
         expect(page.locator(".player-slot")).to_have_attribute("data-open", "false")
     else:
@@ -62,7 +60,6 @@ def _check_track_loading(page, width, view, playable):
             )
         )
     }
-    heading = None if width == 390 else loading.locator(".list-heading").bounding_box()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.unroute(endpoint)
     for route in held:
@@ -88,9 +85,7 @@ def _check_track_loading(page, width, view, playable):
     for control in filters:
         expect(control).to_be_enabled()
     loaded = page.locator(".track-row").first
-    assert loaded.evaluate("el => getComputedStyle(el).gridTemplateColumns") == columns
-    assert abs(loaded.bounding_box()["height"] - row_height) < 1
-    assert abs(loaded.locator(".track-select").bounding_box()["x"] - identity_x) < 1
+    expect(loaded).to_be_visible()
     if width == 390:
         expect(loaded).to_have_attribute("data-media-card", "cover")
         expect(page.locator(".list-heading")).to_have_count(0)
@@ -105,6 +100,7 @@ def _check_track_loading(page, width, view, playable):
         for dimension in ("x", "y", "width", "height"):
             assert abs(before[dimension] - after[dimension]) < 1, (selector, dimension)
     if width != 390:
-        assert heading
-        loaded_heading = page.locator(".list-heading").bounding_box()
-        assert abs(loaded_heading["height"] - heading["height"]) < 1
+        expect(page.locator(".list-heading")).to_be_visible()
+        assert page.locator(".list-heading").evaluate(
+            "el => getComputedStyle(el).gridTemplateColumns"
+        ) == loaded.evaluate("el => getComputedStyle(el).gridTemplateColumns")

@@ -7,7 +7,6 @@ import { useMobile } from "@/hooks/use-mobile";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import {
   LibraryTrackRow,
-  LibraryTrackSkeleton,
   LibraryTrackHeading,
 } from "@/components/library-track-row";
 import { useTrackFilterWorkflow, trackFilterParams } from "./track-filters";
@@ -48,7 +47,12 @@ import { Accordion } from "@/components/ui/accordion";
 import { InspectorSection } from "@/components/inspector-section";
 import { Cover, Portrait } from "@/components/artwork";
 import { TrackTransition } from "@/components/track-transition";
-import { ExternalLink, Failure } from "@/components/shared";
+import {
+  ExternalLink,
+  Failure,
+  ListLoading,
+  Loading,
+} from "@/components/shared";
 import { requestArtwork } from "./artwork-loader";
 import {
   readLibraryLocation,
@@ -897,12 +901,6 @@ export function TrackList({
     };
   }, [library.listView, library.tracks.length]);
   useVisibleOutcomes(root, library.tracks, library.queue?.presentation_id);
-  const renderTrackSkeleton = () => (
-    <LibraryTrackSkeleton
-      mobile={mobile}
-      dateHeading={reviewed ? "Reviewed" : "Last played"}
-    />
-  );
   const renderTracks = () => (
     <LoadingTransition
       page
@@ -911,7 +909,7 @@ export function TrackList({
       loading={library.listPending && !library.error}
       fallback={
         <div id="tracks" ref={root} aria-label="Tracks" aria-busy="true">
-          {renderTrackSkeleton()}
+          <ListLoading label="Preparing your tracks" />
         </div>
       }
     >
@@ -1005,18 +1003,7 @@ export function TrackList({
             </div>
           ) : (
             library.appending &&
-            library.loading && (
-              <div className={mobile ? "mt-[var(--item-inset)]" : "mt-1"}>
-                <LibraryTrackSkeleton
-                  mobile={mobile}
-                  count={mobile ? 1 : 2}
-                  showHeading={false}
-                  label="Loading more tracks"
-                  dateHeading={reviewed ? "Reviewed" : "Last played"}
-                  actionHeading={reviewed ? "" : "Review"}
-                />
-              </div>
-            )
+            library.loading && <ListLoading label="Loading more tracks" />
           )}
         </>
       )}
@@ -1083,61 +1070,20 @@ function RelatedSets({
   );
 }
 
-function DetailSkeleton() {
-  const mobile = useMobile();
+function DetailLoading() {
+  const sections = ["Related sets", "Credits", "Related tracks"];
   return (
-    <MobilePanel variant="stack" asChild>
-      <Accordion
-        type="multiple"
-        defaultValue={["Related sets", "Credits", "Related tracks"]}
-        className="detail-skeleton pointer-events-none"
-        aria-hidden="true"
-        inert
-      >
-        <InspectorSection panel title="Related sets" className="fact-section">
-          <ul data-mobile-rows className="list-disc space-y-3 pl-5">
-            {[0, 1, 2].map((row) => (
-              <li key={row}>
-                {mobile ? (
-                  <div className="set-row">
-                    <div className="w-full space-y-1">
-                      <Skeleton className="h-5 w-3/4" />
-                      <Skeleton className="h-4 w-1/2" />
-                    </div>
-                  </div>
-                ) : (
-                  <Skeleton className="h-5 w-full" />
-                )}
-              </li>
-            ))}
-          </ul>
-        </InspectorSection>
-        <InspectorSection panel rows title="Credits" className="track-credits">
-          {[0, 1, 2].map((row) => (
-            <div className="credit-line" key={row}>
-              <Skeleton className="portrait size-7" />
-              <Skeleton className="h-4 w-24" />
-            </div>
+    <Loading text="Loading track details">
+      <MobilePanel variant="stack" asChild>
+        <Accordion type="multiple" defaultValue={sections} inert>
+          {sections.map((title) => (
+            <InspectorSection key={title} panel title={title}>
+              <ListLoading label={`Loading ${title.toLowerCase()}`} />
+            </InspectorSection>
           ))}
-        </InspectorSection>
-        <InspectorSection
-          panel
-          title="Related tracks"
-          className="related-tracks"
-        >
-          <ul data-mobile-rows className="related-track-cards">
-            {[0, 1, 2].map((row) => (
-              <MediaCard
-                layout="compact"
-                className="related-track"
-                key={row}
-                loading
-              />
-            ))}
-          </ul>
-        </InspectorSection>
-      </Accordion>
-    </MobilePanel>
+        </Accordion>
+      </MobilePanel>
+    </Loading>
   );
 }
 
@@ -1147,9 +1093,7 @@ function DetailHeadingSkeleton() {
       <Skeleton className="hero-cover" />
       <div className="detail-identity">
         <div className="detail-providers mb-2 flex min-h-9 items-center gap-1">
-          {[0, 1, 2].map((provider) => (
-            <Skeleton key={provider} className="size-9" />
-          ))}
+          <ListLoading inline label="Loading providers" />
         </div>
         <h2>
           <Skeleton className="h-[1.15em] w-3/4" />
@@ -1211,7 +1155,7 @@ export function Inspector({
               className="detail-content mt-7 space-y-7"
               aria-busy="true"
             >
-              <DetailSkeleton />
+              <DetailLoading />
             </div>
           </div>
         </TrackTransition>
@@ -1262,11 +1206,7 @@ export function Inspector({
     <div className="detail-providers mb-2 flex min-h-9 items-center">
       {playerLink && <PlayerProviderLink link={playerLink} preview={preview} />}
       {!detail && !shown.error && section !== "card" ? (
-        <div className="flex gap-1" aria-hidden="true">
-          {[0, 1, 2].map((provider) => (
-            <Skeleton key={provider} className="size-9" />
-          ))}
-        </div>
+        <ListLoading inline label="Loading providers" />
       ) : providerLinks.length ? (
         <nav
           aria-label="Listen on providers"
@@ -1501,7 +1441,7 @@ export function Inspector({
             </Accordion>
           </MobilePanel>
         ) : (
-          <DetailSkeleton />
+          <DetailLoading />
         )}
       </div>
     </div>

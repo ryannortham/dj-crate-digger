@@ -146,7 +146,7 @@ def check_interrupted_history_load(page):
     history_tab.click()
     expect(page.get_by_role("heading", level=1)).to_have_text("History")
     expect(page.locator(".downloads-list .empty-state")).to_be_visible()
-    expect(page.locator(".downloads-list .track-row-skeleton")).to_have_count(0)
+    expect(page.locator(".downloads-list [data-list-loading]")).to_have_count(0)
     queue_tab.click()
 
 
@@ -574,12 +574,16 @@ def check_history_pagination(page):
             )
         ):
             rows.last.scroll_into_view_if_needed()
-        expect(page.locator(".downloads-list .track-row-skeleton").first).to_be_visible()
+        indicator = page.get_by_role("status", name="Loading more tracks", exact=True)
+        expect(indicator).to_be_visible()
+        expect(rows).to_have_count(offset)
+        assert indicator.bounding_box()["height"] <= 44
         expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_be_enabled()
         expect(page.get_by_role("button", name="Toggle track filters", exact=True)).to_be_enabled()
         route, payload = held.pop(0)
         route.fulfill(json=payload)
         expect(rows).to_have_count(count)
+        expect(indicator).to_have_count(0)
     rows.last.scroll_into_view_if_needed()
     expect(rows.last).to_contain_text("Discovery 105")
     # A live snapshot can refresh the first page while the screen mounts.

@@ -90,6 +90,30 @@ export function Loading({
     </div>
   );
 }
+/** One status for a list whose final length is unknown. */
+export function ListLoading({
+  label,
+  inline = false,
+}: {
+  label: string;
+  inline?: boolean;
+}) {
+  return (
+    <div
+      role="status"
+      aria-label={label}
+      data-list-loading=""
+      className={`flex shrink-0 items-center justify-center text-muted-foreground ${inline ? "size-9" : "h-11 w-full"}`}
+    >
+      <LoaderCircle
+        className="size-4 motion-safe:animate-spin"
+        aria-hidden="true"
+      />
+      <span className="sr-only">{label}</span>
+    </div>
+  );
+}
+
 export function Failure({
   error,
   retry,

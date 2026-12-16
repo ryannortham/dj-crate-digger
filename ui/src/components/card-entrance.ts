@@ -1,9 +1,16 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 // Only real list items participate. Headings, sentinels and pagination
-// skeletons share the same containers and must keep their positions.
+// indicators share the same containers and must keep their positions.
 const cards = [
   ".track-row",
+  ".activity-day > [data-slot=trace] > :is(.activity-row, .activity-artwork)",
+  ".saved-progress .run-trace > [data-slot=trace] > [data-slot=trace-collapsible]",
+  ".saved-progress .run-stage-activity > li",
+  ".checked-sets li, .fact-section li, .credit-line",
+  ".editable-list-groups > .editable-list-group, .editable-list-rows > .editable-list-item",
+  ".connection-section > .connection-section:not(:has(#mcp-connection-heading))",
+  ".discovery-group[data-setting]",
   ".people-grid > .media-card",
   ".dig-history-list > .media-card",
   ".dig-selectors > .media-card",

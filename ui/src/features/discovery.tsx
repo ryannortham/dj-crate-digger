@@ -21,7 +21,12 @@ import { useAutosave } from "@/hooks/use-autosave";
 import { SettingChoices } from "@/components/setting-choices";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Field, FieldGroup } from "@/components/ui/field";
-import { Failure, Loading, SaveFeedback } from "@/components/shared";
+import {
+  Failure,
+  ListLoading,
+  Loading,
+  SaveFeedback,
+} from "@/components/shared";
 import { LoadingTransition } from "@/components/loading-transition";
 async function save(key: string, value: SettingValue) {
   try {
@@ -201,7 +206,7 @@ export function Discovery() {
       fallback={
         <Loading text="Loading settings…">
           <FieldGroup className="discovery-settings">
-            {[setsPerSearchSetting, ...settingFields].map((spec) => (
+            {settingFields.map((spec) => (
               <SettingSkeleton key={spec.key} spec={spec} />
             ))}
           </FieldGroup>
@@ -211,11 +216,7 @@ export function Discovery() {
       <FieldGroup className="discovery-settings">
         <LoadingTransition
           loading={integrations.isPending}
-          fallback={
-            <Loading text="Loading source settings…">
-              <SettingSkeleton spec={setsPerSearchSetting} />
-            </Loading>
-          }
+          fallback={<ListLoading label="Loading source settings…" />}
         >
           {integrations.error ? (
             <Failure

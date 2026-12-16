@@ -343,11 +343,17 @@ it("renders fast artist profile sections before recommendations resolve", async 
     />,
   );
 
-  // Header, Collection, and Sets render immediately while Tracks shows its own skeleton.
+  // Only the Tracks section waits for the recommendations request.
   await screen.findByRole("heading", { name: "Bicep" });
   expect(screen.getByText("Glue")).toBeTruthy();
   expect(screen.getByText("Bicep @ Printworks")).toBeTruthy();
-  expect(screen.getByRole("status", { name: "Loading tracks" })).toBeTruthy();
+  const loading = screen.getByRole("status", { name: "Loading tracks" });
+  expect(loading).toBeVisible();
+  expect(
+    loading
+      .closest(".profile-section")
+      ?.querySelector('[data-slot="skeleton"]'),
+  ).toBeNull();
 
   resolveRecs(
     Response.json({

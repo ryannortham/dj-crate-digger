@@ -70,6 +70,9 @@ export function TrackTransition({
       viewport.scrollTop = 0;
       scrollTop.current = 0;
     }
+    outgoing.node
+      .querySelectorAll("[data-list-loading]")
+      .forEach((loader) => loader.remove());
     node.append(outgoing.node);
     interrupted?.animation.cancel();
     active.current = null;

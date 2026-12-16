@@ -3,12 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { SettingsIndex } from "@/features/compact-settings";
 import { PlaybackProvider } from "@/features/playback";
 import { PhoneTrackRow } from "./library-track-row";
-import {
-  MobileListRow,
-  MobileListRowSkeleton,
-  MobileRowContent,
-} from "./mobile-list-row";
-import { Skeleton } from "./ui/skeleton";
+import { MobileListRow, MobileRowContent } from "./mobile-list-row";
+import { ListLoading } from "./shared";
 import { TooltipProvider } from "./ui/tooltip";
 
 afterEach(() => {
@@ -16,13 +12,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("replaces the silent placeholder with one focusable portrait row", () => {
+it("replaces the list indicator with one focusable portrait row", () => {
   const select = vi.fn();
   const { container, rerender } = render(
-    <MobileListRowSkeleton variant="portrait" trailing={<Skeleton />} />,
+    <ListLoading label="Loading artists" />,
   );
-  const loading = container.firstElementChild!;
-  expect(loading).toHaveAttribute("aria-hidden", "true");
+  expect(screen.getByRole("status", { name: "Loading artists" })).toBeVisible();
   expect(container.querySelector("button, [tabindex]")).toBeNull();
 
   rerender(
@@ -42,7 +37,7 @@ it("replaces the silent placeholder with one focusable portrait row", () => {
     name: "View last dig for Eli Brown",
     pressed: true,
   });
-  expect(row.childElementCount).toBe(loading.childElementCount);
+  expect(screen.queryByRole("status")).toBeNull();
   expect(row).toHaveTextContent("3 recommended");
   fireEvent.click(screen.getByText("13 Dec"));
   expect(select).toHaveBeenCalledOnce();

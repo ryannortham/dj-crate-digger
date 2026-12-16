@@ -774,7 +774,10 @@ it("renders the heading and On Deck / History tabs while /api/digs is pending", 
   expect(
     screen.getByRole("status", { name: "Loading your next dig…" }),
   ).toBeVisible();
-  expect(container.querySelector(".dig-selectors.dig-grid")).not.toBeNull();
+  expect(container.querySelector(".dig-selectors.dig-grid")).toBeNull();
+  expect(
+    container.querySelector("[data-page-loading] [data-list-loading]"),
+  ).toBeTruthy();
 
   fireEvent.keyDown(screen.getByRole("tab", { name: "History" }), {
     key: "Enter",
@@ -784,7 +787,10 @@ it("renders the heading and On Deck / History tabs while /api/digs is pending", 
     "aria-selected",
     "true",
   );
-  expect(container.querySelector(".dig-history-list")).not.toBeNull();
+  expect(
+    screen.getByRole("status", { name: "Loading dig history…" }),
+  ).toBeVisible();
+  expect(container.querySelector(".dig-history-list")).toBeNull();
 });
 
 it("prefetches the dig query under the same key used by Dig", async () => {

@@ -1,3 +1,4 @@
+import { ListLoading } from "@/components/shared";
 import { MobilePanel, ScreenHeading, ScreenTabs } from "@/components/screen";
 import { LoadingTransition } from "@/components/loading-transition";
 import { pushTab, useTabBack } from "@/hooks/use-phone-navigation";
@@ -36,7 +37,6 @@ import { WorkspaceHeader } from "@/components/workspace-panel";
 import {
   LibraryTrackRow,
   LibraryTrackHeading,
-  LibraryTrackSkeleton,
 } from "@/components/library-track-row";
 import {
   TrackFilterSearch,
@@ -408,13 +408,7 @@ export function Downloads({
           cardCount={tracks.length}
           cardScope={downloadScope}
           loading={query.isPending}
-          fallback={
-            <LibraryTrackSkeleton
-              mobile={mobile}
-              dateHeading="Reviewed"
-              actionHeading=""
-            />
-          }
+          fallback={<ListLoading label="Preparing your tracks" />}
         >
           {query.isError && !data?.items.length ? (
             <RetryState retry={() => void query.refetch()} />
@@ -496,7 +490,7 @@ export function Downloads({
             </MobilePanel>
           )}
         </LoadingTransition>
-        <DownloadPagination mobile={mobile} query={query} sentinel={sentinel} />
+        <DownloadPagination query={query} sentinel={sentinel} />
       </TabsContent>
       {!mobile && sidebarTarget && createPortal(progress, sidebarTarget)}
     </Tabs>
@@ -504,11 +498,9 @@ export function Downloads({
 }
 
 function DownloadPagination({
-  mobile,
   query,
   sentinel,
 }: {
-  mobile: boolean;
   query: UseInfiniteQueryResult<InfiniteData<DownloadPage>, Error>;
   sentinel: RefObject<HTMLDivElement | null>;
 }) {
@@ -526,18 +518,7 @@ function DownloadPagination({
           </Button>
         </div>
       )}
-      {query.isFetchingNextPage && (
-        <div className={mobile ? "mt-[var(--item-inset)]" : "mt-1"}>
-          <LibraryTrackSkeleton
-            mobile={mobile}
-            count={mobile ? 1 : 2}
-            showHeading={false}
-            label="Loading more tracks"
-            dateHeading="Reviewed"
-            actionHeading=""
-          />
-        </div>
-      )}
+      {query.isFetchingNextPage && <ListLoading label="Loading more tracks" />}
     </>
   );
 }

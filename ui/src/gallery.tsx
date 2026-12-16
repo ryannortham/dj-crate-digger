@@ -1,3 +1,4 @@
+import { ListLoading } from "@/components/shared";
 // Vite development route. All actions stay in memory, including reviews.
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -32,7 +33,6 @@ import {
 import {
   LibraryTrackHeading,
   LibraryTrackRow,
-  LibraryTrackSkeleton,
 } from "@/components/library-track-row";
 import { QueueList } from "@/features/play-queue";
 import type { Track, Verdict } from "@/lib/types";
@@ -228,7 +228,7 @@ function Samples() {
           </TabsContent>
           <TabsContent value="loading">
             <div id="tracks">
-              <LibraryTrackSkeleton mobile={mobile} />
+              <ListLoading label="Preparing your tracks" />
             </div>
           </TabsContent>
           <TabsContent value="empty">

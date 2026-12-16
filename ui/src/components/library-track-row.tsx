@@ -1,6 +1,5 @@
 import { ChevronRight } from "lucide-react";
 import { providerLabel } from "@/lib/providers";
-import { Skeleton } from "@/components/ui/skeleton";
 import type { ComponentProps, ReactNode } from "react";
 import type { Track } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -8,7 +7,6 @@ import { Hint } from "@/components/ui/tooltip";
 import { Cover, Portrait } from "@/components/artwork";
 import { ReviewIcon } from "@/components/feedback-actions";
 import { MediaCard } from "@/components/media-card";
-import { MobilePanel } from "@/components/screen";
 import { MobileListRow } from "@/components/mobile-list-row";
 import { TrackIdentity, TrackTitle } from "@/components/track-title";
 import { TrackGenreLabel } from "@/components/track-genre";
@@ -329,95 +327,6 @@ export function LibraryTrackHeading({
       <span className="column-set">Latest sets</span>
       <span id="date-heading">{dateHeading}</span>
       {actionHeading && <span className="column-review">{actionHeading}</span>}
-    </div>
-  );
-}
-
-export function LibraryTrackSkeleton({
-  mobile = false,
-  dateHeading = "Last played",
-  actionHeading = "Review",
-  count = 6,
-  showHeading = true,
-  label = "Preparing your tracks",
-}: {
-  mobile?: boolean;
-  dateHeading?: string;
-  actionHeading?: string;
-  count?: number;
-  showHeading?: boolean;
-  label?: string;
-}) {
-  if (mobile)
-    return (
-      <MobilePanel
-        variant="stack"
-        role="status"
-        aria-label={label}
-        className="track-skeleton"
-      >
-        <span className="sr-only">{label}…</span>
-        {Array.from({ length: count }, (_, index) => (
-          <MediaCard
-            layout="cover"
-            loading
-            key={index}
-            className="track-row-skeleton"
-          />
-        ))}
-      </MobilePanel>
-    );
-  return (
-    <div role="status" aria-label={label} className="track-skeleton">
-      <span className="sr-only">{label}…</span>
-      {showHeading && (
-        <LibraryTrackHeading
-          aria-hidden="true"
-          dateHeading={dateHeading}
-          actionHeading={actionHeading}
-        />
-      )}
-      {Array.from({ length: count }, (_, index) => (
-        <div
-          className="track-row-skeleton pointer-events-none"
-          aria-hidden="true"
-          key={index}
-        >
-          <div className="track-entry">
-            <Skeleton className="track-number mx-auto size-4" />
-            <div className="track-providers">
-              <Skeleton className="size-9" />
-            </div>
-            <div className="track-select-skeleton items-center">
-              <Skeleton className="row-cover rounded-md" />
-              <div className="space-y-2 min-w-0">
-                <Skeleton className="h-4 w-2/3" />
-                <Skeleton className="h-3 w-1/3" />
-              </div>
-            </div>
-          </div>
-          <div className="track-facts">
-            {[0, 1, 2].map((person) => (
-              <Skeleton key={person} className="portrait size-9 rounded-full" />
-            ))}
-          </div>
-          <div className="track-genre">
-            <Skeleton className="h-[1.625rem] w-20 max-w-full rounded-full" />
-          </div>
-          <div className="latest-set space-y-2">
-            <Skeleton className="h-3 w-full" />
-            <Skeleton className="h-3 w-2/3" />
-          </div>
-          <div className="last-seen">
-            <Skeleton className="h-3 w-16 max-w-full" />
-          </div>
-          <div className="review-actions flex shrink-0 gap-1">
-            {[0, 1, 2].map((action) => (
-              <Skeleton key={action} className="size-8" />
-            ))}
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

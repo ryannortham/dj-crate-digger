@@ -18,7 +18,6 @@ type Layout =
   | "collection"
   | "compact";
 export type CardFact = { label: string; value?: ReactNode; className?: string };
-type Content = { content: ReactNode; skeleton: ReactNode };
 
 const layouts: Record<Layout, string> = {
   history: "dig-history-person dig-person-card",
@@ -164,8 +163,7 @@ function PortraitCardRow({
  * Callers supply TrackPlaybackButton + TrackTitle for track identity, or a person
  * with an optional interactive name. Forward the supplied action className to the
  * primary action. Reserve className on the card for feature hooks. Facts generate
- * loading values; supplementary content supplies a placeholder inside the same
- * region. Do not build separate card skeleton markup in feature screens.
+ * loading values. Show supplementary content once the card is ready.
  */
 export function MediaCard({
   layout,
@@ -195,13 +193,13 @@ export function MediaCard({
   facts?: readonly CardFact[];
   metadata?: readonly CardFact[];
   actions?: (className: string) => ReactNode;
-  supplementary?: Content;
+  supplementary?: ReactNode;
   selection?: ReactNode;
   footer?: ReactNode;
 }) {
   const { image, title } = mediaIdentity(layout, loading, person, identity);
   const controls = cardControls(layout, loading, actions);
-  const extra = loading ? supplementary?.skeleton : supplementary?.content;
+  const extra = !loading && supplementary;
   const shared = {
     ...props,
     "aria-busy": loading || undefined,

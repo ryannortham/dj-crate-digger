@@ -4,7 +4,6 @@ import { MobileRowContent } from "@/components/mobile-list-row";
 import { useMobile } from "@/hooks/use-mobile";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { EmptyState, RetryState } from "@/components/empty-state";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,7 +25,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/components/ui/trace";
-import { Failure, Loading } from "@/components/shared";
+import { Failure, ListLoading } from "@/components/shared";
 import { api } from "@/lib/api";
 import { isBackgroundRun } from "@/lib/runs";
 import {
@@ -293,22 +292,7 @@ function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
     <TraceCollapsibleContent className="saved-progress">
       <LoadingTransition
         loading={!saved && !detail.error}
-        fallback={
-          <Loading text="Loading saved progress…">
-            <Trace>
-              {[0, 1, 2].map((row) => (
-                <TraceLine key={row} className="min-h-9">
-                  <TraceIcon>
-                    <Skeleton className="size-4 rounded-full" />
-                  </TraceIcon>
-                  <TraceTitle>
-                    <Skeleton className="h-4 w-32 max-w-full" />
-                  </TraceTitle>
-                </TraceLine>
-              ))}
-            </Trace>
-          </Loading>
-        }
+        fallback={<ListLoading label="Loading saved progress…" />}
       >
         {detail.error && !saved ? (
           <Failure error={detail.error} retry={() => void detail.refetch()} />
@@ -501,34 +485,10 @@ export function Activity({ onConnections }: ConnectionNavigation) {
       />
       <LoadingTransition
         page
+        cardCount={items.length}
+        cardScope={JSON.stringify([kinds, statuses, integrations])}
         loading={runs.isPending}
-        fallback={
-          <Loading text="Loading logs…">
-            <section className="activity-day">
-              <h3>
-                <Skeleton className="h-4 w-24" />
-              </h3>
-              <MobilePanel variant="list" asChild>
-                <Trace>
-                  {[0, 1, 2].map((row) => (
-                    <TraceLine key={row} className="min-h-11">
-                      <TraceIcon>
-                        <Skeleton className="size-4 rounded-full" />
-                      </TraceIcon>
-                      <TraceTitle>
-                        <Skeleton className="h-4 w-32 max-w-full" />
-                      </TraceTitle>
-                      <TraceDescription>
-                        <Skeleton className="h-3 w-12 max-w-full" />
-                      </TraceDescription>
-                      <Skeleton className="h-3 w-10" />
-                    </TraceLine>
-                  ))}
-                </Trace>
-              </MobilePanel>
-            </section>
-          </Loading>
-        }
+        fallback={<ListLoading label="Loading logs…" />}
       >
         {runs.error && !runs.data ? (
           <RetryState retry={() => void runs.refetch()} />
@@ -564,29 +524,7 @@ export function Activity({ onConnections }: ConnectionNavigation) {
         )}
       </LoadingTransition>
       <div ref={sentinel} className="min-h-px">
-        {runs.isFetchingNextPage && (
-          <div role="status" aria-label="Loading older logs">
-            <span className="sr-only">Loading older logs…</span>
-            <MobilePanel variant="list" asChild aria-hidden="true">
-              <Trace>
-                {[0, 1].map((row) => (
-                  <TraceLine key={row} className="min-h-11">
-                    <TraceIcon>
-                      <Skeleton className="size-4 rounded-full" />
-                    </TraceIcon>
-                    <TraceTitle>
-                      <Skeleton className="h-4 w-32 max-w-full" />
-                    </TraceTitle>
-                    <TraceDescription>
-                      <Skeleton className="h-3 w-12 max-w-full" />
-                    </TraceDescription>
-                    <Skeleton className="h-3 w-10" />
-                  </TraceLine>
-                ))}
-              </Trace>
-            </MobilePanel>
-          </div>
-        )}
+        {runs.isFetchingNextPage && <ListLoading label="Loading older logs" />}
         {runs.isFetchNextPageError && (
           <Failure error={runs.error} retry={() => void runs.fetchNextPage()} />
         )}

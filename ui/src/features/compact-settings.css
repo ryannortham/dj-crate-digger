@@ -106,8 +106,10 @@
   .grouping-settings .grouping-section-trigger[data-state="open"] svg {
     transform: none;
   }
-  .grouping-settings .grouping-section-content:not([hidden]) {
+  .grouping-settings .grouping-section-content .loading-transition-content {
     gap: var(--item-gap);
+  }
+  .grouping-settings .grouping-section-content:not([hidden]) {
     padding-bottom: var(--item-gap);
   }
   .grouping-settings .editable-list {

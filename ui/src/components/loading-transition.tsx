@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Crossfades a region when it transitions from a loading skeleton to loaded
+ * Crossfades a region when it transitions from a loading state to loaded
  * content using the shared `--motion-content` and `--ease-standard` tokens.
  * Initial renders that are already loaded skip animation so cached screens and
  * route transitions never double-fade.
@@ -56,10 +56,13 @@ export function LoadingTransition({
       cleanup();
       wasLoading.current = true;
       // Reserve the actual layout, even when the watermark replaces it.
-      // Later filter changes and retries use the ordinary region skeleton.
+      // Later filter changes and retries use the region fallback.
       const waiting = page && firstLoad.current;
       if (waiting) container.dataset.pageLoading = "";
-      snapshot.current = element.cloneNode(!waiting) as HTMLElement;
+      // A spinner should disappear as soon as rows or an empty state arrive.
+      const keepFallback =
+        !waiting && !element.querySelector("[data-list-loading]");
+      snapshot.current = element.cloneNode(keepFallback) as HTMLElement;
       return () => {
         delete container.dataset.pageLoading;
       };

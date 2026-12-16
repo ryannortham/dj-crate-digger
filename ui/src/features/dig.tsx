@@ -20,7 +20,6 @@ import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { showErrorToast } from "@/components/error-toast";
-import { GenreTag } from "@/components/genre-tag";
 import { GenreTagItems } from "@/components/artist-genre-tags";
 import "./compact-people.css";
 import { WorkspaceHeader } from "@/components/workspace-panel";
@@ -95,7 +94,13 @@ import { InspectorSection } from "@/components/inspector-section";
 import { TrackTitle } from "@/components/track-title";
 import { TrackTransition } from "@/components/track-transition";
 import { useScreenTransition } from "@/components/screen-transition";
-import { Choice, ExternalLink, Failure, Loading } from "@/components/shared";
+import {
+  Choice,
+  ExternalLink,
+  Failure,
+  ListLoading,
+  Loading,
+} from "@/components/shared";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { MediaCard, type CardFact } from "@/components/media-card";
@@ -501,8 +506,8 @@ function HistoryRecommendations({
     </InspectorSection>
   );
 }
-function historyFacts(person?: HistoryPerson): CardFact[] {
-  const checked = person?.completed_at ?? person?.checked_at;
+function historyFacts(person: HistoryPerson): CardFact[] {
+  const checked = person.completed_at ?? person.checked_at;
   return [
     {
       label: "Last dig",
@@ -514,19 +519,17 @@ function historyFacts(person?: HistoryPerson): CardFact[] {
     },
     {
       label: "Sets checked",
-      value: person
-        ? (person.set_count ?? person.sets?.length ?? "Unavailable")
-        : undefined,
+      value: person.set_count ?? person.sets?.length ?? "Unavailable",
     },
-    { label: "Recommended", value: person?.recommendations?.length ?? 0 },
-    ...(!person || new Date(person.waiting_until || "") > new Date()
+    { label: "Recommended", value: person.recommendations?.length ?? 0 },
+    ...(new Date(person.waiting_until || "") > new Date()
       ? [
           {
             label: "Cooldown until",
             value: (
-              <Hint content={dateLabel(person?.waiting_until)}>
-                <time dateTime={person?.waiting_until}>
-                  {historyDate(person?.waiting_until)}
+              <Hint content={dateLabel(person.waiting_until)}>
+                <time dateTime={person.waiting_until}>
+                  {historyDate(person.waiting_until)}
                 </time>
               </Hint>
             ),
@@ -534,26 +537,6 @@ function historyFacts(person?: HistoryPerson): CardFact[] {
         ]
       : []),
   ];
-}
-function deckSkeleton() {
-  return (
-    <>
-      <div className="space-y-2">
-        {[0, 1, 2].map((row) => (
-          <Skeleton key={row} className="h-4 w-4/5" />
-        ))}
-      </div>
-      <ul className="profile-genre-tags dig-selector-genres" aria-hidden="true">
-        {["w-12", "w-16", "w-10"].map((width, tag) => (
-          <GenreTag key={tag} asChild>
-            <li>
-              <Skeleton className={`h-4 ${width}`} />
-            </li>
-          </GenreTag>
-        ))}
-      </ul>
-    </>
-  );
 }
 function HistoryEntry({
   person,
@@ -639,41 +622,6 @@ function HistoryEntry({
     />
   );
 }
-function DigCardsSkeleton({
-  history = false,
-  compact,
-  count = 6,
-}: {
-  history?: boolean;
-  compact: boolean;
-  count?: number;
-}) {
-  return (
-    <MobilePanel
-      variant="stack"
-      className={history ? "dig-history-list" : "dig-selectors dig-grid"}
-    >
-      {Array.from({ length: count }, (_, index) =>
-        compact ? (
-          <MediaCard
-            key={index}
-            layout="portrait"
-            className={history ? undefined : "dig-selector"}
-            loading
-          />
-        ) : (
-          <MediaCard
-            key={index}
-            layout={history ? "history" : "deck"}
-            loading
-            facts={history ? historyFacts() : []}
-            supplementary={{ content: null, skeleton: deckSkeleton() }}
-          />
-        ),
-      )}
-    </MobilePanel>
-  );
-}
 function DigSidebarSkeleton({ history = false }: { history?: boolean }) {
   return (
     <Loading text={history ? "Loading dig details…" : "Loading new dig…"}>
@@ -687,12 +635,10 @@ function DigSidebarSkeleton({ history = false }: { history?: boolean }) {
         </div>
         {history ? (
           <div className="dig-history-content space-y-6" aria-hidden="true">
-            {[0, 1].map((section) => (
-              <div key={section} className="space-y-3">
-                <Skeleton className="h-5 w-36" />
-                {[0, 1, 2].map((row) => (
-                  <Skeleton key={row} className="h-4 w-full" />
-                ))}
+            {["Sets checked", "Recommended tracks"].map((title) => (
+              <div key={title}>
+                <h3 className="font-semibold">{title}</h3>
+                <ListLoading label={`Loading ${title.toLowerCase()}`} />
               </div>
             ))}
           </div>
@@ -1057,11 +1003,7 @@ function RecentSearches({
         cardCount={people.length}
         cardScope={search}
         loading={query.isPending}
-        fallback={
-          <Loading text="Loading dig history…">
-            <DigCardsSkeleton history compact={inlineControls} />
-          </Loading>
-        }
+        fallback={<ListLoading label="Loading dig history…" />}
       >
         <DigSelectionError selection={digSelection} />
         <div hidden={open}>
@@ -1120,14 +1062,7 @@ function RecentSearches({
           {hasNextPage && (
             <div ref={more} className="mt-3 min-h-px">
               {query.isFetchingNextPage && !query.error && (
-                <div role="status" aria-label="Loading more history">
-                  <span className="sr-only">Loading more history…</span>
-                  <DigCardsSkeleton
-                    history
-                    compact={inlineControls}
-                    count={2}
-                  />
-                </div>
+                <ListLoading label="Loading more history" />
               )}
             </div>
           )}
@@ -2217,19 +2152,12 @@ export function Dig({
                     </Button>
                   </>
                 )}
-                supplementary={{
-                  content: renderSelectorSets(),
-                  skeleton: deckSkeleton(),
-                }}
+                supplementary={renderSelectorSets()}
               />
             );
           })}
       </div>
-      {resetting && (
-        <Loading text="Preparing your next dig…">
-          <DigCardsSkeleton compact={inlineControls} />
-        </Loading>
-      )}
+      {resetting && <ListLoading label="Preparing your next dig…" />}
       {emptyDeck && !prepareError && (
         <EmptyState title="No sets available">
           {inlineControls && !frozen && !searchOpen && (
@@ -2307,11 +2235,7 @@ export function Dig({
           cardCount={resetting ? 0 : people.length}
           cardScope={source}
           loading={query.isPending}
-          fallback={
-            <Loading text="Loading your next dig…">
-              <DigCardsSkeleton compact={inlineControls} />
-            </Loading>
-          }
+          fallback={<ListLoading label="Loading your next dig…" />}
         >
           {data && renderOnDeckContent(data)}
         </LoadingTransition>
@@ -2320,11 +2244,7 @@ export function Dig({
         <LoadingTransition
           page
           loading={query.isPending}
-          fallback={
-            <Loading text="Loading your next dig…">
-              <DigCardsSkeleton history compact={inlineControls} />
-            </Loading>
-          }
+          fallback={<ListLoading label="Loading dig history…" />}
         >
           {data && renderDigHistoryContent(data)}
         </LoadingTransition>

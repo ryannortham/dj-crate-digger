@@ -1,7 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import "./mobile-list-row.css";
 
@@ -67,27 +66,5 @@ export function MobileListRow({
         />
       )}
     </Button>
-  );
-}
-
-export function MobileListRowSkeleton({
-  variant,
-  trailing,
-}: {
-  variant: RowVariant;
-  trailing?: ReactNode;
-}) {
-  return (
-    <div className="mobile-list-row" data-leading={variant} aria-hidden="true">
-      <Skeleton
-        className={variant === "portrait" ? "rounded-full" : undefined}
-      />
-      <div className="mobile-row-copy space-y-2">
-        <Skeleton className="h-4 w-24 max-w-full" />
-        {variant !== "icon" && <Skeleton className="h-3 w-32 max-w-full" />}
-      </div>
-      {trailing}
-      <Skeleton className="mobile-row-chevron size-4" />
-    </div>
   );
 }

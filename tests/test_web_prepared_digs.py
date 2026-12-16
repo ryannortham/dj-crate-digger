@@ -2,7 +2,6 @@
 
 from urllib.parse import parse_qs, urlsplit
 
-import pytest
 from auth_helpers import OwnerClient as TestClient
 from auth_helpers import create_owner_app as create_app
 from playwright.sync_api import expect
@@ -61,14 +60,14 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
     page.route("**/api/people/history?*", lambda route: held.append(route), times=1)
     page.get_by_role("button", name="New Dig", exact=True).click()
     page.get_by_role("tab", name="History", exact=True).click()
-    # The phone must reserve a row, not the desktop card and its wrapping fact labels.
-    first_row = page.locator(".dig-history-list > *").first
-    expect(first_row.locator('[data-slot="skeleton"]').first).to_be_visible()
-    loading = first_row.bounding_box()
+    loading = page.get_by_role("status", name="Loading dig history…")
+    expect(loading).to_be_visible()
+    expect(page.locator(".dig-history-list > *")).to_have_count(0)
+    assert loading.bounding_box()["height"] <= 44
     history(held.pop())
     cards = page.locator(".dig-history-person")
     expect(cards).to_have_count(30)
-    assert cards.first.bounding_box() == pytest.approx(loading, abs=1)
+    expect(loading).to_have_count(0)
     resize_and_settle(page, 390, 900)
     expect(page.get_by_role("button", name="Show more", exact=True)).to_have_count(0)
     toggle = cards.first.locator(".dig-history-select")

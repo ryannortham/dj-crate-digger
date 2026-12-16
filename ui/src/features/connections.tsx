@@ -5,7 +5,6 @@ import { FolderPicker, RevealFolderTrigger } from "@/components/folder-picker";
 import { CollectionHosts } from "@/features/collection-hosts";
 import { SetupChecklist, useSetup } from "@/components/setup";
 import { ConnectionLogo } from "@/components/connection-logo";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -42,7 +41,12 @@ import {
 } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { SettingChoices } from "@/components/setting-choices";
-import { Choice, Failure, Loading, SaveFeedback } from "@/components/shared";
+import {
+  Choice,
+  Failure,
+  ListLoading,
+  SaveFeedback,
+} from "@/components/shared";
 import { useMobile } from "@/hooks/use-mobile";
 import { useRuns } from "./runs";
 import { McpKey } from "./mcp-key";
@@ -708,40 +712,6 @@ function withJudgeEnabled(
   };
 }
 
-function ConnectionSkeleton({
-  kind,
-  className = "",
-}: {
-  kind: string;
-  className?: string;
-}) {
-  return (
-    <div className={`${className} space-y-7`.trim()} aria-hidden="true">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Skeleton className="size-6" />
-          <Skeleton className="h-7 w-32" />
-        </div>
-        <Skeleton className="h-5 w-8 rounded-full" />
-      </div>
-      {Array.from({ length: kind === "downloads" ? 2 : 1 }, (_, index) => (
-        <div className="space-y-3" key={index}>
-          <Skeleton className="h-5 w-32" />
-          {kind === "downloads" && index === 0 ? (
-            <div className="grid grid-cols-4">
-              {[0, 1, 2, 3].map((choice) => (
-                <Skeleton key={choice} className="h-12 sm:h-10" />
-              ))}
-            </div>
-          ) : (
-            <Skeleton className="h-9 w-full" />
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function Connections() {
   const integrationsQuery = useQuery({
     queryKey: ["integrations"],
@@ -767,15 +737,7 @@ export function Connections() {
         loading={integrationsQuery.isPending}
         fallback={
           <MobilePanel variant="list" className="connection-section">
-            <Loading text="Loading connections…">
-              {[...kinds, "downloads"].map((kind) => (
-                <ConnectionSkeleton
-                  key={kind}
-                  kind={kind}
-                  className="connection-section"
-                />
-              ))}
-            </Loading>
+            <ListLoading label="Loading connections…" />
             <McpConnection />
           </MobilePanel>
         }
@@ -808,9 +770,9 @@ export function Connections() {
                           <LoadingTransition
                             loading={settingsQuery.isPending}
                             fallback={
-                              <Loading text={`Loading ${item.label} settings…`}>
-                                <ConnectionSkeleton kind="judge" />
-                              </Loading>
+                              <ListLoading
+                                label={`Loading ${item.label} settings…`}
+                              />
                             }
                           >
                             {settingsQuery.error ? (
