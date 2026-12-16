@@ -64,6 +64,7 @@ def test_relay_forwards_range_without_credentials_and_closes(monkeypatch):
 
     monkeypatch.setattr("crate_digger.integrations.tidal.playback.requests.get", get)
     result = playback(session(manifest()), "7", "bytes=0-2")
+    assert result.codec == "mp4a.40.2"
     assert list(result.chunks) == [b"abc"]
     assert upstream.closed
     assert result.status == 206 and result.headers["Content-Range"] == "bytes 0-2/10"
@@ -125,6 +126,7 @@ def test_playback_api_authentication_ranges_and_no_writes(tmp_path, monkeypatch)
             {"Content-Type": "audio/mp4", "Content-Range": "bytes 0-2/10"},
             iter([b"abc"]),
             lambda: closed.append(True),
+            codec="mp4a.40.2",
         )
 
     monkeypatch.setattr(Tidal, "playback", relay)
@@ -143,6 +145,7 @@ def test_playback_api_authentication_ranges_and_no_writes(tmp_path, monkeypatch)
             "provider": "tidal",
             "label": "Tidal",
             "mode": "full",
+            "codec": "mp4a.40.2",
         }
         response = client.get(path, headers=media | {"Range": "bytes=0-2"})
         assert response.content == b"abc" and response.status_code == 206

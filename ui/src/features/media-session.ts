@@ -85,9 +85,6 @@ export function useMediaSession(playback: SessionPlayback) {
           artwork: cover ? [{ src: cover }] : [],
         })
       : null;
-    return () => {
-      navigator.mediaSession.metadata = null;
-    };
   }, [track]);
 
   useEffect(() => {
@@ -111,6 +108,7 @@ export function useMediaSession(playback: SessionPlayback) {
   useEffect(
     () => () => {
       if (!("mediaSession" in navigator)) return;
+      navigator.mediaSession.metadata = null;
       navigator.mediaSession.playbackState = "none";
       navigator.mediaSession.setPositionState?.();
     },

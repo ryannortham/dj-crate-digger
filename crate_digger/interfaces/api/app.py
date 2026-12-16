@@ -501,6 +501,7 @@ def _register_playback(app: FastAPI, services: Services) -> None:
             "provider": stream.provider,
             "label": stream.label,
             "mode": stream.mode,
+            **({"codec": stream.codec} if stream.codec else {}),
             **({"format": stream.format} if stream.format != "audio" else {}),
             **({"attribution": stream.attribution} if stream.attribution else {}),
         }

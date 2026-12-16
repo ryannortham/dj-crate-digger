@@ -32,6 +32,7 @@ class PlaybackResponse:
     format: str = "audio"
     attribution: dict[str, str] = field(default_factory=dict)
     complete: Callable[[], bool] | None = field(default=None, repr=False)
+    codec: str | None = None
 
 
 class PlaybackSource:

@@ -84,7 +84,9 @@ def playback(session, external_id: str, byte_range: str | None) -> PlaybackRespo
             finally:
                 upstream.close()
 
-        return PlaybackResponse(upstream.status_code, headers, chunks(), upstream.close)
+        return PlaybackResponse(
+            upstream.status_code, headers, chunks(), upstream.close, codec=manifest["codecs"]
+        )
     except PlaybackUnavailable:
         if upstream is not None:
             upstream.close()

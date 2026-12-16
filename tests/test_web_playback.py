@@ -2,6 +2,8 @@
 
 import io
 import re
+import shutil
+import subprocess
 import wave
 
 from playwright.sync_api import expect
@@ -630,6 +632,46 @@ def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
     assert page.locator("audio").evaluate("node => node.ended && node.paused")
     assert calls.count("POST") == 2
 
+    # A locked phone never scrolls the sentinel into view. Hold the next page
+    # past the end of the last loaded recording, then skip its unlinked row.
+    page.set_viewport_size({"width": 390, "height": 844})
+    pending = []
+
+    def listing(route):
+        if "offset=0" in route.request.url:
+            route.fulfill(
+                json={"items": [item(i) for i in range(1, 13)], "order_key": "fixed", "total": 14}
+            )
+        else:
+            pending.append(route)
+
+    page.route("**/api/queue?*", listing)
+    for i in [12, 14]:
+        page.route(
+            f"**/api/tracks/{i}",
+            lambda route: route.fulfill(json=item(int(route.request.url.rsplit("/", 1)[1]))),
+        )
+    page.add_init_script("sessionStorage.clear()")
+    page.reload()
+    page.locator(".track-row").nth(11).get_by_role(
+        "button", name="Play Discovery 12", exact=True
+    ).dispatch_event("click")
+    page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    expect(page.locator(".mini-identity")).to_contain_text("Discovery 12")
+    assert len(pending) == 1 and "offset=12" in pending[0].request.url
+    audio.evaluate("node => node.currentTime = node.duration - 0.1")
+    page.wait_for_function("document.querySelector('audio').ended")
+    pending[0].fulfill(
+        json={"items": [{**item(13), "links": []}, item(14)], "order_key": "fixed", "total": 14}
+    )
+    expect(page.locator(".mini-identity")).to_contain_text("Discovery 14")
+    page.wait_for_function(
+        "!document.querySelector('audio').paused && document.querySelector('audio').currentTime > 0"
+    )
+    audio.evaluate("node => node.currentTime = node.duration - 0.1")
+    page.wait_for_function("document.querySelector('audio').ended")
+    assert len(pending) == 1
+
 
 def test_playback_errors_retry_and_stale_selection(browser_page):
     page = browser_page
@@ -684,7 +726,7 @@ def check_slider_focus(page, label):
     assert fill.evaluate("el => getComputedStyle(el).backgroundColor") != neutral
 
 
-def test_next_track_preloads_and_advances_without_another_request(browser_page):
+def test_next_track_preloads_and_advances_without_another_request(browser_page, tmp_path):
     page = browser_page
     page.add_init_script("""
         const NativeBlob = window.Blob;
@@ -696,6 +738,7 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page):
             }
         });
     """)
+    capture_media_actions(page)
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     calls = local_audio(page)
@@ -714,9 +757,97 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page):
     assert calls.count("POST") == 2
     assert calls.count("GET") == 2
 
+    # A source swap tears down Chromium's native player even with the same
+    # element. Check the attached source, track-relative controls and true end.
+    audio_file = tmp_path / "tone.m4a"
+    subprocess.run(
+        [
+            shutil.which("ffmpeg"),
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=8",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            str(audio_file),
+        ],
+        check=True,
+    )
+    calls = []
 
-def test_media_session_controls_native_playback(browser_page):
-    page = browser_page
+    def relay(route):
+        req = route.request
+        calls.append(req.method)
+        if req.method == "POST":
+            route.fulfill(
+                json={
+                    "url": req.url.split("crate.test")[1] + "?provider=tidal",
+                    "provider": "tidal",
+                    "codec": "mp4a.40.2",
+                }
+            )
+        else:
+            route.fulfill(body=audio_file.read_bytes(), content_type="audio/mp4")
+
+    page.route("**/api/tracks/*/playback*", relay)
+    page.route(
+        "**/api/queue?*",
+        lambda r: r.fulfill(json={"items": [item(), item(2), item(3)], "total": 3}),
+    )
+    page.route("**/api/tracks/3", lambda route: route.fulfill(json=item(3)))
+    page.add_init_script("""
+        sessionStorage.clear();
+        const append = SourceBuffer.prototype.appendBuffer;
+        SourceBuffer.prototype.appendBuffer = function(bytes) {
+            if (this.timestampOffset > 0 && !window.full) {
+                window.full = true;
+                throw new DOMException('Full', 'QuotaExceededError');
+            }
+            return append.call(this, bytes);
+        };
+    """)
+    page.reload()
+    page.get_by_role("button", name="Play Discovery 1", exact=True).click()
+    page.wait_for_function("window.full && document.querySelector('audio').currentTime > 0")
+    page.evaluate("document.querySelector('audio').currentTime = 4")
+    page.wait_for_function(
+        "document.querySelector('audio').duration > 15 && Number.isFinite(document.querySelector('audio').duration)"
+    )
+    page.evaluate("""() => {
+        window.audio = document.querySelector("audio");
+        window.source = audio.src;
+        window.stops = [];
+        for (const event of ['pause','ended','emptied','error'])
+            audio.addEventListener(event,()=>stops.push(event));
+        audio.currentTime = 7.7;
+    }""")
+    page.wait_for_function(
+        "navigator.mediaSession.metadata.title === 'Discovery 2' && audio.duration > 23"
+    )
+    assert page.evaluate("audio.src === source && !audio.paused && !stops.length")
+    page.evaluate("mediaActions.pause({action:'pause'})")
+    page.wait_for_function("audio.paused")
+    page.evaluate("mediaActions.seekto({action:'seekto',seekTime:3})")
+    page.wait_for_function("Math.abs(audio.currentTime - 11)<0.1")
+    saved = page.evaluate("JSON.parse(sessionStorage.getItem('crate-digger-playback'))")
+    assert saved["trackId"] == 2 and abs(saved["time"] - 3) < 0.1
+    page.evaluate("mediaActions.play({action:'play'})")
+    page.wait_for_function("!audio.paused")
+    page.evaluate("() => {stops.length=0; audio.currentTime=15.7}")
+    page.wait_for_function(
+        "navigator.mediaSession.metadata.title === 'Discovery 3' && audio.currentTime > 16.5"
+    )
+    assert page.evaluate("audio.src === source && !audio.paused && !stops.length")
+    page.evaluate("audio.currentTime=audio.duration-0.2")
+    page.wait_for_function("audio.ended && audio.paused")
+    assert calls.count("POST") == calls.count("GET") == 3
+
+
+def capture_media_actions(page):
     page.add_init_script("""
         window.mediaActions = {};
         const session = navigator.mediaSession;
@@ -726,6 +857,11 @@ def test_media_session_controls_native_playback(browser_page):
             original(action, handler);
         };
     """)
+
+
+def test_media_session_controls_native_playback(browser_page):
+    page = browser_page
+    capture_media_actions(page)
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     local_audio(page)

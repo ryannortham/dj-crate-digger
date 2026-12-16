@@ -1,3 +1,4 @@
+import { AudioTimeline, supportsTimeline } from "./audio-timeline";
 import { flushSync } from "react-dom";
 import { providerLabel } from "@/lib/providers";
 import { PlayQueue, QueueList } from "./play-queue";
@@ -15,7 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import { Volume, Volume1, Volume2, VolumeX } from "lucide-react";
-import { api, readStorage, writeStorage } from "@/lib/api";
+import { readStorage, writeStorage } from "@/lib/api";
 import type { Link, Track } from "@/lib/types";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
@@ -34,13 +35,16 @@ import {
   savePlaybackSession,
   type PlaybackSession,
 } from "./playback-session";
-import { preloadHls } from "./playback-preload";
+import {
+  canPlay,
+  describePlayback,
+  prepareRecording,
+  useNextPlayback,
+  type PreloadedPlayback,
+} from "./playback-source";
 import { showAutoplayToast } from "./autoplay-toast";
 import { useMediaSession } from "./media-session";
 
-const canPlay = (link: Link) =>
-  !!link.playback_mode ||
-  (link.playback_mode === undefined && link.provider === "tidal");
 export const isPlayable = (track: Track) => !!track.links?.some(canPlay);
 export const isQueuedTrack = (track: Track, includeReviewed = false) =>
   isPlayable(track) &&
@@ -69,147 +73,6 @@ export function adjacentPlayableTrack(
     )
       return tracks[index];
   }
-}
-
-interface PlaybackPreparation {
-  url: string;
-  provider?: string;
-  label?: string;
-  mode?: string;
-  format?: "audio" | "hls";
-  attribution?: { uploader?: string; uploader_url?: string };
-}
-function describePlayback(
-  result: PlaybackPreparation,
-  sources: Link[],
-  id: number,
-) {
-  const expected = `/api/tracks/${id}/playback`;
-  const selected =
-    sources.find((link) => link.provider === result.provider) || sources[0];
-  const pinned = `${expected}?provider=${encodeURIComponent(result.provider || "")}`;
-  if (
-    (result.url !== expected && result.url !== pinned) ||
-    (result.provider &&
-      !sources.some((link) => link.provider === result.provider)) ||
-    (result.mode && !["full", "preview"].includes(result.mode)) ||
-    (result.format && !["audio", "hls"].includes(result.format))
-  )
-    throw new Error("Invalid playback response.");
-  return {
-    provider: result.provider || selected.provider,
-    label: result.label || selected.label || selected.provider,
-    mode: result.mode || selected.playback_mode || "full",
-    uploader: result.attribution?.uploader,
-    uploaderUrl: result.attribution?.uploader_url,
-  };
-}
-
-// Keep at most one upcoming audio file in memory, never in persistent storage.
-const MAX_PRELOAD_BYTES = 32 * 1024 * 1024;
-interface PreloadedPlayback {
-  id: number;
-  key: string;
-  result?: PlaybackPreparation;
-  blob?: Blob;
-}
-function useNextPlayback(
-  next: Track | undefined,
-  playing: boolean,
-  id?: number,
-) {
-  const cached = useRef<PreloadedPlayback | null>(null);
-  const selectedId = useRef(id);
-  selectedId.current = id;
-  const key =
-    next?.links
-      ?.filter(canPlay)
-      .map((link) => link.provider)
-      .join(",") || "";
-  const nextId = next?.track_id;
-  useEffect(() => {
-    const previous = cached.current;
-    if (
-      previous &&
-      previous.id !== selectedId.current &&
-      (previous.id !== nextId || previous.key !== key)
-    )
-      cached.current = null;
-    if (
-      !playing ||
-      !nextId ||
-      !key ||
-      cached.current?.id === selectedId.current ||
-      cached.current?.blob ||
-      cached.current?.result?.format === "hls"
-    )
-      return;
-    const controller = new AbortController();
-    const entry: PreloadedPlayback = { id: nextId, key };
-    cached.current = entry;
-    void (async () => {
-      try {
-        const result =
-          (previous?.id === nextId &&
-            previous.key === key &&
-            previous.result) ||
-          (await api<PlaybackPreparation>(`/api/tracks/${nextId}/playback`, {
-            method: "POST",
-            signal: controller.signal,
-          }));
-        describePlayback(result, next.links!.filter(canPlay), nextId);
-        if (controller.signal.aborted) return;
-        entry.result = result;
-        if (result.format === "hls") {
-          await preloadHls(result.url, controller.signal);
-          return;
-        }
-        const response = await fetch(result.url, {
-          signal: controller.signal,
-          headers: { "X-Crate-Digger-Web": "1" },
-        });
-        if (!response.ok || !response.body) return;
-        const length = Number(response.headers.get("Content-Length"));
-        if (length > MAX_PRELOAD_BYTES) {
-          await response.body.cancel();
-          return;
-        }
-        const reader = response.body.getReader();
-        const chunks: Uint8Array<ArrayBuffer>[] = [];
-        let size = 0;
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            size += value.byteLength;
-            if (size > MAX_PRELOAD_BYTES) {
-              await reader.cancel();
-              return;
-            }
-            chunks.push(value);
-          }
-          if (
-            !controller.signal.aborted &&
-            size > 0 &&
-            (!length || length === size)
-          )
-            entry.blob = new Blob(chunks, {
-              type: response.headers.get("Content-Type") || "audio/mpeg",
-            });
-        } finally {
-          reader.releaseLock();
-        }
-      } catch {
-        // Speculative failures must not interrupt the current track.
-      }
-    })();
-    return () => {
-      controller.abort();
-    };
-    // Provider identity controls invalidation; metadata refreshes need no new request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nextId, key, playing]);
-  return cached;
 }
 
 function restoredPosition(session: PlaybackSession | null, id?: number) {
@@ -268,7 +131,18 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     writeStorage("crate-digger-volume", String(sound.volume));
     writeStorage("crate-digger-muted", String(sound.muted));
   }, [sound.volume, sound.muted]);
+  const timeline = useRef<AudioTimeline<PreloadedPlayback> | null>(null);
+  const handoff = useRef<PreloadedPlayback | null>(null);
+  const nativeRetry = useRef<{
+    id: number;
+    url: string;
+    version: number;
+  } | null>(null);
   const invalidate = useCallback(() => {
+    timeline.current?.destroy();
+    timeline.current = null;
+    nativeRetry.current = null;
+    handoff.current = null;
     generation.current++;
     preparing.current?.abort();
     preparedSource.current = null;
@@ -294,7 +168,12 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     loading: false,
     message: "",
   });
-  const cached = useNextPlayback(next, state.playing, track?.track_id);
+  const cached = useNextPlayback(
+    next,
+    state.playing,
+    timeline,
+    track?.track_id,
+  );
   const activeBlobUrl = useRef<string | null>(null);
   const available = !!track && isPlayable(track),
     id = track?.track_id;
@@ -308,17 +187,22 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     const element = audio.current;
     if (element) {
       const pending = restore.current?.trackId === id ? restore.current : null;
+      const time = Math.max(
+        0,
+        (element.currentTime || 0) - (timeline.current?.start ?? 0),
+      );
+      const duration = timeline.current?.duration || element.duration;
       if (id && element.getAttribute("src") && !pending)
         savePlaybackSession({
           trackId: id,
-          time: element.currentTime || 0,
+          time,
           playing: !element.paused && !element.ended,
         });
       setState((state) => ({
         ...state,
         playing: !element.paused && !element.ended,
-        time: pending?.time ?? (element.currentTime || 0),
-        duration: Number.isFinite(element.duration) ? element.duration : 0,
+        time: pending?.time ?? time,
+        duration: Number.isFinite(duration) ? duration : 0,
       }));
     }
   }, [id]);
@@ -338,8 +222,33 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     window.addEventListener("pagehide", sync);
     return () => window.removeEventListener("pagehide", sync);
   }, [sync]);
+  // If a file cannot be fragmented, try the same pinned stream through the
+  // browser before moving on to another provider. Honour a concurrent pause.
+  const retryNative = useCallback((seekTime?: number) => {
+    const retry = nativeRetry.current;
+    const element = audio.current;
+    if (!retry || !element) return;
+    const resume =
+      !element.paused ||
+      (!!element.error && retry.version === generation.current);
+    const position =
+      seekTime ??
+      Math.max(0, element.currentTime - (timeline.current?.start ?? 0));
+    ++generation.current;
+    setState((state) => ({ ...state, loading: false, message: "" }));
+    nativeRetry.current = null;
+    timeline.current?.destroy();
+    timeline.current = null;
+    if (position || seekTime !== undefined)
+      restore.current = { trackId: retry.id, time: position, playing: resume };
+    element.src = retry.url;
+    if (resume)
+      void element.play().catch((error: Error) => {
+        if (error.name === "NotAllowedError") showAutoplayToast();
+      });
+  }, []);
   const play = useCallback(
-    async (automaticFallback = false, prepareOnly = false) => {
+    async (automaticFallback?: boolean, prepareOnly?: boolean) => {
       const element = audio.current;
       if (!element || !id || !available) return;
       if (
@@ -359,27 +268,18 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
           loading: true,
           message: "",
         }));
-        const params = new URLSearchParams();
+        const preload = cached.current;
+        cached.current = null;
         preparing.current?.abort();
         const controller = new AbortController();
         preparing.current = controller;
-        if (failedSources.current.length)
-          params.set("exclude", failedSources.current.join(","));
-        const preload = cached.current;
-        cached.current = null;
-        const reusable =
-          !failedSources.current.length &&
-          preload?.id === id &&
-          preload.key === sourceKey;
-        const result =
-          (reusable && preload.result) ||
-          (await api<PlaybackPreparation>(
-            `/api/tracks/${id}/playback${params.size ? `?${params}` : ""}`,
-            {
-              method: "POST",
-              signal: controller.signal,
-            },
-          ));
+        const { result, blob } = await prepareRecording(
+          id,
+          sourceKey,
+          failedSources.current,
+          preload,
+          controller.signal,
+        );
         if (version !== generation.current) return;
         const expected = `/api/tracks/${id}/playback`;
         const description = describePlayback(result, sources, id);
@@ -434,9 +334,16 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
             engine.loadSource(result.url);
             engine.attachMedia(element);
           });
+        } else if (supportsTimeline(result.codec) && !prepareOnly) {
+          nativeRetry.current = { id, url: result.url, version };
+          timeline.current = new AudioTimeline(
+            element,
+            blob ?? result.url,
+            retryNative,
+          );
         } else {
-          if (reusable && preload.blob) {
-            activeBlobUrl.current = URL.createObjectURL(preload.blob);
+          if (blob) {
+            activeBlobUrl.current = URL.createObjectURL(blob);
             element.src = activeBlobUrl.current;
           } else element.src = result.url;
         }
@@ -450,6 +357,8 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
           await prepareSource(element, id);
         }
         if (version !== generation.current) return;
+        if (element.ended && timeline.current)
+          element.currentTime = timeline.current.start;
         if (!prepareOnly) await element.play();
         if (version === generation.current)
           setState((state) => ({ ...state, message: "" }));
@@ -475,7 +384,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
           setState((state) => ({ ...state, loading: false }));
       }
     },
-    [id, available, sources, sourceKey, cached],
+    [id, available, sources, sourceKey, cached, retryNative],
   );
   useErrorToast(state.message, {
     title: "Playback stopped",
@@ -483,6 +392,23 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     retryLabel: "Retry",
   });
   useEffect(() => {
+    const entry = handoff.current;
+    if (entry && entry.id === id && entry.key === sourceKey && entry.result) {
+      handoff.current = null;
+      lastAutoplay.current = autoplay;
+      const description = describePlayback(entry.result, sources, entry.id);
+      preparedSource.current = description.provider;
+      nativeRetry.current = {
+        id: entry.id,
+        url: entry.result.url,
+        version: generation.current,
+      };
+      failedSources.current = [];
+      setSource(description);
+      played();
+      sync();
+      return;
+    }
     invalidate();
     if (id && restore.current?.trackId !== id) restore.current = null;
     failedSources.current = [];
@@ -524,6 +450,12 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     const previous = previousSources.current;
     previousSources.current = { id, key: sourceKey };
     if (previous.id === id && previous.key !== sourceKey) {
+      // An enrichment refresh may add another provider during playback.
+      if (
+        preparedSource.current &&
+        sources.some((link) => link.provider === preparedSource.current)
+      )
+        return;
       invalidate();
       audio.current?.pause();
       audio.current?.removeAttribute("src");
@@ -537,7 +469,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
         message: "",
       });
     }
-  }, [id, sourceKey, invalidate]);
+  }, [id, sources, sourceKey, invalidate]);
   useEffect(() => {
     if (!id || !available || restoreStarted.current) return;
     restoreStarted.current = true;
@@ -579,7 +511,23 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
   }, [available, play, state.loading]);
   const seek = (time: number) => {
     restore.current = null;
-    if (audio.current) audio.current.currentTime = time;
+    if (audio.current) {
+      const stream = timeline.current;
+      const ranges = audio.current.buffered;
+      if (
+        stream &&
+        ranges.length &&
+        (stream.start + time < ranges.start(0) ||
+          stream.start + time > ranges.end(ranges.length - 1))
+      ) {
+        retryNative(time);
+        return;
+      }
+      audio.current.currentTime = stream
+        ? stream.start +
+          (stream.duration ? Math.min(time, stream.duration) : time)
+        : time;
+    }
     sync();
   };
   const pause = () => {
@@ -607,6 +555,10 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     syncVolume();
   };
   const failed = () => {
+    if (nativeRetry.current) {
+      retryNative();
+      return;
+    }
     if (audio.current && preparedSource.current) {
       const failedProvider = preparedSource.current;
       if (failedProvider && !failedSources.current.includes(failedProvider)) {
@@ -635,7 +587,20 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
       }));
     }
   };
+  function advanceBuffered() {
+    const entry = cached.current;
+    if (
+      !audio.current ||
+      entry?.id !== next?.track_id ||
+      !timeline.current?.advance(audio.current.currentTime, entry)
+    )
+      return false;
+    cached.current = null;
+    handoff.current = entry;
+    return true;
+  }
   return {
+    advanceBuffered,
     played,
     previousPlayed,
     preparePrevious,
@@ -777,6 +742,7 @@ export function PlaybackProvider({
   track,
   autoplay,
   onEnded,
+  continuation,
   nextTrack,
   onPrevious,
   navigate,
@@ -787,12 +753,35 @@ export function PlaybackProvider({
   onStarted?: () => void;
   showCurrent?: boolean;
   onEnded?: () => void;
+  continuation?: ReturnType<typeof usePlaybackActions>["continuation"];
   nextTrack?: Track;
   onPrevious?: (track: Track) => void;
   navigate?: (direction: -1 | 1) => void;
   children: ReactNode;
 }) {
   const playback = usePlayback(track, autoplay, nextTrack);
+  // If a slow page arrives after the track ended, advance once, provided
+  // neither the listener nor a filter change superseded that request.
+  const [waiting, setWaiting] = useState<string>();
+  const cursor =
+    continuation && `${continuation.scope}:${track?.track_id}:${autoplay}`;
+  useEffect(() => {
+    if (waiting) {
+      if (waiting !== cursor || nextTrack || !continuation?.more) {
+        setWaiting(undefined);
+        if (waiting === cursor && nextTrack) onEnded?.();
+        return;
+      }
+    }
+    if (waiting || playback.state.playing) void continuation?.load?.(true);
+  }, [
+    waiting,
+    cursor,
+    nextTrack,
+    continuation,
+    playback.state.playing,
+    onEnded,
+  ]);
   const previous =
     playback.previousPlayed && onPrevious
       ? () => {
@@ -809,6 +798,7 @@ export function PlaybackProvider({
         void playback.play();
     },
     pause: () => {
+      setWaiting(undefined);
       playback.pause();
     },
     seek: playback.seek,
@@ -837,10 +827,14 @@ export function PlaybackProvider({
       <audio
         ref={playback.audio}
         preload="none"
-        onTimeUpdate={playback.sync}
+        onTimeUpdate={() => {
+          if (onEnded && playback.advanceBuffered()) flushSync(onEnded);
+          else playback.sync();
+        }}
         onDurationChange={playback.sync}
         onLoadedMetadata={playback.loadedMetadata}
         onPlay={() => {
+          setWaiting(undefined);
           onStarted?.();
           playback.played();
           playback.sync();
@@ -849,7 +843,8 @@ export function PlaybackProvider({
         onVolumeChange={playback.syncVolume}
         onEnded={() => {
           playback.sync();
-          flushSync(() => onEnded?.());
+          if (!nextTrack && continuation?.more) setWaiting(cursor);
+          else flushSync(() => onEnded?.());
         }}
         onError={playback.failed}
       />
@@ -1138,9 +1133,27 @@ export function usePlaybackActions(library: LibraryState) {
     else library.playRelated(track, [track]);
     start();
   }
+  const nextTrack = adjacent(1);
+  const nearEnd =
+    !nextTrack ||
+    !adjacentPlayableTrack(
+      playbackTracks,
+      nextTrack.track_id,
+      1,
+      playbackIncludesReviewed,
+    );
+  const more = library.hasMore && !library.error;
+  const continuation = library.playbackScope
+    ? {
+        scope: library.playbackScope,
+        more,
+        load: nearEnd && more && !library.loading ? library.load : undefined,
+      }
+    : undefined;
   return {
     autoplay,
-    nextTrack: adjacent(1),
+    nextTrack,
+    continuation,
     selectPlaybackTrack,
     playInspected,
     navigatePlayback: (direction: -1 | 1) => {

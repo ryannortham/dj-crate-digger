@@ -325,11 +325,12 @@ it("buffers one next track and reuses it with the same audio element", async () 
   expect(revoke).toHaveBeenCalledWith("blob:next-track");
 });
 
-it("cancels speculative preparation when the upcoming track changes", async () => {
+it("cancels stale preparation and reuses a pending request across a natural pause", async () => {
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   const signals: AbortSignal[] = [];
+  let finish!: (value: Response) => void;
   const fetch = vi.fn(async (url: string, options?: RequestInit) => {
     if (url === "/api/tracks/1/playback")
       return new Response(
@@ -339,7 +340,9 @@ it("cancels speculative preparation when the upcoming track changes", async () =
         }),
       );
     signals.push(options!.signal as AbortSignal);
-    return new Promise<Response>(() => {});
+    return new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
   });
   vi.stubGlobal("fetch", fetch);
   const first = preloadTrack(1);
@@ -365,6 +368,28 @@ it("cancels speculative preparation when the upcoming track changes", async () =
     "src",
     "/api/tracks/1/playback?provider=beatport",
   );
+  Object.defineProperty(audio, "paused", { value: true, configurable: true });
+  fireEvent.pause(audio);
+  rerender(
+    <PlaybackProvider track={preloadTrack(3)} autoplay={2}>
+      <div />
+    </PlaybackProvider>,
+  );
+  await act(async () =>
+    finish(
+      Response.json({
+        url: "/api/tracks/3/playback?provider=beatport",
+        provider: "beatport",
+      }),
+    ),
+  );
+  await waitFor(() =>
+    expect(audio).toHaveAttribute(
+      "src",
+      "/api/tracks/3/playback?provider=beatport",
+    ),
+  );
+  expect(signals).toHaveLength(2);
 });
 
 it.each(["failed", "oversized"])(

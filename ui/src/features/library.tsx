@@ -442,7 +442,7 @@ export function useLibrary(view: View) {
   );
   const load = useCallback(
     async (more = false) => {
-      if (!listening) return;
+      if (!listening && !more) return;
       const { queryKey } = libraryQuery(listView, search, genre);
       if (!more) {
         setUncertain(new Set());
@@ -618,6 +618,12 @@ export function useLibrary(view: View) {
           playbackSelection?.track ??
           null),
       playbackTracks,
+      // Only the paged library owns a continuation. Artist sets, related
+      // tracks and downloads have their own finite playback order.
+      playbackScope:
+        !playingRelated && playbackTracks === query.data?.items
+          ? scope
+          : undefined,
       playbackIncludesReviewed: playbackSelection?.includeReviewed ?? false,
     };
   }

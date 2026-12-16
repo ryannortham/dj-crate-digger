@@ -492,6 +492,7 @@ function Workspace({
     selectPlaybackTrack,
     navigatePlayback,
     nextTrack,
+    continuation,
   } = usePlaybackActions(library);
   const currentTrack = detailsOpen ? library.selected : library.playbackTrack;
   const currentDetail = detailsOpen ? library.detail : library.playbackDetail;
@@ -1556,6 +1557,7 @@ function Workspace({
       onPrevious={selectPlaybackTrack}
       navigate={navigatePlayback}
       nextTrack={nextTrack}
+      continuation={continuation}
       autoplay={autoplay}
       onEnded={() => navigatePlayback(1)}
     >
