@@ -45,6 +45,7 @@ import {
   type PreloadedPlayback,
 } from "./playback-source";
 import { showAutoplayToast } from "./autoplay-toast";
+import { useScreenWakeLock } from "@/hooks/use-screen-wake-lock";
 import { useMediaSession } from "./media-session";
 
 export const isPlayable = (track: Track) => !!track.links?.some(canPlay);
@@ -708,6 +709,7 @@ export function TrackPlaybackButton({
 // Children belong to the workspace; audio events only update this provider and
 // the controls consuming it, without rendering the library on every time update.
 export function PlaybackProvider({
+  keepAwake = false,
   onStarted,
   onArtworkPlay,
   showCurrent = false,
@@ -722,6 +724,7 @@ export function PlaybackProvider({
 }: {
   track: Track | null;
   autoplay: number;
+  keepAwake?: boolean;
   onStarted?: () => void;
   onArtworkPlay?: () => void;
   showCurrent?: boolean;
@@ -762,6 +765,7 @@ export function PlaybackProvider({
           onPrevious(playback.previousPlayed);
         }
       : undefined;
+  useScreenWakeLock(keepAwake && playback.available && playback.state.playing);
   useMediaSession({
     track,
     available: playback.available,

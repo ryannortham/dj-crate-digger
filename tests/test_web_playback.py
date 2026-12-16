@@ -892,6 +892,16 @@ def capture_media_actions(page):
 def test_media_session_controls_native_playback(browser_page):
     page = browser_page
     capture_media_actions(page)
+    page.add_init_script("""
+        Object.defineProperty(navigator, "maxTouchPoints", {value: 5});
+        window.screenLocks = 0;
+        Object.defineProperty(navigator, "wakeLock", {value: {
+            async request() {
+                window.screenLocks++;
+                return {release: async () => { window.screenLocks--; }};
+            }
+        }});
+    """)
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     local_audio(page)
@@ -900,13 +910,20 @@ def test_media_session_controls_native_playback(browser_page):
     assert page.evaluate("navigator.mediaSession.metadata.title") == "Discovery 1"
     assert page.evaluate("navigator.mediaSession.metadata.artist") == "Producer"
     page.evaluate("window.originalAudio = document.querySelector('audio')")
+    assert page.evaluate("screenLocks") == 0
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_function("screenLocks === 1")
     page.evaluate("window.mediaActions.pause({action: 'pause'})")
+    page.wait_for_function("screenLocks === 0")
     page.wait_for_function("document.querySelector('audio').paused")
     page.wait_for_function("navigator.mediaSession.playbackState === 'paused'")
     page.evaluate("window.mediaActions.seekto({action: 'seekto', seekTime: 24})")
     page.wait_for_function("document.querySelector('audio').currentTime >= 24")
     page.evaluate("window.mediaActions.play({action: 'play'})")
     page.wait_for_function("!document.querySelector('audio').paused")
+    page.wait_for_function("screenLocks === 1")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.wait_for_function("screenLocks === 0")
     page.evaluate("window.mediaActions.nexttrack({action: 'nexttrack'})")
     expect(page.locator("#playing strong")).to_have_text("Discovery 2")
     page.wait_for_function("navigator.mediaSession.metadata.title === 'Discovery 2'")

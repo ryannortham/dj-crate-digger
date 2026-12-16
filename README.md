@@ -728,7 +728,12 @@ On phones, tap the Crate Digger logo at the top right to open Settings, then cho
 section. Tap the logo again from a section to return to the list. On desktop, select
 Settings in the sidebar to open the Account tab.
 In **Appearance**, choose an accent colour and a Dark, Light or System theme.
-System follows the device appearance. In **Discovery**, choose how many sets to
+System follows the device appearance. On supported phones, **Keep screen awake during
+playback** is on by default. This browser remembers your choice. Pausing or leaving
+the app restores the normal screen timeout. You can still lock the phone manually,
+and battery saver may allow the screen to sleep.
+
+In **Discovery**, choose how many sets to
 search per artist, how often to explore less familiar artists and how to rank
 popular tracks. Popularity can favour less or more
 widely played tracks, with a neutral middle choice. Track age remains an internal setting. Existing custom values remain intact until a choice is selected, with the nearest option highlighted; changing one field leaves every other setting intact. Explicit person preferences still use

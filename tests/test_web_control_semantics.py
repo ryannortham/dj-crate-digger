@@ -9,6 +9,10 @@ def test_settings_index_fits_and_supports_keyboard_and_back(browser_page):
     width = 320
     page = browser_page
     page.set_viewport_size({"width": width, "height": 945})
+    page.add_init_script("""
+        Object.defineProperty(navigator, "maxTouchPoints", {value: 5});
+        Object.defineProperty(navigator, "wakeLock", {value: {request: async () => null}});
+    """)
     mock_app(page)
     check_phone_navigation(page)
     check_phone_brand(page)
@@ -50,6 +54,12 @@ def test_settings_index_fits_and_supports_keyboard_and_back(browser_page):
     expect(page.get_by_role("radiogroup", name="Accent colour", exact=True)).to_be_visible()
     check_gutters(page.locator('[data-mobile-panel="content"]:has(#theme-heading)'))
     check_gutters(page.locator('[data-mobile-panel="content"]:has(#accent-heading)'))
+    wake = page.get_by_role("switch", name="Keep screen awake during playback")
+    expect(wake).to_be_checked()
+    wake.press("Space")
+    expect(wake).not_to_be_checked()
+    page.reload()
+    expect(wake).not_to_be_checked()
     expect(page.get_by_role("combobox", name="Popularity")).to_have_count(0)
     page.get_by_role("button", name="Back to settings").click()
     index.get_by_role("button", name="Discovery", exact=True).click()

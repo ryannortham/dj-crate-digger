@@ -43,6 +43,7 @@ import { saveLibraryLocation } from "@/lib/library-location";
 import { flushDrafts } from "@/lib/autosave";
 import type { Run, Track, View } from "@/lib/types";
 import { mobileQuery, useMobile } from "@/hooks/use-mobile";
+import { useWakeLockPreference } from "@/hooks/use-screen-wake-lock";
 import { useDigVisit } from "@/hooks/use-dig-visit";
 import { usePanelMotion } from "@/hooks/use-panel-motion";
 import { useFilterWorkflow } from "@/hooks/use-filter-workflow";
@@ -54,6 +55,7 @@ import {
   ScreenTransition,
   useScreenTransition,
 } from "@/components/screen-transition";
+import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -351,7 +353,11 @@ function NavigationButton({
     </Tooltip>
   );
 }
-function Appearance() {
+
+function Appearance({
+  keepAwake,
+  onKeepAwakeChange,
+}: ReturnType<typeof useWakeLockPreference>) {
   const { theme, setTheme } = useTheme();
   const { highlight, setHighlight } = useHighlight();
   return (
@@ -401,6 +407,22 @@ function Appearance() {
           ))}
         </ChoiceGroup>
       </MobilePanel>
+      {keepAwake !== undefined && (
+        <MobilePanel variant="list">
+          <label
+            htmlFor="keep-awake"
+            data-mobile-trigger
+            className="justify-between"
+          >
+            Keep screen awake during playback
+            <Switch
+              id="keep-awake"
+              checked={keepAwake}
+              onCheckedChange={onKeepAwakeChange}
+            />
+          </label>
+        </MobilePanel>
+      )}
     </MobilePanel>
   );
 }
@@ -443,6 +465,7 @@ function Workspace({
   setPreset: (names?: string[]) => void;
 }) {
   const mobile = useMobile();
+  const wakeLock = useWakeLockPreference(mobile);
   const view = workspaceView(mobile, requestedView);
   const listening = ["queue", "reviewed"].includes(view);
   const settings = [...settingsViews, "settings"].includes(view);
@@ -943,7 +966,7 @@ function Workspace({
     ));
   const settingsContent: Partial<Record<View, ReactNode>> = {
     security: <Security />,
-    appearance: <Appearance />,
+    appearance: <Appearance {...wakeLock} />,
     discovery: (
       <MobilePanel>
         <Discovery />
@@ -1505,6 +1528,7 @@ function Workspace({
   );
   return (
     <PlaybackProvider
+      keepAwake={wakeLock.keepAwake}
       showCurrent={mobile && showPlayer}
       onArtworkPlay={mobile ? openPlayer : undefined}
       onStarted={() => {
