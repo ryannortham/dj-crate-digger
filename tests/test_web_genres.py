@@ -312,7 +312,7 @@ def test_long_genre_pills_truncate_and_reveal_the_full_label(browser_page):
     page.keyboard.press("Escape")
     page.set_viewport_size({"width": 320, "height": 640})
     page.get_by_role("button", name="Track details: Discovery", exact=True).click()
-    sheet = page.get_by_role("dialog", name="Track details", exact=True)
+    sheet = page.get_by_role("main", name="Track details", exact=True)
     edit = sheet.get_by_role("button", name=f"Edit genre: {label}", exact=True)
     expect(edit).to_be_in_viewport(ratio=1)
     tag = edit.locator("[data-genre-tag]")

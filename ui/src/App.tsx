@@ -57,8 +57,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { PhonePlayerNavigation } from "@/features/play-queue";
-import { PlayerSheet } from "@/features/player-sheet";
+import { PhoneListening } from "@/features/player-sheet";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -137,13 +136,7 @@ import {
 } from "@/features/artist-filters";
 import { RunsProvider, useRuns } from "@/features/runs";
 import { DigProgressToast } from "@/features/dig-progress-toast";
-import {
-  ReviewActions,
-  Inspector,
-  TrackHeading,
-  TrackList,
-  useLibrary,
-} from "@/features/library";
+import { Inspector, TrackList, useLibrary } from "@/features/library";
 import {
   Player,
   MiniPlayback,
@@ -158,6 +151,8 @@ import {
   pageState,
   openPlayerPage,
   closePlayerPage,
+  openCurrentTab,
+  replaceDetailTrack,
   usePlayerNavigation,
 } from "@/hooks/use-phone-navigation";
 import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
@@ -314,7 +309,7 @@ function NavigationButton({
   icon: typeof Search;
   active: boolean;
   collapsed: boolean;
-  onClick: () => void;
+  onClick: React.MouseEventHandler<HTMLButtonElement>;
   onPreload?: () => void;
   id?: string;
 }) {
@@ -457,9 +452,14 @@ function Workspace({
     () => readStorage("setup-skipped") === "true",
   );
   const playerNavigation = usePlayerNavigation();
-  const sheet = mobile && playerNavigation.open;
-  const detailsOpen = mobile && playerNavigation.details;
-  const library = useLibrary(view),
+  const [mobileBody, setMobileBody] = useState<HTMLDivElement | null>(null);
+  const sheet = mobile && playerNavigation.modal;
+  const destination = mobile ? playerNavigation.destination : undefined;
+  const detailsOpen = destination === "details";
+  const library = useLibrary(
+      view,
+      mobile ? playerNavigation.detailTrack : undefined,
+    ),
     runs = useRuns();
   useEffect(() => {
     if (view === "dig") void prefetchDig().catch(() => {});
@@ -483,59 +483,59 @@ function Workspace({
     },
     [navigateRoute, prefetch],
   );
+  const playbackActions = usePlaybackActions(library);
   const {
     autoplay,
     playTrack,
     playHistory,
     playRelated,
-    playInspected,
     selectPlaybackTrack,
     navigatePlayback,
     nextTrack,
     continuation,
-  } = usePlaybackActions(library);
-  const currentTrack = detailsOpen ? library.selected : library.playbackTrack;
-  const currentDetail = detailsOpen ? library.detail : library.playbackDetail;
-  const restoreDetails = useCallback(
-    (root: HTMLDivElement | null) => {
-      const viewport = root?.querySelector<HTMLElement>(
-        '[data-slot="scroll-area-viewport"]',
-      );
-      if (!viewport) return;
-      const top = detailsOpen ? (pageState()?.detailScroll ?? 0) : 0;
-      viewport.scrollTop = top;
-      if (!top || !viewport.firstElementChild) return;
-      const observer = new ResizeObserver(() => {
-        viewport.scrollTop = top;
-        if (viewport.scrollTop >= top - 1) observer.disconnect();
-      });
-      observer.observe(viewport.firstElementChild);
-      const stop = () => observer.disconnect();
-      viewport.addEventListener("pointerdown", stop, { once: true });
-      return () => {
-        observer.disconnect();
-        viewport.removeEventListener("pointerdown", stop);
-      };
-    },
-    [detailsOpen],
-  );
+  } = playbackActions;
   const returnFocus = useRef<HTMLElement | null>(null);
 
-  function openTrackPage(page: "details" | "player") {
-    if (sheet) rememberDetailScroll();
-    else {
+  useLayoutEffect(() => {
+    if (!mobile || sheet) return;
+    if (destination) {
+      if (playerNavigation.from === "genre")
+        document
+          .querySelector<HTMLElement>("#inspector .genre-action")
+          ?.focus({ preventScroll: true });
+      return;
+    }
+    if (
+      playerNavigation.from !== "details" &&
+      playerNavigation.from !== "queue"
+    )
+      return;
+    const trigger = returnFocus.current;
+    if (trigger?.isConnected && trigger !== document.body)
+      trigger.focus({ preventScroll: true });
+    else
+      document
+        .querySelector<HTMLElement>(".track-row.selected .track-select")
+        ?.focus({ preventScroll: true });
+  }, [mobile, sheet, destination, playerNavigation.from]);
+
+  function openTrackPage(page: "details" | "player", trackId?: number) {
+    if (destination) rememberPlayerScroll();
+    else if (!sheet) {
       returnFocus.current =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null;
+    }
+    if (!sheet) {
       obscuredPlayerHeight.current =
         playerFooter.current?.getBoundingClientRect().height;
     }
-    openPlayerPage(page);
+    openPlayerPage(page, trackId);
   }
   function inspectTrack(track: Track, items?: Track[]) {
     library.inspect(track, items);
-    openTrackPage("details");
+    openTrackPage("details", track.track_id);
   }
   const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
   const digVisit = useDigVisit(view === "dig");
@@ -696,19 +696,24 @@ function Workspace({
     setPreset(names);
     navigate("dig");
   };
-  function rememberDetailScroll() {
-    if (!sheet) return;
-    const detailScroll =
-      document.querySelector("#sheet-detail [data-slot=scroll-area-viewport]")
-        ?.scrollTop ?? 0;
-    history.replaceState({ ...pageState(), detailScroll }, "");
+  function rememberPlayerScroll() {
+    if (!destination) return;
+    const viewport = document.querySelector(
+      playerNavigation.page === "queue"
+        ? "#inspector .play-queue-scroll"
+        : "#sheet-detail [data-slot=scroll-area-viewport]",
+    );
+    history.replaceState(
+      { ...pageState(), playerScroll: viewport?.scrollTop ?? 0 },
+      "",
+    );
   }
   function openSettings() {
     if (view === "settings" && !pageState()?.topLayer) {
       mainRef.current?.scrollTo(0, 0);
       return;
     }
-    rememberDetailScroll();
+    rememberPlayerScroll();
     navigate("settings");
   }
   const selectPerson = (id?: number) => {
@@ -717,7 +722,7 @@ function Workspace({
       // Fresh profile selections start at the portrait. Reload and Back
       // bypass this handler and retain the reader's position.
       if (mobile) saveLibraryLocation(`artist-${id}`, { scrollTop: 0 });
-      rememberDetailScroll();
+      rememberPlayerScroll();
       navigate("people", id);
     }
   };
@@ -735,13 +740,20 @@ function Workspace({
         )
       )
         return;
-      if (!listening) return;
+      if (sheet) return;
       if (
-        sheet &&
-        playerNavigation.page !== "details" &&
-        playerNavigation.page !== "queue"
-      )
+        destination &&
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !document.querySelector(
+          '[role="tooltip"], [role="menu"], [data-slot="popover-content"]',
+        )
+      ) {
+        event.preventDefault();
+        closePlayerPage();
         return;
+      }
+      if (!listening) return;
       if (
         ["l", "s", "d"].includes(event.key.toLowerCase()) &&
         library.selected
@@ -754,10 +766,7 @@ function Workspace({
           ],
         );
       }
-      if (
-        (!sheet || !detailsOpen) &&
-        ["ArrowDown", "ArrowUp"].includes(event.key)
-      ) {
+      if (!detailsOpen && ["ArrowDown", "ArrowUp"].includes(event.key)) {
         event.preventDefault();
         const index = library.tracks.findIndex(
           (track) => track.track_id === library.selected?.track_id,
@@ -783,7 +792,7 @@ function Workspace({
     // Drawer primitives stop arrow-key bubbling; handle listening shortcuts in capture.
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [library, listening, sheet, detailsOpen, playerNavigation.page]);
+  }, [library, listening, sheet, detailsOpen, destination]);
   const { load } = library;
   const refreshedRun = useRef<number | string | null>(null);
   useEffect(() => {
@@ -855,20 +864,26 @@ function Workspace({
               }
               collapsed={navCollapsed && !mobile}
               onPreload={() => {
-                const destination =
+                const tab =
                   mobile && target === "queue" ? library.listView : target;
-                if (destination === "queue" || destination === "reviewed")
-                  library.prefetch(destination);
+                if (tab === "queue" || tab === "reviewed")
+                  library.prefetch(tab);
               }}
-              onClick={() => {
-                const destination =
+              onClick={(event) => {
+                const tab =
                   mobile && target === "queue" ? library.listView : target;
-                if (mobile && destination === view && !person) {
-                  mainRef.current?.scrollTo(0, 0);
+                if (destination) {
+                  rememberPlayerScroll();
+                  returnFocus.current = event.currentTarget;
+                  event.currentTarget.focus({ preventScroll: true });
+                }
+                if (mobile && tab === view && !person) {
+                  if (destination) openCurrentTab();
+                  else mainRef.current?.scrollTo(0, 0);
                   return;
                 }
                 if (target === "dig") setPreset(undefined);
-                navigate(destination, undefined, true);
+                navigate(tab, undefined, true);
               }}
             />
           ))}
@@ -887,7 +902,6 @@ function Workspace({
       )}
     </aside>
   );
-  const sidebar = renderNavigation();
   const openPlayingTrack = (track: Track) => {
     const current = library.playbackDetail.data;
     const target = (
@@ -914,7 +928,7 @@ function Workspace({
     (mobile ? (
       <MiniPlayback
         {...playerProps}
-        onDismiss={() => setClosedPlayer(autoplay)}
+        onDismiss={destination ? undefined : () => setClosedPlayer(autoplay)}
         onTrack={openPlayer}
       />
     ) : (
@@ -954,8 +968,9 @@ function Workspace({
           reviewed={view === "reviewed"}
           onPlay={playTrack}
           onStartDig={openDig}
-          onOpen={() => {
-            if (mobile) openTrackPage("details");
+          onOpen={(track) => {
+            if (mobile) openTrackPage("details", track.track_id);
+            else replaceDetailTrack(track.track_id);
           }}
           onPerson={(id) => selectPerson(id)}
         />
@@ -1279,7 +1294,21 @@ function Workspace({
   );
   const content = (
     <div className="content-column">
-      {mobile ? <ScreenTransition>{workspace}</ScreenTransition> : workspace}
+      {mobile ? (
+        <PhoneListening
+          container={mobileBody}
+          library={library}
+          navigation={playerNavigation}
+          actions={playbackActions}
+          selectPerson={selectPerson}
+          inspectTrack={inspectTrack}
+          openPlayingTrack={openPlayingTrack}
+        >
+          {workspace}
+        </PhoneListening>
+      ) : (
+        workspace
+      )}
       {playerPanel}
     </div>
   );
@@ -1344,78 +1373,6 @@ function Workspace({
       </aside>
     </ResizablePanel>
   );
-  const renderMobileInspector = () => (
-    <PlayerSheet
-      navigation={playerNavigation}
-      library={library}
-      onQueueSelect={selectPlaybackTrack}
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        const trigger = returnFocus.current;
-        if (trigger?.isConnected && trigger !== document.body) trigger.focus();
-        else if (detailsOpen)
-          document
-            .querySelector<HTMLButtonElement>(
-              `.track-select[data-track-id="${library.selected?.track_id}"]`,
-            )
-            ?.focus();
-        else
-          document.querySelector<HTMLButtonElement>(".mini-identity")?.focus();
-      }}
-    >
-      <ScrollArea
-        id="sheet-detail"
-        type="scroll"
-        ref={restoreDetails}
-        className="min-h-0 flex-1"
-        viewportClassName="px-5"
-      >
-        <div id="sheet-embed" className="mobile-now-playing">
-          {currentTrack && (
-            <TrackHeading
-              track={currentTrack}
-              detail={currentDetail.data}
-              error={currentDetail.error}
-              onPlayTrack={
-                detailsOpen ? () => playInspected(currentTrack) : undefined
-              }
-              onPlayingTrack={detailsOpen ? undefined : openPlayingTrack}
-              onPerson={selectPerson}
-            />
-          )}
-          {detailsOpen ? (
-            currentTrack &&
-            !currentTrack.owned &&
-            !library.detail.data?.owned && (
-              <ReviewActions track={currentTrack} library={library} labelled />
-            )
-          ) : (
-            <Player {...playerProps} />
-          )}
-        </div>
-        {!detailsOpen && currentTrack && (
-          <PhonePlayerNavigation onDetails={() => inspectTrack(currentTrack)} />
-        )}
-        {detailsOpen && (
-          <ErrorBoundary
-            scope="track details"
-            resetKey={currentTrack?.track_id}
-          >
-            <Inspector
-              library={library}
-              onPerson={selectPerson}
-              play={playRelated}
-            />
-          </ErrorBoundary>
-        )}
-      </ScrollArea>
-      {detailsOpen && showPlayer && (
-        <div className="border-t px-4 py-2">
-          <MiniPlayback {...playerProps} onTrack={openPlayer} />
-        </div>
-      )}
-    </PlayerSheet>
-  );
   const renderDesktopLayout = () => (
     <div className="desktop-body">
       <ResizablePanelGroup
@@ -1460,7 +1417,7 @@ function Workspace({
             setNavCollapsed(size.inPixels < 100);
           }}
         >
-          {sidebar}
+          {renderNavigation()}
         </ResizablePanel>
         <ResizableHandle id="resize-nav" aria-label="Library width" />
         <ResizablePanel id="workspace-panel" minSize={664}>
@@ -1575,13 +1532,16 @@ function Workspace({
         />
         {mobile ? (
           <SettingsNavigation value={{ open: openSettings, active: settings }}>
-            <div className="mobile-body">
-              {content}
-              <div className="mobile-tabs">
-                <div>{sidebar}</div>
+            <ScreenTransition
+              playerDirection={playerNavigation.back ? "back" : "forward"}
+            >
+              <div className="mobile-body" ref={setMobileBody}>
+                {content}
+                <div className="mobile-tabs">
+                  <div>{renderNavigation()}</div>
+                </div>
               </div>
-            </div>
-            {renderMobileInspector()}
+            </ScreenTransition>
           </SettingsNavigation>
         ) : (
           renderDesktopLayout()

@@ -263,7 +263,7 @@ def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
     expect(page.locator("audio")).to_have_count(1)
     assert audio_calls.count("POST") == 2
     page.locator("#close-detail").click()
-    expect(page.get_by_role("dialog", name="Track details", exact=True)).to_be_visible()
+    expect(page.get_by_role("main", name="Track details", exact=True)).to_be_visible()
     expect(page.locator("#playing strong")).to_have_text(following["title"])
     expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
 

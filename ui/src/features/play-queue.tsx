@@ -1,9 +1,11 @@
 import { MobilePanel } from "@/components/screen";
 import { MobileListRow } from "@/components/mobile-list-row";
 import { Cover } from "@/components/artwork";
+import { ProviderIcon } from "@/components/provider-icon";
+import { providerLabel } from "@/lib/providers";
 import { useMobile } from "@/hooks/use-mobile";
 import { SidebarDrawer } from "@/components/ui/sidebar-drawer";
-import { openPlayerPage } from "@/hooks/use-phone-navigation";
+import { openPlayerPage, pageState } from "@/hooks/use-phone-navigation";
 import { Info, ListMusic } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackIdentity, TrackTitle } from "@/components/track-title";
@@ -24,6 +26,10 @@ type QueueProps = {
   onSelect?: (track: Track) => void;
 };
 
+function restoreQueueScroll(viewport: HTMLDivElement | null) {
+  if (viewport) viewport.scrollTop = pageState()?.playerScroll ?? 0;
+}
+
 export function QueueList({
   tracks,
   previous,
@@ -32,7 +38,7 @@ export function QueueList({
   includeReviewed = false,
 }: QueueProps) {
   const mobile = useMobile();
-  const { preview: currentPreview } = usePlayerLink(current);
+  const currentSource = usePlayerLink(current);
   const index = tracks.findIndex(
     (track) => track.track_id === current.track_id,
   );
@@ -40,14 +46,25 @@ export function QueueList({
     .slice(index < 0 ? 0 : index + 1)
     .filter((track) => isQueuedTrack(track, includeReviewed));
   const row = (track: Track, active = false) => {
+    const link = active ? currentSource.link : primaryProviderLink(track);
     const preview = active
-      ? currentPreview
-      : primaryProviderLink(track)?.playback_mode === "preview";
+      ? currentSource.preview
+      : link?.playback_mode === "preview";
+    const provider = link && (
+      <ProviderIcon
+        provider={link.provider}
+        className={
+          active ? "size-5 text-primary" : "size-5 text-muted-foreground"
+        }
+      />
+    );
     const controls = {
       className: "play-queue-track",
       "data-playback-shortcuts": true,
       "aria-current": active || undefined,
-      "aria-description": preview ? "Preview" : undefined,
+      "aria-description": link
+        ? providerLabel(link.provider, link.label) + (preview ? " preview" : "")
+        : undefined,
       disabled: !onSelect || !isPlayable(track),
       onClick: () => onSelect?.(track),
     };
@@ -57,6 +74,7 @@ export function QueueList({
         variant="cover"
         chevron={false}
         leading={<Cover track={track} className="play-queue-cover" />}
+        trailing={provider}
         {...controls}
       >
         <TrackTitle track={track} />
@@ -64,11 +82,15 @@ export function QueueList({
     ) : (
       <Button key={track.track_id} variant="ghost" type="button" {...controls}>
         <TrackIdentity track={track} artworkClassName="play-queue-cover" />
+        {provider}
       </Button>
     );
   };
   return (
-    <div className="play-queue-scroll">
+    <div
+      className="play-queue-scroll"
+      ref={mobile ? restoreQueueScroll : undefined}
+    >
       <TrackTransition trackId={current.track_id}>
         <div>
           {previous && (

@@ -776,7 +776,10 @@ Listen contains the New and Reviewed tabs. On phones, tap Play on any track’s 
 start or resume playback and open Now Playing full screen. Tapping Pause on the artwork
 keeps you on the current screen. Tap the track title to open Track details or the
 mini-player to reopen Now Playing.
-Track details stays on the recording you opened while playback changes. Use Back to return to the previous screen. The current list includes every eligible recording, with 50 rows loaded at a time.
+Track details and Play queue share the bottom navigation and mini-player with the library.
+Each queue row shows its provider on the right. Track details stays on the recording you
+opened while playback changes. Tap the active bottom tab to return to its list.
+Back restores the previous screen. The current list includes every eligible recording, with 50 rows loaded at a time.
 Pagination is not a recommendation cap. Reviewed tracks stay visible until a browser refresh.
 Click an active review icon again to clear the verdict. Freshness uses the latest dated tracklist appearance, not a guessed release date.
 

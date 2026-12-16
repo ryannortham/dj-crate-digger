@@ -269,10 +269,10 @@ def test_phone_reviews_are_explicit_and_can_be_cleared(web_browser):
     expect(page.locator("#inspector")).to_be_hidden()
     page.set_viewport_size({"width": 320, "height": 640})
     page.locator(".row-details").nth(1).click()
-    sheet = page.get_by_role("dialog", name="Track details", exact=True)
+    sheet = page.get_by_role("main", name="Track details", exact=True)
     expect(sheet.get_by_text("No playback", exact=True)).to_have_count(0)
     expect(sheet.get_by_role("button", name="Play this track", exact=True)).to_have_count(0)
-    expect(sheet.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
+    expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
     actions = sheet.locator("#sheet-embed .review-actions button")
     labels = ["Dislike", "Pass", "Like"]
     expect(actions).to_have_text(labels)
@@ -362,10 +362,10 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     # The rounded corner is outside the row's hit area; use its left padding.
     assert row.evaluate("node => node.scrollWidth <= node.clientWidth")
     row.click(position={"x": 2, "y": row.bounding_box()["height"] / 2})
-    sheet = page.get_by_role("dialog", name="Track details", exact=True)
+    sheet = page.get_by_role("main", name="Track details", exact=True)
     expect(sheet).to_be_visible()
     expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
-    expect(sheet.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
+    expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
     play = sheet.get_by_role("button", name="Play this track", exact=True)
     expect(play).to_be_enabled()
     expect(play).to_have_accessible_description("Preview")
@@ -380,18 +380,11 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     assert play.evaluate(overlay) == listen_style
     assert audio.evaluate("node => node.paused && node.src") == original
     page.emulate_media(reduced_motion="no-preference")
-    sheet.evaluate("""node => {
-        window.exiting = [];
-        new MutationObserver(() => {
-            if (node.dataset.state === 'closed') {
-                window.exiting.push([node.dataset.playerPage,
-                    node.querySelector('#detail-heading h2')?.textContent]);
-            }
-        }).observe(node, {attributes: true, attributeFilter: ['data-state']});
-    }""")
+    sheet.evaluate("node => window.detailsPage = node")
     page.locator("#close-detail").click()
     expect(page.locator('[data-track-id="2"]')).to_be_focused()
-    assert page.evaluate("window.exiting") == [["details", "Track 2"]]
+    assert page.evaluate("""() => !window.detailsPage.isConnected &&
+        window.detailsPage.querySelector('#detail-heading h2').textContent === 'Track 2'""")
     page.emulate_media(reduced_motion="reduce")
     row.get_by_role("button", name="Track details: Track 2", exact=True).tap()
     play.tap()
@@ -399,7 +392,7 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     expect(player.locator("#playing strong")).to_have_text("Track 2")
     page.go_back()
     expect(sheet).to_be_visible()
-    expect(sheet.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 2")
+    expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 2")
     sheet.get_by_role("button", name="Pause this track", exact=True).tap()
     page.wait_for_function("document.querySelector('audio').paused")
     expect(player).to_be_hidden()
@@ -414,8 +407,10 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     page.locator("#close-detail").click()
 
     page.locator('[data-track-id="1"]').click()
-    expect(page.locator("#inspector")).to_have_attribute("aria-modal", "true")
-    assert page.locator("[data-aria-hidden=true]").count() > 0
+    expect(sheet).to_be_visible()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.get_by_role("main")).to_have_count(1)
+    expect(page.get_by_role("navigation", name="Library")).to_be_visible()
     for width, height in [(932, 430), (1024, 768), (1440, 1000)]:
         page.set_viewport_size({"width": width, "height": height})
         expect(page.locator("#detail-heading h2")).to_have_text("Track 1")

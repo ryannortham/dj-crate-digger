@@ -47,18 +47,20 @@ function SheetOverlay({
 function SheetContent({
   className,
   children,
+  container,
   side = "right",
   showCloseButton = true,
   mobileHeader = false,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
+  container?: React.ComponentProps<typeof SheetPortal>["container"];
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
   mobileHeader?: boolean;
 }) {
   const start = React.useRef<number | null>(null);
   return (
-    <SheetPortal>
+    <SheetPortal container={container}>
       <SheetOverlay />
       <SheetPrimitive.Content
         data-slot="sheet-content"

@@ -3,7 +3,7 @@
 from playwright.sync_api import expect
 from test_web_browser import open_app
 from test_web_playback import check_phone_transport, item, local_audio
-from web_helpers import check_phone_brand
+from web_helpers import check_phone_brand, check_phone_navigation
 
 
 def test_play_queue_dismissal_and_selection(browser_page):
@@ -44,6 +44,7 @@ def test_play_queue_dismissal_and_selection(browser_page):
     expect(drawer.locator(".play-queue-track")).to_have_count(3)
     expect(drawer.get_by_role("heading", name="Previous", exact=True)).to_be_visible()
     expect(drawer.locator(".play-queue-track").first).to_contain_text("Discovery 1")
+    expect(drawer.locator('.play-queue-track [data-provider-icon="tidal"]')).to_have_count(3)
     drawer.get_by_role("button", name="Discovery 3 Producer", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 3")
     expect(drawer.locator(".play-queue-track")).to_have_count(2)
@@ -70,6 +71,7 @@ def test_play_queue_dismissal_and_selection(browser_page):
     page.get_by_role("button", name="Play Discovery 1", exact=True).click()
     page.get_by_role("button", name="Pause", exact=True).click()
     page.get_by_role("button", name="Play queue", exact=True).click()
+    drawer = page.get_by_role("main", name="Play queue", exact=True)
     expect(drawer).to_be_focused()
     page.keyboard.press("Space")
     page.wait_for_function(
@@ -108,9 +110,32 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
         is_mobile=True,
         reduced_motion="reduce",
     )
-    open_app(page, queue={"items": [item(), item(2)]})
+    open_app(page, queue={"items": [item(i) for i in range(1, 21)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
+    page.route("**/api/tracks/20", lambda route: route.fulfill(json=item(20)))
     local_audio(page)
+    page.evaluate("window.tabs = document.querySelector('.mobile-tabs')")
+    # Opening details on the last row must not resize the list and clamp its scroll.
+    main = page.locator("main")
+    bottom = main.evaluate("el => { el.scrollTop = el.scrollHeight; return el.scrollTop }")
+    page.locator(".track-select").last.tap()
+    details = page.get_by_role("main", name="Track details", exact=True)
+    expect(details.locator("#detail-heading h2")).to_have_text("Discovery 20")
+    check_phone_navigation(page)
+    expect(page.locator(".mobile-mini")).to_have_count(0)
+    assert main.evaluate("el => el.scrollTop") == bottom > 0
+    page.get_by_role("button", name="Listen", exact=True).tap()
+    expect(details).to_be_hidden()
+    expect(main).to_have_js_property("scrollTop", bottom)
+    # Two history entries for Track details must retain separate identities.
+    page.locator(".track-select").nth(1).tap()
+    expect(details.locator("#detail-heading h2")).to_have_text("Discovery 2")
+    page.go_back()
+    expect(details).to_be_hidden()
+    page.go_back()
+    expect(details.locator("#detail-heading h2")).to_have_text("Discovery 20")
+    page.go_forward()
+    expect(details).to_be_hidden()
     page.get_by_role("button", name="Play Discovery 1", exact=True).tap()
     player = page.get_by_role("dialog", name="Now playing", exact=True)
     expect(player.locator("#playing strong")).to_have_text("Discovery 1")
@@ -129,19 +154,49 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
             button = player.get_by_role("button", name=name, exact=True)
             expect(button).to_be_in_viewport(ratio=1)
             navigation.append(button.bounding_box())
-        details, queue = navigation
-        assert details["height"] == queue["height"] >= 44
-        assert abs(details["width"] - queue["width"]) < 1
-        assert abs(details["y"] - queue["y"]) < 1
+        details_box, queue_box = navigation
+        assert details_box["height"] == queue_box["height"] >= 44
+        assert abs(details_box["width"] - queue_box["width"]) < 1
+        assert abs(details_box["y"] - queue_box["y"]) < 1
         assert audio.evaluate("node => node === document.querySelector('audio') && node.paused")
     page.get_by_role("button", name="Play queue", exact=True).tap()
-    drawer = page.get_by_role("dialog", name="Play queue", exact=True)
+    drawer = page.get_by_role("main", name="Play queue", exact=True)
     expect(drawer).to_be_visible()
-    expect(page.locator('[role="dialog"]')).to_have_count(1)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.locator(".mobile-tabs")).to_have_count(1)
+    assert page.evaluate("window.tabs === document.querySelector('.mobile-tabs')")
     expect(player).to_be_hidden()
     expect(drawer).to_be_focused()
     expect(page.locator("#sheet-embed")).to_be_hidden()
     check_phone_brand(drawer)
+    mini = page.locator(".mobile-mini")
+    nav = page.get_by_role("navigation", name="Library")
+    rows = drawer.locator(".play-queue-track")
+    expect(rows.locator('[data-provider-icon="tidal"]')).to_have_count(20)
+    for width, height in [(320, 568), (932, 430), (430, 932)]:
+        page.set_viewport_size({"width": width, "height": height})
+        rows.last.scroll_into_view_if_needed()
+        expect(rows.last).to_be_in_viewport(ratio=1)
+        expect(mini).to_be_in_viewport(ratio=1)
+        expect(nav).to_be_in_viewport(ratio=1)
+        assert rows.last.evaluate("""row => {
+            const sheet = row.closest('.mobile-body');
+            const mini = sheet.querySelector('.mobile-mini').getBoundingClientRect();
+            const nav = sheet.querySelector('.mobile-tabs').getBoundingClientRect();
+            const icon = row.querySelector('[data-provider-icon]').getBoundingClientRect();
+            return row.getBoundingClientRect().bottom <= mini.top && mini.bottom <= nav.top &&
+                icon.left >= row.querySelector('.track-title').getBoundingClientRect().right &&
+                icon.right <= row.getBoundingClientRect().right;
+        }""")
+    mini.get_by_role("button", name="Play", exact=True).tap()
+    mini.get_by_role("button", name="Pause", exact=True).tap()
+    nav.get_by_role("button", name="Listen", exact=True).tap()
+    expect(page.locator("#inspector")).to_be_hidden()
+    expect(page.locator("#tracks")).to_be_visible()
+    expect(nav.get_by_role("button", name="Listen", exact=True)).to_be_focused()
+    page.go_back()
+    expect(drawer).to_be_visible()
+    expect(rows.last).to_be_in_viewport(ratio=1)
     page.get_by_role("button", name="Settings", exact=True).tap()
     expect(page.get_by_role("navigation", name="Settings sections")).to_be_visible()
     expect(drawer).to_be_hidden()
@@ -154,11 +209,10 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(drawer).to_be_hidden()
     expect(player).to_be_visible()
     expect(player.get_by_role("button", name="Play queue", exact=True)).to_be_focused()
-    # An interrupted transition must leave the sheet and its viewport in place.
+    # Interrupting a transition keeps the library and shared controls mounted.
     page.emulate_media(reduced_motion="no-preference")
     page.evaluate("""() => {
-        window.sheet = document.querySelector('#inspector');
-        window.viewport = document.querySelector('#sheet-detail [data-slot=scroll-area-viewport]');
+        window.viewport = document.querySelector('main');
         document.documentElement.style.setProperty('--motion-content', '1500ms');
     }""")
     player.get_by_role("button", name="Play queue", exact=True).tap()
@@ -173,17 +227,26 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     page.go_back()
     expect(player).to_be_visible()
     page.wait_for_function("!document.activeViewTransition")
-    assert page.evaluate("""() => window.sheet === document.querySelector('#inspector') &&
-        window.viewport === document.querySelector('#sheet-detail [data-slot=scroll-area-viewport]')""")
+    assert page.evaluate("""() => window.tabs === document.querySelector('.mobile-tabs') &&
+        window.viewport === document.querySelector('main')""")
     page.evaluate("document.documentElement.style.removeProperty('--motion-content')")
     page.emulate_media(reduced_motion="reduce")
     player.get_by_role("button", name="Track details", exact=True).tap()
-    details = page.get_by_role("dialog", name="Track details", exact=True)
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
+    expect(page.get_by_role("navigation", name="Library")).to_be_in_viewport(ratio=1)
     assert page.evaluate("""() => !document.activeViewTransition &&
-        window.viewport === document.querySelector('#sheet-detail [data-slot=scroll-area-viewport]')""")
+        window.viewport === document.querySelector('main')""")
+    page.get_by_role("button", name="Artists", exact=True).press("Enter")
+    expect(details).to_be_hidden()
+    expect(page.get_by_role("button", name="Artists", exact=True)).to_have_attribute(
+        "aria-current", "page"
+    )
+    expect(nav.get_by_role("button", name="Artists", exact=True)).to_be_focused()
+    page.go_back()
+    expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
+    assert audio.evaluate("node => node === document.querySelector('audio') && node.paused")
     audio.evaluate("node => node.dispatchEvent(new Event('ended'))")
-    expect(details.locator(".mini-identity")).to_have_accessible_name("Now playing: Discovery 2")
+    expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Discovery 2")
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
     expect(details.get_by_role("button", name="Like Discovery 1", exact=True)).to_be_visible()
     page.go_back()

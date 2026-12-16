@@ -384,7 +384,7 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     player = page.get_by_role("dialog", name="Now playing", exact=True)
     expect(player.locator("#playing strong")).to_have_text("Discovery 2")
     player.get_by_role("button", name="Play queue", exact=True).click()
-    drawer = page.get_by_role("dialog", name="Play queue", exact=True)
+    drawer = page.get_by_role("main", name="Play queue", exact=True)
     expect(drawer.locator(".play-queue-track")).to_have_count(3)
     expect(drawer.locator(".play-queue-track").nth(1)).to_contain_text("Discovery 3")
     expect(drawer.locator(".play-queue-track").nth(2)).to_contain_text("Discovery 4")

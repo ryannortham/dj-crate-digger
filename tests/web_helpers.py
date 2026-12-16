@@ -76,7 +76,7 @@ def check_phone_brand(screen, *, centre=30, interactive=True):
     else:
         expect(settings).to_have_count(0)
     metrics = mark.evaluate("""mark => {
-        const scope = mark.closest('.workspace-header, [role=dialog]') || document;
+        const scope = mark.closest('.workspace-header, [role=dialog], [data-player-page]') || document;
         const button = mark.closest('button');
         const box = mark.getBoundingClientRect();
         const hit = button?.getBoundingClientRect() || box;

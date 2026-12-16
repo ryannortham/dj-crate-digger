@@ -130,16 +130,22 @@ function hasLink(track: Track) {
   return !!(track?.links ?? track?.facts?.links)?.length;
 }
 
-function selectedTrack(
+function useSelectedTrack(
   tracks: Track[],
   selection: Track | null,
-  hidden?: number[],
+  hidden: number[] | undefined,
+  detailTrack?: number,
 ) {
-  if (!selection) return null;
-  if (hidden?.includes(selection.track_id)) return tracks[0] ?? null;
-  return (
-    tracks.find((track) => track.track_id === selection.track_id) ?? selection
-  );
+  // Back can reopen an older details page after a different row was selected.
+  const visible =
+    selection && hidden?.includes(selection.track_id) ? tracks[0] : selection;
+  const id = detailTrack ?? visible?.track_id;
+  const detail = useTrackDetail(id, true);
+  const selected =
+    tracks.find((track) => track.track_id === id) ??
+    (visible?.track_id === id ? visible : detail.data) ??
+    null;
+  return { selected, detail };
 }
 
 async function readLibraryPage(
@@ -273,7 +279,7 @@ function usePlaybackTracks(
     playingRelated: lostPlaybackContext || (selection?.related ?? false),
   };
 }
-export function useLibrary(view: View) {
+export function useLibrary(view: View, detailTrack?: number) {
   const mobile = useMobile();
   const [savedPlayback] = useState(readPlaybackSession);
   const restoredTrack = useTrackDetail(savedPlayback?.trackId);
@@ -344,12 +350,12 @@ export function useLibrary(view: View) {
   }, [view, query.data, query.isFetching, genre]);
   const records = useRef(tracks);
   records.current = tracks;
-  const selected = selectedTrack(
+  const { selected, detail } = useSelectedTrack(
     tracks,
     selection,
     view === "queue" ? query.data?.hidden : undefined,
+    detailTrack,
   );
-  const detail = useTrackDetail(selected?.track_id, true);
   const playbackDetail = useTrackDetail(playbackSelection?.track.track_id);
   useEffect(() => {
     if (view === "people") {

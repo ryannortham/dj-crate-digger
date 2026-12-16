@@ -4115,7 +4115,7 @@ button.profile-track-select::after {
 .play-queue-track {
   height: auto;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-columns: 44px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   width: 100%;

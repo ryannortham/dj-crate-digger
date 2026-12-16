@@ -6,12 +6,12 @@ type PlayerPage = "player" | "details" | "queue" | "genre";
 type PlayerEntry = {
   page: PlayerPage;
   parent?: PlayerPage;
-  depth: number;
+  detailTrack?: number;
   genreTrack?: number;
 };
 type PageState = {
   from?: string;
-  detailScroll?: number;
+  playerScroll?: number;
   player?: PlayerEntry;
   folder?: { path: string; back?: string };
   layers?: Record<string, string>;
@@ -57,14 +57,22 @@ export function usePhoneLayer(key: string) {
 
 // History owns the destination. Stage external changes outside popstate so
 // React can capture the old screen before committing the next one.
-function useDestination<T>(target: T, scope?: "player") {
+function useDestination<T>(
+  target: T,
+  motion?: (from: T, to: T) => "player" | "workspace" | "sheet",
+) {
   const [screens, setScreens] = useState({ current: target, previous: target });
   const change = useCallback((next: T) => {
     setScreens(({ current }) => ({ current: next, previous: current }));
   }, []);
   const { current } = screens;
-  const commit = useScreenTransition(current, change, scope);
-  const animate = !scope || (!!current && !!target);
+  const scope = motion?.(current, target);
+  const commit = useScreenTransition(
+    current,
+    change,
+    scope === "player" ? scope : undefined,
+  );
+  const animate = scope !== "sheet";
   if (!animate && target !== current) change(target);
   useEffect(() => {
     if (!animate || target === current) return;
@@ -83,22 +91,48 @@ export function closePlayerPage() {
   if (pageState()?.topLayer === "player") history.back();
 }
 
-export function openPlayerPage(page: PlayerPage, genreTrack?: number) {
+// Choosing the current tab is a destination of its own. Preserve its URL
+// (including the selected sub-tab) and let Back restore the listening page.
+export function openCurrentTab() {
+  pushTab(new URLSearchParams(location.search));
+  window.dispatchEvent(new Event(changed));
+}
+
+// A desktop row selection updates the open inspector in place. Retain that
+// selection if the layout changes back to a phone before the next navigation.
+export function replaceDetailTrack(trackId: number) {
+  const state = pageState();
+  if (state?.player?.page !== "details") return;
+  history.replaceState(
+    {
+      ...state,
+      player: { ...state.player, detailTrack: trackId },
+      playerScroll: 0,
+    },
+    "",
+  );
+  window.dispatchEvent(new Event(changed));
+}
+
+export function openPlayerPage(page: PlayerPage, trackId?: number) {
   const state = pageState();
   const current = state?.player;
   if (current?.page === page) return;
-  if (current?.parent === page) {
+  if (
+    current?.parent === page &&
+    (page !== "details" || current.detailTrack === trackId)
+  ) {
     closePlayerPage();
     return;
   }
   const player: PlayerEntry = {
     page,
     parent: current?.page,
-    depth: (current?.depth ?? 0) + 1,
-    genreTrack,
+    detailTrack: page === "details" ? trackId : current?.detailTrack,
+    genreTrack: page === "genre" ? trackId : undefined,
   };
   history.pushState(
-    { ...state, player, topLayer: "player", detailScroll: 0 },
+    { ...state, player, topLayer: "player", playerScroll: 0 },
     "",
   );
   window.dispatchEvent(new Event(changed));
@@ -113,7 +147,7 @@ function playerSnapshot() {
   if (
     next?.page !== snapshot?.page ||
     next?.parent !== snapshot?.parent ||
-    next?.depth !== snapshot?.depth ||
+    next?.detailTrack !== snapshot?.detailTrack ||
     next?.genreTrack !== snapshot?.genreTrack
   )
     snapshot = next;
@@ -122,18 +156,24 @@ function playerSnapshot() {
 
 export function usePlayerNavigation() {
   const target = useSyncExternalStore(subscribe, playerSnapshot);
-  // Only animate inside an open sheet. Retain the departing page while
-  // Radix owns the opening and dismissal animations.
-  const { current, previous } = useDestination(target, "player");
-  const entry = current ?? previous;
-  const page = entry?.page ?? "player";
+  const { current, previous } = useDestination(target, (from, to) => {
+    if (from && to) return "player";
+    // Radix handles opening and dismissing the immersive player over a tab.
+    return (from ?? to)?.page === "player" ? "sheet" : "workspace";
+  });
+  const page = current?.page;
+  const destination = page === "genre" ? current?.parent : page;
   return {
-    open: !!current,
     page,
-    details:
-      page === "details" || (page === "genre" && entry?.parent === "details"),
-    genreTrack: entry?.genreTrack,
-    back: !!current && !!previous && current.depth < previous.depth,
+    from: previous?.page,
+    destination:
+      destination === "queue" || destination === "details"
+        ? destination
+        : undefined,
+    modal: page === "player" || page === "genre",
+    detailTrack: destination === "details" ? current?.detailTrack : undefined,
+    genreTrack: current?.genreTrack,
+    back: !!page && previous?.parent === page,
   };
 }
 
