@@ -166,7 +166,7 @@ def test_media_failure_tries_remaining_source_once_and_cancels_on_navigation(bro
         },
     )
     open_app(page, queue={"items": [track, preview(2)]})
-    local_audio(page, "beatport")
+    calls = local_audio(page, "beatport")
     attempts = []
     pending = []
 
@@ -197,9 +197,15 @@ def test_media_failure_tries_remaining_source_once_and_cancels_on_navigation(bro
     expect(page.locator("#playing strong")).to_have_text("Preview 2")
     page.wait_for_function("""() => {
         const audio = document.querySelector('audio');
-        return audio.getAttribute('src') === '/api/tracks/2/playback?provider=beatport'
-            && !audio.paused;
+        return !audio.paused && audio.currentTime > 0;
     }""")
+    # The next preview may already be buffered when the first source fails.
+    source = page.locator("audio").get_attribute("src")
+    assert source and (
+        source == "/api/tracks/2/playback?provider=beatport" or source.startswith("blob:")
+    )
+    assert calls.preparations == ["/api/tracks/2/playback"]
+    expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_be_visible()
     pending[0].fulfill(
         json={
             "url": "/api/tracks/1/playback?provider=beatport",
@@ -208,8 +214,10 @@ def test_media_failure_tries_remaining_source_once_and_cancels_on_navigation(bro
             "mode": "preview",
         }
     )
-    assert page.locator("audio").get_attribute("src") == "/api/tracks/2/playback?provider=beatport"
+    page.wait_for_function("document.querySelector('audio').currentTime > 0.3")
+    assert page.locator("audio").get_attribute("src") == source
     assert page.locator("audio").evaluate("node => !node.paused")
+    assert len(attempts) == 2
 
 
 def test_track_end_advances_from_full_source_to_a_preview_source(browser_page):
