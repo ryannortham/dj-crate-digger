@@ -105,6 +105,7 @@ def _check_artwork_bounds(page, width, url, sets):
     )
     assert set(requests) == {url, url.replace("320x320", "160x160")}
     expect(page.locator("#playing strong")).to_have_text("Discovery")
+    expect(page.locator('.player .player-backdrop[data-layout="bar"]')).to_be_visible()
     row = page.locator(".track-row .row-cover")
     expected_width = 56 if width <= 850 else 48
     artwork = row.bounding_box()
@@ -128,6 +129,9 @@ def _check_artwork_bounds(page, width, url, sets):
         expect(genre).to_have_attribute("data-variant", "secondary")
         cover = page.locator("#sheet-detail .hero-cover")
         expect(cover).to_have_attribute("data-artwork", "ready")
+        backdrop = page.locator('.player-backdrop[data-layout="sheet"]')
+        expect(backdrop).to_have_attribute("aria-hidden", "true")
+        expect(backdrop).to_have_css("pointer-events", "none")
         mark = page.locator(".playing-art-mark")
         expect(mark).to_be_hidden()
         bounds = cover.bounding_box()
@@ -138,7 +142,16 @@ def _check_artwork_bounds(page, width, url, sets):
         expect(toggle).to_be_in_viewport(ratio=1)
         expect(page.locator("#detail-actions")).to_be_in_viewport(ratio=1)
         check_phone_transport(page)
+        page.wait_for_function("""() => {
+            const layer = document.querySelector('.player-backdrop');
+            const title = document.querySelector('#playing');
+            const fade = parseFloat(getComputedStyle(layer, '::before').top);
+            const gap = title.getBoundingClientRect().top - layer.getBoundingClientRect().top - fade;
+            return gap > 0 && gap < 40;
+        }""")
         toggle.click()
+        expect(backdrop).to_have_count(0)
+        expect(page.locator('.mobile-mini .player-backdrop[data-layout="bar"]')).to_be_visible()
         expect(page.get_by_role("main", name="Track details", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="Play queue", exact=True)).to_have_count(0)
         expect(page.locator("#sheet-embed .transport")).to_have_count(0)
@@ -262,10 +275,11 @@ def _check_artwork_bounds(page, width, url, sets):
         assert player["x"] == main["x"]
         assert player["width"] == main["width"]
         assert player["y"] == main["y"] + main["height"]
-        assert page.locator(".player").evaluate(
-            "node => getComputedStyle(node).backgroundColor === "
-            "getComputedStyle(node.querySelector('.track-transition-content')).backgroundColor"
+        # The title must let the same mesh show through as the rest of the bar.
+        expect(page.locator(".player .track-transition-content")).to_have_css(
+            "background-color", "rgba(0, 0, 0, 0)"
         )
+        assert page.locator(".player .player-backdrop").bounding_box() == player
         assert page.locator(".player").evaluate(
             "node => getComputedStyle(node).backgroundColor === "
             "getComputedStyle(document.querySelector('.app-shell')).backgroundColor"

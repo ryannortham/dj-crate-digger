@@ -203,6 +203,20 @@ export const Artwork = memo(function Artwork({
     </span>
   );
 });
+function coverArtwork(track: Track) {
+  const links = track.links || track.facts?.links || [];
+  const link = links.find((link) => artworkUrl(link.artwork_url));
+  const fallback = links
+    .flatMap((link) => link.fallback_artwork || [])
+    .find((image) => artworkUrl(image.url));
+  const url = link?.artwork_url || fallback?.url;
+  return { url, attribution: link?.label || fallback?.label };
+}
+
+export function coverSource(track: Track) {
+  return resolveSource(artworkSources(coverArtwork(track).url)).source;
+}
+
 export function Cover({
   track,
   className,
@@ -212,12 +226,7 @@ export function Cover({
 }) {
   const pending = useArtworkPending(coverKey(track.track_id));
   const visibilityRef = useVisibleGenre<HTMLSpanElement>(track);
-  const links = track.links || track.facts?.links || [];
-  const link = links.find((link) => artworkUrl(link.artwork_url));
-  const fallback = links
-    .flatMap((link) => link.fallback_artwork || [])
-    .find((image) => artworkUrl(image.url));
-  const url = link?.artwork_url || fallback?.url;
+  const { url, attribution } = coverArtwork(track);
   return (
     <Artwork
       visibilityRef={visibilityRef}
@@ -226,7 +235,7 @@ export function Cover({
       name={track.title}
       url={url}
       className={cn("track-artwork", className)}
-      attribution={link?.label || fallback?.label}
+      attribution={attribution}
     />
   );
 }

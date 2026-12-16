@@ -73,11 +73,76 @@
   }
 
   .now-playing-sheet[data-player-page="player"] {
-    background-image: radial-gradient(
-      ellipse at 50% 18%,
-      color-mix(in srgb, var(--primary) 13%, transparent),
-      transparent 60%
+    isolation: isolate;
+    --player-ink: #160e27;
+    --player-muted: #332942;
+    --header-shade: #fafbfe96;
+  }
+
+  .dark .now-playing-sheet[data-player-page="player"] {
+    --player-ink: white;
+    --player-muted: #eee7fa;
+    --header-shade: #101318ab;
+  }
+
+  .player-backdrop[data-layout="sheet"]::before,
+  .player-backdrop[data-layout="sheet"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+  /* The curve starts above the title and settles before reviews and navigation. */
+  .player-backdrop[data-layout="sheet"]::before {
+    top: var(--fade-top, 50%);
+    background: var(--background);
+    mask-image: linear-gradient(
+      #00000000 0%,
+      #00000005 4%,
+      #00000012 8%,
+      #00000025 12%,
+      #0000003c 16%,
+      #00000056 20%,
+      #00000071 24%,
+      #0000008b 28%,
+      #000000a4 32%,
+      #000000ba 36%,
+      #000000ce 40%,
+      #000000de 44%,
+      #000000eb 48%,
+      #000000f4 52%,
+      #000000fa 56%,
+      #000000fd 60%,
+      #000000ff 64%,
+      #000000ff 68%
     );
+  }
+  .player-backdrop[data-layout="sheet"]::after {
+    background:
+      linear-gradient(var(--header-shade), transparent 14%),
+      radial-gradient(
+        ellipse 100% min(40vw, 190px) at 20% calc(var(--fade-top, 50%) + 72px),
+        color-mix(in srgb, var(--background) 55%, transparent),
+        color-mix(in srgb, var(--background) 45%, transparent) 34%,
+        color-mix(in srgb, var(--background) 12%, transparent) 73%,
+        transparent
+      );
+  }
+  .now-playing-sheet[data-player-page="player"]
+    :is(.inspector-bar, .detail-identity, .transport) {
+    color: var(--player-ink);
+  }
+  .now-playing-sheet[data-player-page="player"]
+    :is(
+      .mobile-brand-mark,
+      .detail-identity p,
+      .detail-identity .player-artist
+    ) {
+    color: var(--player-muted);
+  }
+  .now-playing-sheet[data-player-page="player"] .detail-identity {
+    text-shadow: 0 1px 5px
+      color-mix(in srgb, var(--background) 38%, transparent);
   }
 
   [data-player-page] .inspector-bar {
@@ -734,6 +799,25 @@
       right: -7px;
       top: -9px;
     }
+  }
+  .player-backdrop[data-layout="sheet"]::before {
+    top: 0;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #0001 24%,
+      #0006 38%,
+      #000d 53%,
+      black 72%
+    );
+  }
+  .player-backdrop[data-layout="sheet"]::after {
+    background: linear-gradient(
+      var(--header-shade),
+      transparent 22%,
+      transparent 40%,
+      var(--background) 86%
+    );
   }
   #inspector[data-player-page="player"] #sheet-embed {
     display: grid;

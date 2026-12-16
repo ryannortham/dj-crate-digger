@@ -32,7 +32,12 @@ import {
   TrackHeading,
   type LibraryState,
 } from "./library";
-import { PlaybackQueue, Player, type usePlaybackActions } from "./playback";
+import {
+  PlaybackQueue,
+  PlayerBackdrop,
+  Player,
+  type usePlaybackActions,
+} from "./playback";
 
 type Navigation = ReturnType<typeof usePlayerNavigation>;
 
@@ -117,10 +122,12 @@ function ListeningPage({
 }
 
 function PlayerSheet({
+  track,
   navigation,
   container,
   children,
 }: {
+  track: Track | null;
   navigation: Navigation;
   container: HTMLDivElement | null;
   children: ReactNode;
@@ -176,6 +183,9 @@ function PlayerSheet({
         data-player-page={genreTrack ? "genre" : "player"}
         showCloseButton={false}
       >
+        {!genreTrack && track && (
+          <PlayerBackdrop track={track} layout="sheet" />
+        )}
         <PlayerHeader page={genreTrack ? "genre" : "player"} />
         <SheetDescription className="sr-only">
           {genreTrack
@@ -325,7 +335,11 @@ export function PhoneListening({
       {/* Portal inside the captured phone shell so an outgoing sheet never
           reveals the library underneath during the transition. */}
       {container && (!destination || modal) && (
-        <PlayerSheet navigation={navigation} container={container}>
+        <PlayerSheet
+          track={library.playbackTrack}
+          navigation={navigation}
+          container={container}
+        >
           <TrackContent {...props} />
         </PlayerSheet>
       )}

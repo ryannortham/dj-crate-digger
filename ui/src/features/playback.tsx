@@ -11,6 +11,8 @@ import { useVisibleGenre } from "@/lib/visible-genres";
 import { ArtistLinks } from "@/components/artist-links";
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -613,6 +615,32 @@ type PlaybackState = ReturnType<typeof usePlayback>;
 const PlaybackContext = createContext<
   (PlaybackState & { previous?: () => void }) | null
 >(null);
+// The optional visual layer must never prevent playback controls from opening.
+const Mesh = lazy(() =>
+  import("./player-backdrop").catch(() => ({ default: () => <></> })),
+);
+
+export function PlayerBackdrop({
+  track,
+  layout,
+}: {
+  track: Track;
+  layout: "bar" | "sheet";
+}) {
+  const playback = useContext(PlaybackContext);
+  if (!playback) return null;
+  return (
+    <Suspense fallback={null}>
+      <Mesh
+        track={track}
+        layout={layout}
+        playing={playback.state.playing}
+        audio={playback.audio}
+      />
+    </Suspense>
+  );
+}
+
 const PlayingProviderContext = createContext<PlaybackState["source"]>(null);
 const RowPlaybackContext = createContext<{
   showCurrent: boolean;
@@ -1209,6 +1237,7 @@ export function MiniPlayback({
         onDismiss={onDismiss}
         state={playback?.state}
       >
+        <PlayerBackdrop track={track} layout="bar" />
         <TransportControls library={library} navigate={navigate} />
       </MiniPlayer>
     )
@@ -1326,6 +1355,7 @@ export function Player({
     );
   return (
     <div className={`player-content ${desktop ? "" : "player-sheet"}`}>
+      {desktop && <PlayerBackdrop track={track} layout="bar" />}
       {renderIdentity()}
       {!desktop &&
         playback?.available &&
