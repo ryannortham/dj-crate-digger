@@ -455,7 +455,8 @@ def test_inspector_profile_back_returns_to_recommendations(web_browser):
     expect(page.get_by_role("link", name="Selector", exact=True)).to_be_visible()
     # The next track request expires the owner session, including the phone inspector.
     page.locator("#close-detail").click()
-    page.locator('[data-track-id="1"]').focus()
+    # Arrow keys navigate the list only once the details page has closed.
+    expect(page.locator('[data-track-id="1"]')).to_be_focused()
     page.keyboard.press("ArrowDown")
     expect(page.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()
     expect(page.locator("#inspector")).to_have_count(0)
