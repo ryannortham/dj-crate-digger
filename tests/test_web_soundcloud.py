@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect
 from test_web_browser import open_app
-from test_web_playback import item, local_audio
+from test_web_playback import item, local_audio, wait_for_audio
 
 FIXTURES = Path(__file__).parent / "fixtures" / "hls"
 
@@ -99,7 +99,7 @@ def test_soundcloud_plays_seeks_pauses_and_switches_using_the_same_audio_element
     expect(page.locator(".hero-cover")).to_have_attribute("data-artwork", "ready")
     assert not page.locator("audio").get_attribute("src")
     page.locator("#close-detail").click()
-    local_audio(page)
+    local_audio(page, durations={2: 62})
     calls = local_hls(page, native=True)
     page.evaluate("window.savedAudio = document.querySelector('audio')")
     page.get_by_role("button", name=f"Play {track['title']}", exact=True).click()
@@ -130,13 +130,8 @@ def test_soundcloud_plays_seeks_pauses_and_switches_using_the_same_audio_element
     assert page.evaluate("window.savedAudio === document.querySelector('audio')")
     assert page.locator("audio").evaluate("element => !element.paused")
     page.get_by_role("button", name="Next track", exact=True).click()
-    page.wait_for_function(
-        """() => {
-            const audio = document.querySelector('audio');
-            return (audio.getAttribute('src') === '/api/tracks/2/playback' ||
-                audio.src.startsWith('blob:')) && !audio.paused;
-        }"""
-    )
+    expect(page.locator("#playing strong")).to_have_text("Discovery 2")
+    wait_for_audio(page, 62)
     assert page.evaluate("window.savedAudio === document.querySelector('audio')")
     expect(page.locator("#playing")).not_to_contain_text("Uploader")
     assert sum(request.method == "POST" for request in calls) == 1

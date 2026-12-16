@@ -170,6 +170,9 @@ def test_delivery_checks_include_native_artifact_validation():
         ".github/actions/build-image/action.yaml",
         ".github/workflows/web.yaml",
         ".github/workflows/tests.yaml",
+        ".github/workflows/ci-reliability.yaml",
+        "scripts/ci_reliability.py",
+        "scripts/ci_apt.sh",
         ".github/workflows/build.yaml",
         ".github/workflows/pull-request.yaml",
         ".github/workflows/ci.yaml",
@@ -178,6 +181,7 @@ def test_delivery_checks_include_native_artifact_validation():
     ):
         plan = CHECK["make_plan"]([path])
         assert {
+            "tests/test_ci_reliability.py",
             "tests/test_ci_shard.py",
             "tests/test_deployment.py",
             "tests/test_release_pipeline.py",

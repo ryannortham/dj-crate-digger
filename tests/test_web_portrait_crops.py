@@ -2,7 +2,7 @@
 
 from playwright.sync_api import expect
 from test_web_people_tuning import mock_app
-from web_helpers import check_phone_brand, resize_and_settle
+from web_helpers import check_phone_brand, resize_and_settle, settle
 
 
 def _check_phone_row(page, row):
@@ -70,6 +70,8 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
         expect(panel.locator(".set-list a")).to_have_count(3)
         expect(panel.get_by_role("button", name="Show all 4")).to_be_visible()
         page.evaluate("document.fonts.ready")
+        # The links can already be visible while the accordion still clips the list.
+        settle(panel)
         return panel.evaluate("""panel => {
             const box = panel.getBoundingClientRect();
             const parts = [panel, ...panel.querySelectorAll(

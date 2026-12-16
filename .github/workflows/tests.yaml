@@ -120,9 +120,9 @@ jobs:
       - *checkout
       - *uv
       - name: Install audio tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio
+        env:
+          CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash scripts/ci_apt.sh ffmpeg pulseaudio
       - *install-python
       - name: Install Chromium and Firefox
         if: github.job == 'browser-tests'

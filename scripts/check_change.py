@@ -142,6 +142,9 @@ def make_plan(files: list[str]) -> Plan:
             "scripts/promote_deployment.py",
             "scripts/verify_installers.py",
             "scripts/release_timing.py",
+            "scripts/ci_reliability.py",
+            "scripts/ci_apt.sh",
+            ".github/workflows/ci-reliability.yaml",
             "scripts/publish_image.py",
             ".github/actions/build-image/action.yaml",
             ".github/workflows/web.yaml",
@@ -153,6 +156,7 @@ def make_plan(files: list[str]) -> Plan:
         }:
             plan.tests.update(
                 {
+                    "tests/test_ci_reliability.py",
                     "tests/test_ci_shard.py",
                     "tests/test_deployment.py",
                     "tests/test_release_pipeline.py",

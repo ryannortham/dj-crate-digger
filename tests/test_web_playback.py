@@ -5,6 +5,8 @@ import re
 import shutil
 import subprocess
 import wave
+from functools import lru_cache
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
 from test_web_browser import open_app
@@ -27,19 +29,35 @@ class PlaybackCalls(list[str]):
         self.preparations: list[str] = []
 
 
-def local_audio(page, source=None):
+@lru_cache(maxsize=4)
+def silent_wav(seconds):
     audio_bytes = io.BytesIO()
     with wave.open(audio_bytes, "wb") as audio:
         audio.setnchannels(1)
         audio.setsampwidth(2)
         audio.setframerate(8000)
-        audio.writeframes(b"\0\0" * 8000 * 75)
+        audio.writeframes(b"\0\0" * 8000 * seconds)
+    return audio_bytes.getvalue()
+
+
+def wait_for_audio(page, seconds, *, after=0):
+    """Identify the decoded fixture by duration, even when the player uses a blob URL."""
+    page.wait_for_function(
+        """([duration, after]) => {
+        const audio = document.querySelector("audio");
+        return audio.duration === duration && !audio.paused && audio.currentTime > after;
+    }""",
+        arg=[seconds, after],
+    )
+
+
+def local_audio(page, source=None, *, durations=None):
     calls = PlaybackCalls()
 
     def relay(route):
         calls.append(route.request.method)
+        path = urlsplit(route.request.url).path
         if route.request.method == "POST":
-            path = route.request.url.split("crate.test")[1].split("?")[0]
             calls.preparations.append(path)
             route.fulfill(
                 json={"url": path}
@@ -52,7 +70,8 @@ def local_audio(page, source=None):
                 }
             )
         else:
-            data = audio_bytes.getvalue()
+            track_id = int(path.split("/")[-2])
+            data = silent_wav((durations or {}).get(track_id, 75))
             requested = route.request.headers.get("range")
             start = int(requested.split("=")[1].split("-")[0]) if requested else 0
             headers = {"Accept-Ranges": "bytes"}
@@ -162,7 +181,7 @@ def test_highlighting_preserves_audio_until_double_click_or_play(browser_page):
     open_app(page, queue={"items": [item(), item(2), item(3)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     page.route("**/api/tracks/3", lambda route: route.fulfill(json=item(3)))
-    calls = local_audio(page)
+    calls = local_audio(page, durations={2: 62, 3: 63})
     first = page.locator(".track-row").first
     first.hover()
     expect(first.locator(".track-play")).to_have_attribute("fill", "none")
@@ -200,11 +219,7 @@ def test_highlighting_preserves_audio_until_double_click_or_play(browser_page):
     page.locator('[data-track-id="3"]').dblclick()
     expect(page.locator("#detail-heading h2")).to_have_text("Discovery 3")
     expect(page.locator("#playing strong")).to_have_text("Discovery 3")
-    page.wait_for_function("""() => {
-        const audio = document.querySelector('audio');
-        return (audio.getAttribute('src') === '/api/tracks/3/playback' ||
-            audio.src.startsWith('blob:')) && !audio.paused;
-    }""")
+    wait_for_audio(page, 63)
     expect(page.locator(".track-row").first.locator(".track-number")).to_have_attribute(
         "data-playing", "false"
     )
@@ -217,11 +232,7 @@ def test_highlighting_preserves_audio_until_double_click_or_play(browser_page):
     row.hover()
     row.get_by_role("button", name="Play Discovery 2", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 2")
-    page.wait_for_function("""() => {
-        const audio = document.querySelector('audio');
-        return (audio.getAttribute('src') === '/api/tracks/2/playback' ||
-            audio.src.startsWith('blob:')) && !audio.paused;
-    }""")
+    wait_for_audio(page, 62)
     assert calls.preparations.count("/api/tracks/2/playback") == 2
     page.get_by_role("button", name="Settings", exact=True).click()
     page.locator("#playing button").click()
@@ -694,21 +705,20 @@ def test_playback_errors_retry_and_stale_selection(browser_page):
         "Tidal login expired."
     )
     expect(page.get_by_role("button", name="Play", exact=True)).to_be_enabled()
-    local_audio(page)
+    local_audio(page, durations={2: 62})
     pending = []
     page.route("**/api/tracks/1/playback", lambda route: pending.append(route))
     with page.expect_request("**/api/tracks/1/playback"):
         page.get_by_role("button", name="Play", exact=True).click()
     page.get_by_role("button", name="Play Discovery 2", exact=True).click()
     expect(page.locator(".audio-player")).to_contain_text("Discovery 2")
-    page.wait_for_function("""() => {
-        const audio = document.querySelector('audio');
-        return (audio.getAttribute('src') === '/api/tracks/2/playback' ||
-                audio.src.startsWith('blob:')) && !audio.paused;
-    }""")
+    wait_for_audio(page, 62)
+    audio = page.locator("audio")
+    source, position = audio.evaluate("node => [node.currentSrc, node.currentTime]")
     pending[0].fulfill(json={"url": "/api/tracks/1/playback"})
+    wait_for_audio(page, 62, after=position)
     expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
-    assert page.locator("audio").get_attribute("src") == "/api/tracks/2/playback"
+    assert audio.evaluate("node => node.currentSrc") == source
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_enabled()
 
 

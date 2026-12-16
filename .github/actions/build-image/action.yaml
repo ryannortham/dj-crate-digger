@@ -94,11 +94,12 @@ runs:
           docker buildx prune --builder "${{ steps.builder.outputs.name }}" --all --force
         fi
     - name: Set up Skopeo
+      env:
+        CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
       shell: bash
       run: |
         if ! command -v skopeo; then
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends skopeo
+          bash scripts/ci_apt.sh skopeo
         fi
     - name: Load Docker image
       id: loaded

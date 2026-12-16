@@ -208,6 +208,27 @@ Only a successful first main push attempt with a recorded deployment update with
 Keep collection deterministic across machines. Compare the union of the JUnit case
 names against the unsharded collection and check for duplicates when changing selection.
 
+## CI reliability
+
+Open the latest **CI reliability** run in GitHub Actions for the first-attempt
+pass rate. The separate read-only workflow runs after CI completes on a push to
+main. It has no role in release approval. To reproduce the report locally, run
+`python3 scripts/ci_reliability.py` with GitHub CLI authenticated for Actions read access.
+
+The window covers the last 30 completed pushes. Cancelled first attempts are
+listed separately and excluded from the calculation. A successful rerun still
+counts as a first-attempt failure. Follow the original attempt links to distinguish
+regressions from intermittent failures.
+
+On hosted Ubuntu workers, `scripts/ci_apt.sh` limits apt to Ubuntu's own sources
+for the job, including Playwright's dependency installation. Downloads get three
+retries. Index errors and failed installs stop the job.
+
+For layout checks, wait for the relevant transition to settle before measuring.
+For track switches, give fixtures distinct durations and check the playing audio
+element and its progress. Reserve URL and request checks for transport behaviour
+such as preloading.
+
 ## Linux browser audio and restricted workspaces
 
 On Linux, install `ffmpeg` and Playwright's system dependencies. `make init` and
