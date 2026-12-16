@@ -92,7 +92,7 @@ function showInspector(selected = track) {
 
 it("keeps source titles and related tracks intact and groups people by ID", () => {
   const { container } = showInspector();
-  expect(screen.getByRole("heading", { name: "Related sets" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: /^Sets · 2/ })).toBeVisible();
   expect(
     document.querySelector(".detail-identity .player-artist"),
   ).toHaveTextContent(track.artist);
@@ -104,9 +104,8 @@ it("keeps source titles and related tracks intact and groups people by ID", () =
   expect(
     screen.queryByText(track.appearances![0].event!),
   ).not.toBeInTheDocument();
-  expect(container.querySelector(".profile-metadata")).toHaveTextContent(
-    "1001tracklists plays:49",
-  );
+  expect(screen.getByText("49 plays on 1001Tracklists")).toBeVisible();
+  expect(within(setLink).getByText("10 Oct 2026")).toBeVisible();
   expect(
     screen.getByText(track.related_tracks![0].title).closest("a"),
   ).toBeNull();
@@ -125,7 +124,7 @@ it("keeps source titles and related tracks intact and groups people by ID", () =
   expect(within(credits).getByText("remix")).toBeVisible();
 });
 
-it("groups neighbouring tour stops on phones and keeps each source link and date", () => {
+it("shows each full set title and its date as one phone link", () => {
   vi.spyOn(device, "useMobile").mockReturnValue(true);
   const stops = [
     {
@@ -147,57 +146,28 @@ it("groups neighbouring tour stops on phones and keeps each source link and date
     ...track,
     appearances: [...stops, { kind: "chart", title: "Chart" }],
   });
-  const toggle = screen.getByRole("button", { name: /^Related sets/ });
-  expect(toggle).toHaveTextContent("Related sets · 2");
+  const toggle = screen.getByRole("button", { name: /^Sets · 2/ });
+  expect(toggle).toHaveTextContent("Sets · 2");
   expect(toggle).toHaveTextContent("49 plays on 1001Tracklists");
-  expect(screen.getByRole("heading", { name: "John Summit" })).toBeVisible();
-  expect(
-    screen.getByRole("heading", { name: "CTRL ESCAPE Tour" }),
-  ).toBeVisible();
-  const links = stops.map(({ title, url }) => {
+  for (const { title, url, recorded_at } of stops) {
     const link = screen.getByRole("link", { name: title });
     expect(link).toHaveAttribute("href", url);
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
-    expect(link).not.toHaveTextContent("CTRL ESCAPE Tour");
-    return link;
-  });
-  expect(links[0]).toHaveTextContent(
-    /TD Garden Boston.*29 Oct 2026.*United States/,
-  );
-  expect(links[1]).toHaveTextContent(
-    /Scotiabank Arena Toronto.*25 Oct 2026.*Canada/,
-  );
+    expect(
+      within(link).getByText(title.replace(` ${recorded_at}`, "")),
+    ).toBeVisible();
+    expect(link).not.toHaveTextContent(recorded_at);
+    expect(link.querySelector("svg")).toBeNull();
+  }
+  expect(screen.getByText("29 Oct 2026")).toBeVisible();
+  expect(screen.getByText("25 Oct 2026")).toBeVisible();
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(toggle).toHaveTextContent("49 plays on 1001Tracklists");
   expect(screen.queryByRole("link", { name: stops[0].title })).toBeNull();
 });
 
-it("keeps festival names in the row when adjacent titles have different parts", () => {
-  vi.spyOn(device, "useMobile").mockReturnValue(true);
-  const titles = [
-    "Warehouse, Portola Music Festival, United States",
-    "Portola Music Festival, United States",
-  ];
-  showInspector({
-    ...track,
-    appearances: titles.map((event) => ({
-      kind: "set",
-      title: `Max Styler @ ${event} 2026-09-26`,
-      recorded_at: "2026-09-26",
-    })),
-  });
-  expect(screen.getByRole("heading", { name: "Max Styler" })).toBeVisible();
-  expect(screen.getByText("Warehouse, Portola Music Festival")).toBeVisible();
-  expect(
-    screen.getByText("Portola Music Festival, United States"),
-  ).toBeVisible();
-  expect(
-    screen.queryByRole("heading", { name: /Portola|Warehouse/ }),
-  ).toBeNull();
-});
-
-it("keeps unlinked sets readable and separates selectors across unrelated entries", () => {
+it("previews three sets and expands in source order, including unlinked titles", () => {
   vi.spyOn(device, "useMobile").mockReturnValue(true);
   const { container } = showInspector({
     ...track,
@@ -220,13 +190,21 @@ it("keeps unlinked sets readable and separates selectors across unrelated entrie
     },
   });
   const sets = container.querySelector<HTMLElement>(".fact-section")!;
-  expect(sets).toHaveTextContent("Related sets · 4");
+  expect(sets).toHaveTextContent("Sets · 4");
   expect(sets).toHaveTextContent("0 plays on 1001Tracklists");
   expect(sets).toHaveTextContent("5 Mentions");
   expect(sets).not.toHaveTextContent("Unavailable");
-  expect(sets).toHaveTextContent(
-    /DJ One.*Club Night.*Festival.*An untitled recording.*DJ One.*Encore/,
-  );
+  const panel = within(sets);
+  expect(panel.getAllByRole("listitem")).toHaveLength(3);
+  expect(panel.queryByText("DJ One @ Encore")).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: "Show all 4" }));
+  expect(panel.queryByRole("button", { name: /Show all/ })).toBeNull();
+  expect(panel.getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+    "DJ One @ Club Night",
+    "DJ One @ Festival",
+    "An untitled recording",
+    "DJ One @ Encore",
+  ]);
   expect(within(sets).queryByRole("link")).toBeNull();
   expect(sets.querySelector(".mobile-row-status")).toBeNull();
 });
@@ -238,7 +216,7 @@ it("does not infer global plays from a single local set", () => {
     facts: { sets: 1 },
     appearances: [{ kind: "set", title: "Late Night Radio" }],
   });
-  const toggle = screen.getByRole("button", { name: "Related set" });
+  const toggle = screen.getByRole("button", { name: "Sets · 1" });
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByText("Late Night Radio")).toBeVisible();
   expect(screen.queryByText(/plays on/i)).toBeNull();
@@ -273,13 +251,13 @@ it("opens each person record without a preference dialog", () => {
 
 it("collapses sections independently while keeping track identity and the related-tracks hint available", () => {
   showInspector();
-  const sets = screen.getByRole("button", { name: "Related sets" });
+  const sets = screen.getByRole("button", { name: /^Sets · 2/ });
   fireEvent.click(sets);
   expect(sets).toHaveAttribute("aria-expanded", "false");
   expect(
     screen.queryByRole("link", { name: track.appearances![0].title }),
   ).toBeNull();
-  expect(screen.queryByText("1001tracklists plays:")).toBeNull();
+  expect(sets).toHaveTextContent("49 plays on 1001Tracklists");
   expect(screen.getAllByRole("link", { name: "Artist" })).toHaveLength(2);
 
   for (const title of ["Credits", "Related tracks", "Charts and playlists"]) {
@@ -301,5 +279,5 @@ it("collapses sections independently while keeping track identity and the relate
     document.querySelector(".detail-identity .player-artist"),
   ).toHaveTextContent(track.artist);
   fireEvent.click(sets);
-  expect(screen.getByText("1001tracklists plays:")).toBeVisible();
+  expect(screen.getByText("49 plays on 1001Tracklists")).toBeVisible();
 });

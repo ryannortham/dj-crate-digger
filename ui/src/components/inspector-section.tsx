@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/accordion";
 
 export function InspectorSection({
+  ref,
   title,
   value = title,
   panel,
@@ -24,6 +25,7 @@ export function InspectorSection({
   className = "",
   children,
 }: {
+  ref?: Ref<HTMLDivElement>;
   title: string;
   value?: string;
   panel?: boolean;
@@ -37,6 +39,7 @@ export function InspectorSection({
 }) {
   return (
     <AccordionItem
+      ref={ref}
       value={value}
       className={`border-0 ${className}`}
       data-mobile-panel={panel ? "list" : undefined}
@@ -79,7 +82,10 @@ export function InspectorSection({
         )}
       </div>
       <AccordionContent>
-        <div className="space-y-3" data-mobile-rows={rows || undefined}>
+        <div
+          className="inspector-content space-y-3"
+          data-mobile-rows={rows || undefined}
+        >
           {children}
         </div>
       </AccordionContent>

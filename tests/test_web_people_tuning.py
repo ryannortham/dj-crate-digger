@@ -1362,7 +1362,7 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     for axis in ("x", "y"):
         assert abs(history[axis] - on_deck[axis]) < 1
     _, select = select_second_history_page_artist(page)
-    expect(page.get_by_role("button", name="Sets checked", exact=True)).to_have_attribute(
+    expect(page.get_by_role("button", name="Sets · 0", exact=True)).to_have_attribute(
         "aria-expanded", "false"
     )
     page.get_by_role("button", name="Back to history").click()
@@ -1390,7 +1390,7 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
         arg=history_scroll,
     )
     select.click()
-    expect(page.get_by_role("button", name="Sets checked", exact=True)).to_have_attribute(
+    expect(page.get_by_role("button", name="Sets · 0", exact=True)).to_have_attribute(
         "aria-expanded", "false"
     )
     page.get_by_role("button", name="Back to history").click()
@@ -1749,14 +1749,15 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page):
     collection.locator(".profile-item-card").nth(19).scroll_into_view_if_needed()
     collection.evaluate("el => { el.scrollTop = el.scrollHeight; }")
     expect(collection.get_by_text("Track 24", exact=True)).to_be_attached()
-    expect(profile_view.get_by_role("button", name="Sets 25")).to_have_attribute(
+    expect(profile_view.get_by_role("button", name="Sets · 25")).to_have_attribute(
         "aria-expanded", "true"
     )
     sets_region = profile_view.get_by_role("region", name="Sets", exact=True)
-    expect(sets_region.locator(".appearance-event").first).to_have_text("Both @ Venue 0")
+    expect(sets_region.locator(".appearance-event span").first).to_have_text("Both @ Venue 0")
+    expect(sets_region.locator(".appearance-event time").first).to_have_text("20 Oct 2026")
     expect(sets_region.locator(".appearance-event").first).to_have_attribute("target", "_blank")
     expect(sets_region.locator("img")).to_have_count(0)
-    sets_region.locator(".profile-item-card").nth(19).scroll_into_view_if_needed()
+    sets_region.locator(".set-list li").nth(19).scroll_into_view_if_needed()
     expect(sets_region.get_by_text("Both @ Venue 24", exact=True)).to_be_attached()
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     for section in ("recommendations", "collection"):

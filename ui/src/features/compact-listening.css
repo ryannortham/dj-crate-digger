@@ -658,54 +658,6 @@
     width: 20px;
     height: 20px;
   }
-  #sheet-detail .inspector-trigger {
-    min-height: var(--touch-target);
-    padding-block: var(--item-inset);
-  }
-  #sheet-detail [data-slot="accordion-content"] > div {
-    padding-bottom: 4px;
-  }
-  #sheet-detail .set-row .mobile-row-label {
-    font-size: var(--item-subtitle);
-    font-weight: 400;
-    line-height: 1.4;
-  }
-  #sheet-detail .set-row .mobile-row-subtitle {
-    font-size: var(--caption);
-  }
-  #sheet-detail .fact-section ul {
-    list-style: none;
-    padding: 0;
-  }
-  .set-selector {
-    font-size: var(--item-title);
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-  .set-event {
-    font-size: var(--caption);
-    color: var(--muted-foreground);
-    overflow-wrap: anywhere;
-    text-wrap: balance;
-  }
-  li + li > :is(.set-selector, .set-event):first-child {
-    padding-top: var(--item-inset);
-  }
-  .set-row {
-    display: flex;
-    align-items: center;
-    min-height: var(--touch-target);
-    padding-block: var(--item-inset);
-    color: var(--foreground);
-    text-wrap: pretty;
-  }
-  .set-selector + .set-row,
-  .set-event + .set-row {
-    padding-top: 2px;
-  }
-  a.set-row:is(:hover, :focus-visible, :active) {
-    background: var(--accent);
-  }
   #sheet-detail .credit-line {
     min-height: var(--touch-target);
     flex-wrap: nowrap;

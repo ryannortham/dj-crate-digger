@@ -74,10 +74,10 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
     expect(toggle).to_have_attribute("aria-pressed", "false")
     page.emulate_media(reduced_motion="no-preference")
     _click_card_body(page, cards.first)
-    expect(page.get_by_role("button", name="Sets checked", exact=True)).to_have_attribute(
+    expect(page.get_by_role("button", name="Sets · 1", exact=True)).to_have_attribute(
         "aria-expanded", "false"
     )
-    page.get_by_role("button", name="Sets checked", exact=True).click()
+    page.get_by_role("button", name="Sets · 1", exact=True).click()
     expect(page.get_by_role("link", name="Set 1", exact=True)).to_be_visible()
     assert reads == [("", 0)]
     page.get_by_role("button", name="Back to history").click()
@@ -100,9 +100,9 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
     selected = page.get_by_role("button", name="View last dig for DJ 065", exact=True)
     selected.click()
     panel = page.get_by_role("region", name="Last dig")
-    panel.get_by_role("button", name="Sets checked", exact=True).click()
+    panel.get_by_role("button", name="Sets · 1", exact=True).click()
     expect(panel.get_by_role("link", name="Set 65", exact=True)).to_be_visible()
-    panel.get_by_role("button", name="Sets checked", exact=True).click()
+    panel.get_by_role("button", name="Sets · 1", exact=True).click()
     page.get_by_role("button", name="Back to history").click()
     page.wait_for_function("history.state?.digHistory?.selected === 65")
     scroll = page.locator("main").evaluate("e => e.scrollTop")
@@ -118,7 +118,7 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
     expect(page.get_by_role("region", name="Last dig")).to_have_count(0)
     selected.click()
     expect(panel.get_by_role("heading", name="DJ 065", exact=True)).to_be_visible()
-    expect(panel.get_by_role("button", name="Sets checked", exact=True)).to_have_attribute(
+    expect(panel.get_by_role("button", name="Sets · 1", exact=True)).to_have_attribute(
         "aria-expanded", "false"
     )
     page.get_by_role("button", name="Back to history").click()
@@ -391,7 +391,11 @@ def test_two_column_removal_moves_cards_across_columns(browser_page):
     assert new_first["x"] < old_second["x"]
     assert draft.rows[0]["removed"]
     assert draft.rows[0]["verdict"] is None
-    cards.first.locator(".dig-set-link").click(trial=True)
+    cards.first.locator(".sets-panel .appearance-event").click(trial=True)
+    trigger = cards.first.get_by_role("button", name="Sets · 1")
+    trigger.click()
+    expect(cards.first.locator(".set-list")).to_be_hidden()
+    trigger.click()
     _click_card_body(page, cards.first)
     expect(page.locator("#person-heading")).to_have_text("Selector 2")
 

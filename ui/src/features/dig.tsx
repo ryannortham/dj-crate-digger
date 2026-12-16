@@ -8,7 +8,7 @@ import { FieldActionButton } from "@/components/field-action-button";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { useMobile } from "@/hooks/use-mobile";
 import type { useDigVisit } from "@/hooks/use-dig-visit";
-import { SetLink } from "@/components/set-link";
+import { SetsPanel } from "@/components/sets-panel";
 import { PhoneTrackRow } from "@/components/library-track-row";
 import { useOpenTrack } from "@/components/workspace-panel";
 import {
@@ -634,14 +634,18 @@ function DigSidebarSkeleton({ history = false }: { history?: boolean }) {
           </div>
         </div>
         {history ? (
-          <div className="dig-history-content space-y-6" aria-hidden="true">
-            {["Sets checked", "Recommended tracks"].map((title) => (
-              <div key={title}>
-                <h3 className="font-semibold">{title}</h3>
-                <ListLoading label={`Loading ${title.toLowerCase()}`} />
-              </div>
-            ))}
-          </div>
+          <Accordion
+            className="dig-history-content"
+            type="multiple"
+            defaultValue={["Sets checked", "Recommended tracks"]}
+            inert
+            aria-hidden="true"
+          >
+            <SetsPanel value="Sets checked" loading />
+            <InspectorSection panel title="Recommended tracks">
+              <ListLoading label="Loading recommended tracks" />
+            </InspectorSection>
+          </Accordion>
         ) : (
           <>
             <dl className="dig-run-counts" aria-hidden="true">
@@ -699,39 +703,17 @@ function HistoryDetail({
         value={sections}
         onValueChange={onSectionsChange}
       >
-        <InspectorSection panel title="Sets checked" className="checked-sets">
-          {person.sets == null ? (
-            <EmptyState compact>
-              <p>Set titles weren't saved for this older dig.</p>
-            </EmptyState>
-          ) : !person.sets.length ? (
-            <EmptyState compact>
-              <p>No new sets checked.</p>
-            </EmptyState>
-          ) : mobile ? (
-            <ul className="profile-sets">
-              {person.sets.map((item, index) => (
-                <li key={index}>
-                  <SetLink item={item} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <ul className="dig-found-sets space-y-3">
-              {person.sets.map((set, index) => (
-                <li className="dig-set" key={index}>
-                  <ExternalLink
-                    className="dig-set-link"
-                    href={set.url}
-                    title={set.title}
-                  >
-                    {set.title}
-                  </ExternalLink>
-                </li>
-              ))}
-            </ul>
-          )}
-        </InspectorSection>
+        <SetsPanel
+          value="Sets checked"
+          className="checked-sets"
+          items={person.sets}
+          total={person.set_count ?? person.sets?.length}
+          emptyMessage={
+            person.sets == null
+              ? "Set titles weren't saved for this older dig."
+              : "No new sets checked."
+          }
+        />
         <HistoryRecommendations
           tracks={
             person.recommendations ??
@@ -2009,22 +1991,9 @@ export function Dig({
                   </span>
                 )}
                 {!!person.sets.length && (
-                  <>
-                    <p className="dig-sets-label">Sets found:</p>
-                    <ul className="dig-found-sets">
-                      {person.sets.map((set) => (
-                        <li className="dig-prepared-set" key={set.url}>
-                          <ExternalLink
-                            className="dig-set-link"
-                            href={set.url}
-                            title={set.title}
-                          >
-                            {set.title}
-                          </ExternalLink>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
+                  <Accordion type="multiple" defaultValue={["sets"]}>
+                    <SetsPanel value="sets" items={person.sets} />
+                  </Accordion>
                 )}
                 {["failed", "blocked"].includes(person.status) && (
                   <Alert

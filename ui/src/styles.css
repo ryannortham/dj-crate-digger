@@ -37,6 +37,7 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 :root {
+  --hairline: color-mix(in srgb, var(--foreground) 10%, transparent);
   --touch-target: 44px;
   --screen-title: clamp(1.25rem, 5.8vw, 1.5rem);
   --section-title: 1.0625rem;
@@ -1459,15 +1460,6 @@ aside#inspector {
 .related-tracks p {
   overflow-wrap: anywhere;
 }
-.appearance-event,
-.dig-set-link {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.appearance-event,
 .credit-person:hover,
 .credit-person:focus-visible {
   text-decoration: underline;
@@ -1817,7 +1809,7 @@ main:has(#workspace[data-view="dig"]) {
   position: relative;
   z-index: 2;
 }
-.dig-selector .dig-set-link,
+.dig-selector .sets-panel :is(button, a),
 .dig-selector-error :is(a, button) {
   position: relative;
   z-index: 2;
@@ -1884,28 +1876,9 @@ main:has(#workspace[data-view="dig"]) {
     grid-column: 1 / -1;
   }
 }
-.dig-prepared-set {
-  padding: 3px 0;
-}
 .dig-selector-genres {
   margin-top: auto;
   padding-top: --spacing(3);
-}
-.dig-sets-label {
-  color: var(--muted-foreground);
-  font-size: 0.875rem;
-  margin-bottom: 4px;
-}
-.dig-found-sets {
-  list-style: disc;
-  padding-left: 1.25rem;
-}
-.dig-set-link {
-  color: var(--primary);
-  font-size: 0.875rem;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: color-mix(in srgb, var(--primary) 40%, transparent);
 }
 .dig-preparing,
 .dig-selector-empty {
@@ -2732,7 +2705,6 @@ main:has(#workspace[data-view="dig"]) {
     padding-inline: 16px;
   }
   :root {
-    --hairline: color-mix(in srgb, var(--foreground) 10%, transparent);
     --soft-fill: color-mix(in srgb, var(--foreground) 6%, var(--background));
     --active-fill: color-mix(in srgb, var(--primary) 12%, var(--background));
   }
@@ -2950,9 +2922,6 @@ main:has(#workspace[data-view="dig"]) {
     grid-row: 2;
     margin-left: 0;
   }
-  .dig-prepared-set {
-    gap: 10px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .setting-effects > span {
@@ -3162,7 +3131,8 @@ main:has(#workspace[data-view="dig"]) {
   flex-shrink: 0;
 }
 .profile-section > [data-slot="accordion-content"],
-.profile-section > [data-slot="accordion-content"] > div {
+.profile-section > [data-slot="accordion-content"] > div,
+.profile-section .inspector-content {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -3262,9 +3232,6 @@ main:has(#workspace[data-view="dig"]) {
 }
 .profile-verdict[data-verdict="up"] {
   color: var(--primary);
-}
-.profile-rows .appearance {
-  padding: 0;
 }
 .person-profile {
   container-type: inline-size;

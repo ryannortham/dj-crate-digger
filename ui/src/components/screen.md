@@ -99,9 +99,14 @@ same variant. Desktop keeps its grid and sidebar layout.
   and a `triggerRef` for section jumps. Use `count` for the number of items
   and `subtitle` for context that stays visible when collapsed. Pass `rows`
   for divided children, or put `data-mobile-rows` directly on a nested list.
-  Use `PhoneTrackRow` for compact track actions. [`MobileSetList`](set-link.tsx)
-  groups consecutive sets by selector and event while retaining each source
-  link and recording date. Use `SetLink` for a standalone set.
+  Use `PhoneTrackRow` for compact track actions.
+- Use [`SetsPanel`](sets-panel.tsx) inside the screen’s accordion for every
+  set list. Keep `value` stable for saved disclosure state. The panel owns the
+  Sets heading, total, optional signal summary, full titles, dates and dividers.
+  Below `expandAt` (480 CSS pixels of panel width), `previewRows` (three by
+  default) appear before Show all. A paged list supplies the total, scroll ref,
+  location key and a footer that pauses automatic loading during the preview.
+  Count-only summaries and the Latest sets table column stay compact.
 - Use [`MobileListRow`](mobile-list-row.tsx) for one navigation or playback button.
   Choose `variant="icon"` for Settings or `"cover"` for tracks. Supply `leading`,
   text as children and optional `trailing` information. Use `chevron={false}` for

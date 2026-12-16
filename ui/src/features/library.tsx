@@ -17,7 +17,7 @@ import { showErrorToast } from "@/components/error-toast";
 import { ArtistLinks } from "@/components/artist-links";
 import { ProviderIcon } from "@/components/provider-icon";
 import { TrackTitle } from "@/components/track-title";
-import { MobileSetList, SetLink } from "@/components/set-link";
+import { SetsPanel } from "@/components/sets-panel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, type InfiniteData } from "@tanstack/react-query";
 import {
@@ -1024,72 +1024,14 @@ export function TrackList({
   );
 }
 
-function RelatedSets({
-  appearances,
-  signals = [],
-}: {
-  appearances: Appearance[];
-  signals?: NonNullable<Track["facts"]>["signals"];
-}) {
-  const mobile = useMobile();
-  const known = signals.filter((signal) => signal.value != null);
-  const subtitle = known
-    .map(({ source, name, label, value }) => {
-      const provider =
-        name === "plays" ? source : label.match(/^(.+) plays$/i)?.[1];
-      if (!provider) return `${value} ${label}`;
-      const display =
-        provider === "1001tracklists" ? "1001Tracklists" : provider;
-      return `${value} ${value === 1 ? "play" : "plays"} on ${display}`;
-    })
-    .join(" · ");
-  return (
-    <InspectorSection
-      panel
-      value="Related sets"
-      title={
-        mobile && appearances.length === 1 ? "Related set" : "Related sets"
-      }
-      className="fact-section"
-      count={mobile && appearances.length > 1 ? appearances.length : undefined}
-      subtitle={mobile && subtitle}
-    >
-      {!appearances.length ? (
-        <EmptyState compact>
-          <p>No set details available yet.</p>
-        </EmptyState>
-      ) : mobile ? (
-        <MobileSetList items={appearances} />
-      ) : (
-        <ul className="list-disc space-y-3 pl-5">
-          {appearances.map((item, index) => (
-            <li key={index}>
-              <SetLink item={item} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {!mobile && !!known.length && (
-        <dl className="profile-metadata">
-          {known.map((signal) => (
-            <div key={signal.label}>
-              <dt>{signal.label}:</dt>
-              <dd>{signal.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </InspectorSection>
-  );
-}
-
 function DetailLoading() {
   const sections = ["Related sets", "Credits", "Related tracks"];
   return (
     <Loading text="Loading track details">
       <MobilePanel variant="stack" asChild>
         <Accordion type="multiple" defaultValue={sections} inert>
-          {sections.map((title) => (
+          <SetsPanel value="Related sets" loading />
+          {sections.slice(1).map((title) => (
             <InspectorSection key={title} panel title={title}>
               <ListLoading label={`Loading ${title.toLowerCase()}`} />
             </InspectorSection>
@@ -1416,7 +1358,13 @@ export function Inspector({
               }
               className="detail-ready"
             >
-              <RelatedSets appearances={appearances} signals={facts.signals} />
+              <SetsPanel
+                value="Related sets"
+                className="fact-section"
+                items={appearances}
+                signals={facts.signals}
+                emptyMessage="No set details available yet."
+              />
               {!!credits.size && renderCredits()}
               {!!detail.related_tracks?.length && (
                 <InspectorSection

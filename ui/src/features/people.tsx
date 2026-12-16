@@ -18,7 +18,7 @@ import {
 import { ProviderIcon } from "@/components/provider-icon";
 import { requestArtwork } from "@/features/artwork-loader";
 import { MediaCard, type CardFact } from "@/components/media-card";
-import { Card } from "@/components/ui/card";
+import { useRowPreview } from "@/components/row-preview";
 import { Skeleton } from "@/components/ui/skeleton";
 import "./compact-people.css";
 import { useMobile } from "@/hooks/use-mobile";
@@ -31,7 +31,7 @@ import {
   AccordionContent,
 } from "@/components/ui/accordion";
 import { InspectorSection } from "@/components/inspector-section";
-import { SetLink } from "@/components/set-link";
+import { SetsPanel } from "@/components/sets-panel";
 import {
   useEffect,
   useLayoutEffect,
@@ -196,6 +196,19 @@ function ProfileSectionsLoading({
       <span className="sr-only">{label}…</span>
       {profileSections.map(([section]) => {
         const title = profileSectionLabel(section, compact);
+        if (section === "tracklists")
+          return (
+            <Accordion
+              key={section}
+              type="multiple"
+              defaultValue={[section]}
+              className="profile-section profile-section-tracklists"
+              aria-hidden="true"
+              inert
+            >
+              <SetsPanel value={section} loading />
+            </Accordion>
+          );
         return (
           <MobilePanel
             key={section}
@@ -423,31 +436,22 @@ function profileSectionsReady(
 }
 function renderProfileRows({
   section,
-  pages,
+  limit,
   tracks,
   compact,
   inspect,
   play,
   library,
 }: {
-  section: ProfileSection;
-  pages: Page<Track | Appearance>[];
+  section: Exclude<ProfileSection, "tracklists">;
+  limit?: number;
   tracks: Track[];
   compact: boolean;
   inspect: ReturnType<typeof useOpenTrack>;
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
-}): ReactNode[] {
-  if (section === "tracklists") {
-    return pages
-      .flatMap((page) => page.items as Appearance[])
-      .map((item, index) => (
-        <Card key={`${item.url}-${index}`} className="profile-item-card">
-          <SetLink item={item} />
-        </Card>
-      ));
-  }
-  return tracks.map((item) =>
+}): ReactNode {
+  return tracks.slice(0, limit).map((item) =>
     compact && inspect ? (
       <PhoneTrackRow
         key={item.track_id}
@@ -570,24 +574,15 @@ function useProfileRowLocation({
   }, [id, section, scroll, loadedCount]);
 }
 
-function ProfileRows({
-  id,
-  role,
-  section,
-  initial,
-  play,
-  library,
-}: {
-  id: number;
-  role: Role;
-  section: ProfileSection;
-  initial: PersonProfile;
-  play: (track: Track, items: Track[]) => void;
-  library: LibraryState;
-}) {
+function useProfilePages(
+  id: number,
+  initial: PersonProfile,
+  section: ProfileSection,
+) {
+  const role = initial.role;
   const initialSection = initial[section];
   const asyncRecommendations = section === "recommendations" && !initialSection;
-  const query = useInfiniteQuery<Page<Track | Appearance>>({
+  return useInfiniteQuery<Page<Track | Appearance>>({
     queryKey: ["people", id, role, section],
     initialPageParam: 0,
     initialData: initialSection
@@ -606,26 +601,141 @@ function ProfileRows({
         ? (offset as number) + profilePageSize
         : undefined,
   });
+}
+
+function ProfileSets({ id, person }: { id: number; person: PersonProfile }) {
+  const query = useProfilePages(id, person, "tracklists");
+  const scroll = useRef<HTMLDivElement>(null);
+  const pages = query.data?.pages ?? [person.tracklists];
+  return (
+    <SetsPanel
+      value="tracklists"
+      className="profile-section profile-section-tracklists"
+      items={pages.flatMap((page) => page.items as Appearance[])}
+      total={pages[0].total}
+      locationKey={`artist-${id}-tracklists`}
+      scrollRef={scroll}
+      footer={(preview) => (
+        <ProfileRowsFooter
+          id={id}
+          section="tracklists"
+          query={query}
+          scroll={scroll}
+          preview={preview}
+        />
+      )}
+    />
+  );
+}
+
+function ProfileRows({
+  id,
+  section,
+  initial,
+  play,
+  library,
+}: {
+  id: number;
+  section: Exclude<ProfileSection, "tracklists">;
+  initial: PersonProfile;
+  play: (track: Track, items: Track[]) => void;
+  library: LibraryState;
+}) {
+  const query = useProfilePages(id, initial, section);
   const compact = useMobile();
   const inspect = useOpenTrack();
   const locationKey = `artist-${id}-${section}`;
-  const [showAll, setShowAll] = useState(
-    () => readLibraryLocation(locationKey).showAll ?? false,
-  );
   const total = query.data?.pages[0]?.total ?? 0;
-  const preview = compact && !showAll && total > 3;
+  const preview = useRowPreview(total, compact, locationKey);
   const scroll = useRef<HTMLDivElement>(null);
-  const sentinel = useRef<HTMLDivElement>(null);
   const tracks = useMemo(
     () =>
-      section === "tracklists" || !query.data
+      !query.data
         ? []
         : query.data.pages.flatMap((page) => page.items as Track[]),
-    [query.data, section],
+    [query.data],
   );
   useEffect(() => {
     if (tracks.length) void requestArtwork(tracks);
   }, [tracks]);
+  return (
+    <LoadingTransition
+      loading={query.isPending}
+      cardCount={preview.limit ?? tracks.length}
+      cardScope={locationKey}
+      className="profile-fill-transition"
+      fallback={
+        <ListLoading
+          label={
+            section === "collection" ? "Loading collection" : "Loading tracks"
+          }
+        />
+      }
+    >
+      {query.error && !query.data ? (
+        <RetryState retry={() => void query.refetch()} />
+      ) : (
+        <div
+          ref={scroll}
+          className="profile-rows"
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
+          tabIndex={total ? 0 : undefined}
+          role="region"
+          aria-label={profileSectionLabel(section, compact)}
+        >
+          {!total ? (
+            <EmptyState compact>
+              <p>{profileSectionEmpty[section]}</p>
+            </EmptyState>
+          ) : (
+            renderProfileRows({
+              section,
+              tracks,
+              limit: preview.limit,
+              compact,
+              inspect,
+              play,
+              library,
+            })
+          )}
+          {preview.button}
+          <ProfileRowsFooter
+            id={id}
+            section={section}
+            query={query}
+            scroll={scroll}
+            preview={!!preview.limit}
+          />
+        </div>
+      )}
+    </LoadingTransition>
+  );
+}
+const profileSectionEmpty: Record<
+  Exclude<ProfileSection, "tracklists">,
+  string
+> = {
+  recommendations: "No recommendations or reviewed tracks.",
+  collection: "No tracks in your collection.",
+};
+function profileSectionLabel(section: ProfileSection, compact: boolean) {
+  if (compact && section === "recommendations") return "Tracks";
+  return profileSections.find(([key]) => key === section)?.[1];
+}
+function ProfileRowsFooter({
+  id,
+  section,
+  query,
+  scroll,
+  preview,
+}: {
+  id: number;
+  section: ProfileSection;
+  query: ReturnType<typeof useProfilePages>;
+  scroll: React.RefObject<HTMLDivElement | null>;
+  preview: boolean;
+}) {
+  const sentinel = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
   useInfiniteScroll(sentinel, {
     enabled: !preview && !!query.data,
@@ -650,117 +760,23 @@ function ProfileRows({
     isError,
     fetchNextPage,
   });
-  const rows = query.data
-    ? renderProfileRows({
-        section,
-        pages: query.data.pages,
-        tracks,
-        compact,
-        inspect,
-        play,
-        library,
-      })
-    : [];
-  return (
-    <LoadingTransition
-      loading={query.isPending}
-      cardCount={preview ? 3 : rows.length}
-      cardScope={locationKey}
-      className="profile-fill-transition"
-      fallback={
-        <ListLoading
-          label={
-            section === "tracklists"
-              ? "Loading sets"
-              : section === "collection"
-                ? "Loading collection"
-                : "Loading tracks"
-          }
-        />
-      }
-    >
-      {query.error && !query.data ? (
-        <RetryState retry={() => void query.refetch()} />
-      ) : (
-        <div
-          ref={scroll}
-          className="profile-rows"
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
-          tabIndex={total ? 0 : undefined}
-          role="region"
-          aria-label={profileSectionLabel(section, compact)}
-        >
-          {!total && (
-            <EmptyState compact>
-              <p>{profileSectionEmpty[section]}</p>
-            </EmptyState>
-          )}
-          {preview ? rows.slice(0, 3) : rows}
-          <ProfileRowsFooter
-            preview={preview}
-            total={total}
-            hasNextPage={hasNextPage}
-            isFetching={query.isFetchingNextPage}
-            error={query.error}
-            sentinel={sentinel}
-            onShowAll={() => {
-              setShowAll(true);
-              saveLibraryLocation(locationKey, { showAll: true });
-            }}
-            onRetry={() =>
-              void (query.isFetchNextPageError
-                ? query.fetchNextPage()
-                : query.refetch())
-            }
-          />
-        </div>
-      )}
-    </LoadingTransition>
-  );
-}
-const profileSectionEmpty: Record<ProfileSection, string> = {
-  recommendations: "No recommendations or reviewed tracks.",
-  collection: "No tracks in your collection.",
-  tracklists: "No sets yet.",
-};
-function profileSectionLabel(section: ProfileSection, compact: boolean) {
-  if (compact && section === "recommendations") return "Tracks";
-  return profileSections.find(([key]) => key === section)?.[1];
-}
-function ProfileRowsFooter({
-  preview,
-  total,
-  hasNextPage,
-  isFetching,
-  error,
-  sentinel,
-  onShowAll,
-  onRetry,
-}: {
-  preview: boolean;
-  total: number;
-  hasNextPage: boolean;
-  isFetching: boolean;
-  error: Error | null;
-  sentinel: React.RefObject<HTMLDivElement | null>;
-  onShowAll: () => void;
-  onRetry: () => void;
-}) {
   return (
     <>
-      {preview && (
-        <Button
-          variant="ghost"
-          className="min-h-11 text-primary"
-          onClick={onShowAll}
-        >
-          Show all {total}
-        </Button>
+      {query.error && (
+        <Failure
+          error={query.error}
+          retry={() =>
+            void (query.isFetchNextPageError
+              ? query.fetchNextPage()
+              : query.refetch())
+          }
+        />
       )}
-      {error && <Failure error={error} retry={onRetry} />}
       {!preview && hasNextPage && (
         <div ref={sentinel} className="min-h-px">
-          {isFetching && !error && <ListLoading label="Loading more items" />}
+          {query.isFetchingNextPage && !query.error && (
+            <ListLoading label="Loading more items" />
+          )}
         </div>
       )}
     </>
@@ -785,10 +801,10 @@ function ProfileSectionItem({
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
 }) {
+  if (section === "tracklists") return <ProfileSets id={id} person={person} />;
   const rows = (
     <ProfileRows
       id={id}
-      role={person.role}
       section={section}
       initial={person}
       play={play}

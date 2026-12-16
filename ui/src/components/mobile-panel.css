@@ -89,25 +89,4 @@
   [data-mobile-panel="list"] [data-slot="accordion-content"] > div {
     padding-bottom: var(--item-inset);
   }
-  [data-mobile-panel] .appearance {
-    padding: 0;
-    border-bottom: 1px solid var(--hairline);
-  }
-  [data-mobile-panel] .appearance-event {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
-    min-height: var(--touch-target);
-    padding-block: var(--item-gap);
-    font-size: var(--item-subtitle);
-    font-weight: 500;
-    text-decoration: none;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  [data-mobile-panel] .appearance-event small {
-    font-size: var(--caption);
-    font-weight: 400;
-  }
 }

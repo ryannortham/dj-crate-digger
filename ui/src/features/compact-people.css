@@ -254,18 +254,6 @@
     width: 44px;
     height: 44px;
   }
-  .profile-rows .appearance-event,
-  .dig-history-detail .dig-set-link,
-  .dig-selector .dig-set-link {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .dig-selector .dig-set-link,
-  .dig-history-detail .dig-set-link {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-  }
   .dig-person-card .person-card-image {
     position: relative;
     grid-area: 1 / 1;
@@ -403,11 +391,6 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .profile-section-tracklists .profile-item-card {
-    background: none;
-    border-radius: 0;
-    padding: 0;
-  }
   .mobile-body .dig-membership-toggle[aria-pressed="false"] {
     background-color: var(--control-selected);
     color: var(--muted-foreground);
@@ -447,9 +430,6 @@
   }
   .dig-past .checked-sets {
     order: 2;
-  }
-  .dig-past .dig-set-link {
-    text-decoration: none;
   }
   .workspace-header
     > .dig-page-header.artist-directory-header:not(.settings-header) {

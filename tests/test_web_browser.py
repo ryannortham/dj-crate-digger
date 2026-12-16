@@ -437,7 +437,9 @@ def test_played_by_portraits_are_readable_named_profile_links(browser_page):
     expect(page).to_have_url("http://crate.test/?view=people&person=7")
     expect(page.locator(".person-profile h1")).to_have_text("Example DJ")
     assert "role" not in requests[0]
-    rows = page.locator(".profile-section-tracklists .profile-rows")
+    rows = page.locator(".profile-section-tracklists .sets-scroll")
+    expect(rows.locator(".set-list li")).to_have_count(3)
+    rows.get_by_role("button", name="Show all 21").click()
     expect(rows.get_by_role("link", name="Set 19", exact=True)).to_be_visible()
     rows.evaluate("e => e.scrollTop = e.scrollHeight")
     expect(rows.get_by_role("link", name="Set 20", exact=True)).to_be_visible()

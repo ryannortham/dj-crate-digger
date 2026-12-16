@@ -54,9 +54,39 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
             }
         ],
     }
+    sets = [
+        {
+            "kind": "set",
+            "title": f"Both @ Warehouse, Portola Music Festival, United States 2026-10-{day}",
+            "url": f"https://example.test/set/{day}",
+            "recorded_at": f"2026-10-{day}",
+        }
+        for day in (22, 21, 20, 19)
+    ]
+
+    def set_layout(panel):
+        page.mouse.move(0, 0)
+        expect(panel.get_by_role("button", name="Sets · 4", exact=True)).to_be_visible()
+        expect(panel.locator(".set-list a")).to_have_count(3)
+        expect(panel.get_by_role("button", name="Show all 4")).to_be_visible()
+        page.evaluate("document.fonts.ready")
+        return panel.evaluate("""panel => {
+            const box = panel.getBoundingClientRect();
+            const parts = [panel, ...panel.querySelectorAll(
+                'button, .set-list, li, a, time'
+            )];
+            return parts.map(part => {
+                const style = getComputedStyle(part);
+                const rect = part.getBoundingClientRect();
+                return [part.tagName, rect.x - box.x, rect.y - box.y, rect.width, rect.height,
+                        style.backgroundColor, style.color, style.borderBottom, style.borderRadius,
+                        style.fontSize, style.fontWeight, style.padding, style.textDecorationLine];
+            });
+        }""")
+
     person["genre_tags"] = ["Dance", "Tech House", "House", "Bass House"]
     data["dig"].rows[0].update(person)
-    page.route("**/api/tracks/2", lambda route: route.fulfill(json={**song, "appearances": []}))
+    page.route("**/api/tracks/2", lambda route: route.fulfill(json={**song, "appearances": sets}))
     page.route(
         "**/resources.tidal.com/**",
         lambda route: route.fulfill(
@@ -74,7 +104,7 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
                 **person,
                 "recommendations": {"items": [song], "total": 1},
                 "collection": {"items": [{**song, "owned": True}], "total": 1},
-                "tracklists": {"items": [], "total": 0},
+                "tracklists": {"items": sets, "total": len(sets)},
             }
         ),
     )
@@ -86,8 +116,8 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
                     {
                         **person,
                         "checked_at": "2026-10-22",
-                        "sets": [],
-                        "set_count": 0,
+                        "sets": sets,
+                        "set_count": len(sets),
                         "recommendations": [song],
                     }
                 ],
@@ -124,6 +154,7 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
         row = page.locator(f".profile-section-{section} .phone-song").first
         check_thumbnail(row.locator(".row-cover"))
         _check_phone_row(page, row)
+    profile_sets = set_layout(page.locator(".profile-section-tracklists"))
     page.get_by_role("button", name="New Dig", exact=True).click()
     portrait = page.locator(".dig-selector .person-card-image").first
     deck = check_portrait(page.locator(".dig-selector").first)
@@ -136,14 +167,14 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
     expect(link).to_have_count(0)
     for desktop_width in (1036, 860):
         page.set_viewport_size({"width": desktop_width, "height": 898})
-        sets = card.locator(".dig-selector-sets")
-        expect(sets).to_be_visible()
+        prepared_sets = card.locator(".dig-selector-sets")
+        expect(prepared_sets).to_be_visible()
         expect(link).to_be_visible()
         expect(link).to_have_attribute("href", prepared["url"])
         expect(portrait).to_have_attribute("data-face-aware", "true")
         photo = portrait.bounding_box()
         name = card.locator(".dig-person-name").bounding_box()
-        metadata = sets.bounding_box()
+        metadata = prepared_sets.bounding_box()
         assert name["x"] + name["width"] < metadata["x"]
         assert metadata["x"] >= photo["x"] + photo["width"] * 0.7
         assert name["y"] > photo["y"] + photo["height"] / 2
@@ -165,9 +196,12 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
     page.get_by_role("button", name="View last dig for Both", exact=True).click()
     check_thumbnail(page.locator(".dig-track .row-cover").first)
     _check_phone_row(page, page.locator(".dig-track .phone-song").first)
+    page.get_by_role("button", name="Sets · 4").click()
+    assert set_layout(page.locator(".checked-sets")) == profile_sets
     page.get_by_role("button", name="Track details: Shared album").click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     check_phone_brand(page.get_by_role("main", name="Track details"))
+    assert set_layout(page.locator(".fact-section")) == profile_sets
     page.go_back()
     expect(page.get_by_role("region", name="Last dig")).to_be_visible()
     expect(page.get_by_role("button", name="Track details: Shared album")).to_be_focused()

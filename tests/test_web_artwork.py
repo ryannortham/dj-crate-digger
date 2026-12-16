@@ -28,7 +28,7 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page):
             "recorded_at": f"2026-10-{day}",
             "url": f"https://example.com/{city.lower()}",
         }
-        for city, day in [("Paris", 20), ("Lyon", 18)]
+        for city, day in [("Paris", 20), ("Lyon", 18), ("Nice", 16), ("Marseille", 14)]
     ]
     signal = {"source": "1001tracklists", "name": "plays", "label": "Plays", "value": 49}
     detail = {
@@ -116,14 +116,18 @@ def _check_artwork_bounds(page, width, url, sets):
         expect(page.locator("#detail-heading")).to_have_attribute("data-media-card", "cover")
         expect(genre).to_have_text("House")
         assert cover.bounding_box()["width"] < bounds["width"]
-        related = page.get_by_role("button", name="Related sets")
-        expect(related).to_contain_text("Related sets · 2")
+        related = page.get_by_role("button", name="Sets · 4")
+        expect(related).to_contain_text("Sets · 4")
         expect(related).to_contain_text("49 plays on 1001Tracklists")
-        expect(page.get_by_role("heading", name="Selector", exact=True)).to_be_visible()
-        expect(page.get_by_role("heading", name="Tour", exact=True)).to_be_visible()
+        rows = page.locator(".fact-section .set-list li")
+        expect(rows).to_have_count(3)
+        page.get_by_role("button", name="Show all 4").click()
+        expect(rows).to_have_count(4)
         for entry in sets:
             entry_link = page.get_by_role("link", name=entry["title"], exact=True)
             expect(entry_link).to_have_attribute("href", entry["url"])
+            expect(entry_link).to_contain_text(entry["title"].rsplit(" ", 1)[0])
+            expect(entry_link.locator("time")).to_have_text(f"{entry['recorded_at'][-2:]} Oct 2026")
             assert entry_link.bounding_box()["height"] >= 44
             assert entry_link.evaluate("node => node.scrollWidth <= node.clientWidth")
         page.locator("#close-detail").click()
@@ -146,6 +150,24 @@ def _check_artwork_bounds(page, width, url, sets):
         page.go_back()
         expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
     else:
+        panel = page.locator(".fact-section")
+        expect(panel.get_by_role("button", name="Sets · 4")).to_contain_text(
+            "49 plays on 1001Tracklists"
+        )
+        expect(panel.locator(".set-list li")).to_have_count(3)
+        # Only the panel changes width. The viewport stays desktop throughout.
+        panel.evaluate("node => node.style.width = '500px'")
+        expect(panel.locator(".set-list li")).to_have_count(4)
+        expect(panel.get_by_role("button", name="Show all 4")).to_have_count(0)
+        panel.evaluate("node => node.style.removeProperty('width')")
+        panel.get_by_role("button", name="Show all 4").click()
+        expect(panel.locator(".appearance-event span")).to_have_text(
+            [entry["title"].rsplit(" ", 1)[0] for entry in sets]
+        )
+        expect(panel.locator(".appearance-event time")).to_have_count(4)
+        assert panel.locator(".appearance-event").evaluate_all(
+            "links => links.every(link => link.scrollWidth <= link.clientWidth)"
+        )
         expect(page.locator("#detail-content")).not_to_have_attribute("aria-busy", "true")
         page.evaluate("""() => {
             window.savedRow = document.querySelector('.track-select');
