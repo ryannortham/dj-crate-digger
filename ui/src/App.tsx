@@ -577,11 +577,11 @@ function Workspace({
   const playerFooter = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    // The same scrolling element survives a route change. Clear the outgoing
-    // offset before the new list or profile restores its own saved position.
+    // TrackList sets its own offset before paint. Only clear the outgoing
+    // offset here for the artist directory and profiles.
     const main = mainRef.current;
-    if (main && mobile && (listening || view === "people")) main.scrollTop = 0;
-  }, [mobile, listening, view, person]);
+    if (main && mobile && view === "people") main.scrollTop = 0;
+  }, [mobile, view, person]);
   const observeMain = useCallback((main: HTMLElement | null) => {
     mainRef.current = main;
     if (!main) return;
@@ -596,38 +596,6 @@ function Workspace({
     update();
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    const main = mainRef.current;
-    if (!main || !mobile || !listening) return;
-    const panel = main.closest(".main-panel");
-    let last = main.scrollTop;
-    let browsing = false;
-    const begin = () => {
-      browsing = true;
-    };
-    const scroll = () => {
-      const top = main.scrollTop;
-      if (!browsing) {
-        last = top;
-        return;
-      }
-      if (top > 64 && Math.abs(top - last) < 12) return;
-      panel?.toggleAttribute("data-browsing", top > 64 && top > last);
-      last = top;
-    };
-    // Restoring an existing list position should leave search available.
-    main.addEventListener("pointerdown", begin);
-    main.addEventListener("wheel", begin, { passive: true });
-    main.addEventListener("keydown", begin);
-    main.addEventListener("scroll", scroll);
-    return () => {
-      main.removeEventListener("pointerdown", begin);
-      main.removeEventListener("wheel", begin);
-      main.removeEventListener("keydown", begin);
-      main.removeEventListener("scroll", scroll);
-      panel?.removeAttribute("data-browsing");
-    };
-  }, [mobile, listening, view]);
   const obscuredPlayerHeight = useRef<number | undefined>(undefined);
   const tablet = useMedia(tabletQuery);
 

@@ -18,7 +18,14 @@ import { ArtistLinks } from "@/components/artist-links";
 import { ProviderIcon } from "@/components/provider-icon";
 import { TrackListPanel } from "@/components/track-list-panel";
 import { SetsPanel } from "@/components/sets-panel";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQuery, type InfiniteData } from "@tanstack/react-query";
 import {
   isPlayable,
@@ -827,6 +834,77 @@ function useVisibleOutcomes(
     };
   }, [root, tracks, presentation]);
 }
+function useListRestoration(
+  root: React.RefObject<HTMLDivElement | null>,
+  scope: string,
+  library: LibraryState,
+) {
+  const {
+    listView,
+    search,
+    tracks,
+    hasMore,
+    listPending,
+    loading,
+    error,
+    load,
+  } = library;
+  const restoration = useRef<{
+    scope: string;
+    scrollTop: number;
+    count: number;
+    done: boolean;
+  } | null>(null);
+  if (restoration.current?.scope !== scope) {
+    const saved = readLibraryLocation(listView);
+    const matching = (saved.search ?? "").trim() === search;
+    restoration.current = {
+      scope,
+      scrollTop: matching ? (saved.scrollTop ?? 0) : 0,
+      count: saved.count ?? 0,
+      done: false,
+    };
+  }
+
+  // New can recheck link availability on return, rebuilding the list a page
+  // at a time. Keep those batches out of the DOM until we can restore the view.
+  const state = restoration.current;
+  const restoring = !state.done && state.scrollTop > 0;
+  const needsPages = restoring && hasMore && tracks.length < state.count;
+  // A stale cached list may still be replaced by a fresh first page.
+  const pending = listPending || needsPages || (restoring && loading);
+  useEffect(() => {
+    if (needsPages && !loading && !error) void load(true);
+  }, [needsPages, tracks.length, loading, error, load]);
+
+  useLayoutEffect(() => {
+    if (state.done || pending) return;
+    const main = root.current?.closest("main");
+    if (!main) return;
+    main.scrollTop = state.scrollTop;
+    state.done = true;
+  }, [root, state, pending]);
+
+  useEffect(() => {
+    const main = root.current?.closest("main");
+    const save = () => {
+      if (!restoration.current?.done) return;
+      saveLibraryLocation(listView, {
+        scrollTop: main?.scrollTop ?? 0,
+        count: tracks.length,
+      });
+    };
+    main?.addEventListener("scroll", save, { passive: true });
+    window.addEventListener("pagehide", save);
+    return () => {
+      main?.removeEventListener("scroll", save);
+      window.removeEventListener("pagehide", save);
+    };
+  }, [root, listView, tracks.length]);
+
+  return { restoring, waiting: pending && !error };
+}
+
 export function TrackList({
   library,
   reviewed,
@@ -849,77 +927,28 @@ export function TrackList({
   const loadMore = useCallback(() => load(true), [load]);
   const initialSize = reviewed ? initialReviewedSize : initialQueueSize;
   const scope = `${library.listView}:${library.search}`;
+  const { restoring, waiting } = useListRestoration(root, scope, library);
   useInfiniteScroll(more, {
     scope,
+    enabled: !waiting,
     hasNextPage: hasMore,
     isFetching: loading,
     isError: !!error,
     onLoad: loadMore,
     waitForScroll: library.tracks.length <= initialSize,
   });
-  const restoration = useRef<{
-    scope: string;
-    saved: ReturnType<typeof readLibraryLocation>;
-    done: boolean;
-  } | null>(null);
-  if (restoration.current?.scope !== scope) {
-    restoration.current = {
-      scope,
-      saved: readLibraryLocation(library.listView),
-      done: false,
-    };
-  }
-  useEffect(() => {
-    const state = restoration.current;
-    if (!state || library.listPending || loading || error || state.done) return;
-    const matching = (state.saved.search ?? "").trim() === library.search;
-    if (
-      matching &&
-      library.tracks.length < (state.saved.count ?? 0) &&
-      hasMore
-    ) {
-      void load(true);
-      return;
-    }
-    const frame = requestAnimationFrame(() => {
-      const main = root.current?.closest("main");
-      if (main) main.scrollTop = matching ? (state.saved.scrollTop ?? 0) : 0;
-      state.done = true;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [
-    scope,
-    library.listPending,
-    library.search,
-    library.tracks.length,
-    loading,
-    error,
-    hasMore,
-    load,
-  ]);
-  useEffect(() => {
-    const main = root.current?.closest("main");
-    const save = () => {
-      if (!restoration.current?.done) return;
-      saveLibraryLocation(library.listView, {
-        scrollTop: main?.scrollTop ?? 0,
-        count: library.tracks.length,
-      });
-    };
-    main?.addEventListener("scroll", save, { passive: true });
-    window.addEventListener("pagehide", save);
-    return () => {
-      main?.removeEventListener("scroll", save);
-      window.removeEventListener("pagehide", save);
-    };
-  }, [library.listView, library.tracks.length]);
-  useVisibleOutcomes(root, library.tracks, library.queue?.presentation_id);
+  useVisibleOutcomes(
+    root,
+    library.tracks,
+    waiting ? undefined : library.queue?.presentation_id,
+  );
   const renderTracks = () => (
     <LoadingTransition
       page
       cardCount={library.tracks.length}
       cardScope={scope}
-      loading={library.listPending && !library.error}
+      loading={waiting}
+      animateOnLoad={!restoring}
       fallback={
         <div id="tracks" ref={root} aria-label="Tracks" aria-busy="true">
           <ListLoading label="Preparing your tracks" />
@@ -1004,22 +1033,23 @@ export function TrackList({
         <Failure error={library.error} retry={() => void library.load()} />
       )}
       {renderTracks()}
-      {(library.hasMore || (library.appending && library.error)) && (
-        <>
-          <div ref={more} className="h-px" aria-hidden="true" />
-          {library.appending && library.error ? (
-            <div className={mobile ? "mt-[var(--item-inset)]" : "mt-1"}>
-              <Failure
-                error={library.error}
-                retry={() => void library.load(true)}
-              />
-            </div>
-          ) : (
-            library.appending &&
-            library.loading && <ListLoading label="Loading more tracks" />
-          )}
-        </>
-      )}
+      {!waiting &&
+        (library.hasMore || (library.appending && library.error)) && (
+          <>
+            <div ref={more} className="h-px" aria-hidden="true" />
+            {library.appending && library.error ? (
+              <div className={mobile ? "mt-[var(--item-inset)]" : "mt-1"}>
+                <Failure
+                  error={library.error}
+                  retry={() => void library.load(true)}
+                />
+              </div>
+            ) : (
+              library.appending &&
+              library.loading && <ListLoading label="Loading more tracks" />
+            )}
+          </>
+        )}
     </>
   );
 }

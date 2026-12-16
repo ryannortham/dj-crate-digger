@@ -549,6 +549,66 @@ def test_crash_reloads_into_short_queue_and_stops_at_empty_page(browser_page):
     assert requests == [0, 0, 1]
 
 
+def _check_listen_search_after_navigation(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("http://crate.test/?view=queue")
+    nav = page.get_by_role("navigation", name="Library")
+    listen = nav.get_by_role("button", name="Listen", exact=True)
+    search = page.get_by_role("combobox", name="Search tracks", exact=True)
+    main = page.locator("main")
+    for label in ("New", "Reviewed"):
+        tab = page.get_by_role("tab", name=label, exact=True)
+        tab.click()
+        expect(page.locator(".track-row").first).to_be_visible()
+        # Returning through the bottom bar leaves focus outside the tab header.
+        nav.get_by_role("button", name="Artists", exact=True).click()
+        expect(tab).to_be_hidden()
+        listen.click()
+        expect(tab).to_have_attribute("aria-selected", "true")
+        expect(page.locator(".track-row").first).to_be_visible()
+        expect(search).to_be_in_viewport()
+        top = main.bounding_box()["y"]
+        main.hover()
+        page.mouse.wheel(0, 240)
+        page.wait_for_function("document.querySelector('main').scrollTop > 100")
+        expect(search).to_be_in_viewport()
+        assert main.bounding_box()["y"] == top
+        listen.click()
+        expect(main).to_have_js_property("scrollTop", 0)
+
+
+def _check_first_listen_frame(page, label, scroll):
+    other = "Reviewed" if label == "New" else "New"
+    page.get_by_role("tab", name=other, exact=True).click()
+    expect(page.locator("#tracks .track-row").first).to_be_visible()
+    page.emulate_media(reduced_motion="no-preference")
+    # Observe the first commit with rows. Waiting only for the final offset misses
+    # a flash of the first page while New rechecks tracks without links.
+    page.evaluate(
+        """label => {
+            const main = document.querySelector("main");
+            window.firstListFrame = null;
+            const observer = new MutationObserver(() => {
+                const tab = document.querySelector('#listening-tabs [aria-selected=true]');
+                const rows = main.querySelectorAll("#tracks .track-row");
+                if (tab?.textContent.trim() !== label || !rows.length) return;
+                observer.disconnect();
+                window.firstListFrame = {
+                    count: rows.length,
+                    scroll: main.scrollTop,
+                    entering: rows[0].getAnimations().some(a => a.id === "card-entrance"),
+                };
+            });
+            observer.observe(main, {childList: true, subtree: true});
+        }""",
+        label,
+    )
+    page.get_by_role("tab", name=label, exact=True).click()
+    frame = page.wait_for_function("window.firstListFrame").json_value()
+    assert frame == {"count": 80, "scroll": scroll, "entering": False}
+    page.emulate_media(reduced_motion="reduce")
+
+
 def test_recommendation_location_survives_refresh(browser_page):
     page = browser_page
     mock_routes(page)
@@ -564,6 +624,7 @@ def test_recommendation_location_survives_refresh(browser_page):
     page.route("**/api/queue?*", listing)
     page.route("**/api/tracks/reviewed?*", listing)
     page.route("**/api/tracks/65", lambda r: r.fulfill(json={**items[64], "appearances": []}))
+    _check_listen_search_after_navigation(page)
     for view, width in [("queue", 1440), ("reviewed", 390)]:
         page.set_viewport_size({"width": width, "height": 900})
         page.goto(f"http://crate.test/?view={view}")
@@ -590,12 +651,13 @@ def test_recommendation_location_survives_refresh(browser_page):
         page.wait_for_function(
             "value => Math.abs(document.querySelector('main').scrollTop - value) < 2", arg=scroll
         )
+        _check_first_listen_frame(page, "New" if view == "queue" else "Reviewed", scroll)
         if width < 850:
             selected.click()
             page.reload()
             expect(page.get_by_role("button", name="Close", exact=True)).to_be_visible()
             page.get_by_role("button", name="Close", exact=True).click()
-            # The search field collapses when browsing deep in the list.
+            # Reselecting Listen returns to the top without changing tabs.
             page.get_by_role("button", name="Listen", exact=True).click()
             page.wait_for_function("document.querySelector('main').scrollTop === 0")
             expect(page.get_by_role("tab", name="Reviewed")).to_have_attribute(

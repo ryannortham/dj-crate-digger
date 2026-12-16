@@ -772,24 +772,6 @@
   }
 }
 
-@media (max-width: 672px) {
-  .mobile-body
-    .main-panel[data-browsing]
-    .workspace-header
-    > header:has(#listening-tabs):not(:focus-within):not(
-      :has([aria-expanded="true"])
-    ) {
-    grid-template-rows: 44px 0 auto;
-  }
-  .mobile-body
-    .main-panel[data-browsing]
-    header:has(#listening-tabs):not(:focus-within):not(
-      :has([aria-expanded="true"])
-    )
-    > .library-search-controls {
-    display: none;
-  }
-}
 /* Keep live matches in reach without placing a menu over the first track. */
 .mobile-body
   .workspace-header

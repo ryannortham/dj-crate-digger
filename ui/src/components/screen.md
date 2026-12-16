@@ -10,8 +10,8 @@ In an existing workspace, put `ScreenHeading` and `ScreenTabs` directly inside t
 header rendered by [`WorkspaceHeader`](workspace-panel.tsx). The heading accepts a
 `leading` element such as a Back button. Give the tab list an `aria-label`.
 The `listening-header` class on a header containing `ScreenTabs` arranges the title,
-search and tabs according to the available width. The optional tab list `id` is
-for screen-specific behaviour such as collapsing search when scrolling in Listen.
+search and tabs according to the available width. Keep search and filters in the
+fixed header so scrolling either Listen list leaves the controls in reach.
 This example uses the tab list from [New Dig](../features/dig.tsx).
 
 ```tsx

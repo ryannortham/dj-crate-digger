@@ -15,6 +15,7 @@ export function LoadingTransition({
   className,
   inline = false,
   page = false,
+  animateOnLoad = true,
   cardCount = 0,
   cardScope,
 }: {
@@ -25,6 +26,8 @@ export function LoadingTransition({
   inline?: boolean;
   /** The main content of a screen, before any data has arrived. */
   page?: boolean;
+  /** Restored lists can skip the initial reveal and still animate later appends. */
+  animateOnLoad?: boolean;
   cardCount?: number;
   cardScope?: string;
 }) {
@@ -76,6 +79,7 @@ export function LoadingTransition({
 
     if (
       !shouldAnimate ||
+      !animateOnLoad ||
       typeof element.animate !== "function" ||
       window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
     ) {
@@ -129,7 +133,7 @@ export function LoadingTransition({
       delete container.dataset.loadingTransition;
     };
     void Promise.allSettled([fadeOut.finished, fadeIn.finished]).then(finish);
-  }, [loading, inline, page]);
+  }, [loading, inline, page, animateOnLoad]);
 
   useLayoutEffect(
     () => () => {
