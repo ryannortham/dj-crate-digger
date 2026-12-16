@@ -154,12 +154,13 @@ def open_app(page, *, queue=None, **options):
     return calls
 
 
-def test_related_tracks_use_song_cards_and_the_shared_player(browser_page):
+def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
     width = 390
     from test_web_playback import local_audio
 
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page = web_browser.new_page(
+        viewport={"width": width, "height": 1000}, has_touch=True, reduced_motion="reduce"
+    )
     open_app(page)
     related = {
         "track_id": 2,
@@ -216,6 +217,15 @@ def test_related_tracks_use_song_cards_and_the_shared_player(browser_page):
     )
     page.reload()
     page.locator(".row-details").click()
+    hint = page.get_by_role("button", name="About related tracks")
+    hint.tap()
+    explanation = page.get_by_text("Tracks in your collection that also appear in these sets.")
+    expect(explanation).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(explanation).to_be_hidden()
+    expect(page.get_by_role("button", name="Related tracks", exact=True)).to_have_attribute(
+        "aria-expanded", "true"
+    )
     card = page.locator(".related-track").first
     expect(card.locator(".track-title strong")).to_have_text(related["title"])
     expect(card.locator(".track-title > span")).to_have_text(related["artist"])
@@ -251,7 +261,7 @@ def test_related_tracks_use_song_cards_and_the_shared_player(browser_page):
     expect(page.locator("audio")).to_have_count(1)
     assert audio_calls.count("POST") == 2
     page.locator("#close-detail").click()
-    page.locator(".row-details").click()
+    expect(page.get_by_role("dialog", name="Track details", exact=True)).to_be_visible()
     expect(page.locator("#playing strong")).to_have_text(following["title"])
     expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
 

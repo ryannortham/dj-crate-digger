@@ -30,7 +30,6 @@ function currentGenre(library: LibraryState) {
 // viewport mounted so Back restores its scroll position and transport.
 export function PlayerSheet({
   open,
-  inspecting,
   details,
   library,
   onQueueSelect,
@@ -39,7 +38,6 @@ export function PlayerSheet({
   children,
 }: {
   open: boolean;
-  inspecting: boolean;
   details: boolean;
   library: LibraryState;
   onQueueSelect: (track: Track) => void;
@@ -55,23 +53,29 @@ export function PlayerSheet({
     !!editing && !!track && editing === String(track.track_id) && !!genre;
   const page = queue ? "Play queue" : picking ? "Track genre" : undefined;
   const dialog = useRef<HTMLDivElement>(null);
+  const screen = page ?? (details ? "Track details" : "Now playing");
   const previous = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     const root = dialog.current;
-    if (!open || !root) return;
+    const from = previous.current;
+    previous.current = open ? screen : undefined;
+    if (!open || !root || !from || from === screen) return;
     if (page) root.focus();
-    else if (previous.current) {
+    else {
       const selector =
-        previous.current === "Play queue"
+        from === "Play queue"
           ? '[aria-label="Play queue"]'
-          : ".genre-action";
+          : from === "Track genre"
+            ? ".genre-action"
+            : details
+              ? ".mini-identity"
+              : '[aria-label="Track details"]';
       (
         root.querySelector<HTMLElement>(selector) ??
         root.querySelector<HTMLElement>("#close-detail")
       )?.focus({ preventScroll: true });
     }
-    previous.current = page;
-  }, [open, page]);
+  }, [open, page, details, screen]);
   function back() {
     if (queue) changeQueue();
     else if (editing) changeGenre();
@@ -98,15 +102,13 @@ export function PlayerSheet({
         onCloseAutoFocus={onCloseAutoFocus}
         side="bottom"
         className="now-playing-sheet h-dvh gap-0"
-        data-expanded={details}
-        data-inspecting={inspecting}
-        data-player-page={queue ? "queue" : picking ? "genre" : "track"}
+        data-player-page={
+          queue ? "queue" : picking ? "genre" : details ? "details" : "player"
+        }
         showCloseButton={false}
       >
         <div className="inspector-bar">
-          <SheetTitle>
-            {page ?? (details ? "Track details" : "Now playing")}
-          </SheetTitle>
+          <SheetTitle>{screen}</SheetTitle>
           <Button
             id="close-detail"
             variant="ghost"
@@ -115,7 +117,7 @@ export function PlayerSheet({
             aria-label={queue ? "Close play queue" : "Close"}
             onClick={back}
           >
-            {page ? <ChevronLeft /> : <ChevronDown />}
+            {page || details ? <ChevronLeft /> : <ChevronDown />}
           </Button>
           <ScreenBrandMark />
         </div>

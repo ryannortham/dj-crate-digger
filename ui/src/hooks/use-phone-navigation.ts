@@ -4,6 +4,7 @@ import { mobileQuery } from "./use-mobile";
 type PageState = {
   from?: string;
   detailScroll?: number;
+  previousTrackPage?: string;
   folder?: { path: string; back?: string };
   layers?: Record<string, string>;
   topLayer?: string;
@@ -34,13 +35,26 @@ export function usePhoneLayer(key: string) {
       if (state?.topLayer === key) history.back();
       return;
     }
+    // Player and recording pages are destinations. Reusing the preceding
+    // page avoids stacking duplicate entries when switching back and forth.
+    const trackPage = key === "track";
+    if (
+      trackPage &&
+      state?.topLayer === key &&
+      state.previousTrackPage === next
+    ) {
+      history.back();
+      return;
+    }
     const entry = {
       ...state,
       layers: { ...state?.layers, [key]: next },
       topLayer: key,
-      ...(key === "track" ? { detailScroll: 0 } : {}),
+      ...(trackPage
+        ? { detailScroll: 0, previousTrackPage: state?.layers?.track }
+        : {}),
     };
-    if (state?.topLayer === key) history.replaceState(entry, "");
+    if (!trackPage && state?.topLayer === key) history.replaceState(entry, "");
     else history.pushState(entry, "");
     window.dispatchEvent(new Event(changed));
   }

@@ -109,10 +109,9 @@ def _check_artwork_bounds(page, width, url, sets):
         check_phone_transport(page)
         toggle.click()
         expect(page.get_by_role("dialog", name="Track details", exact=True)).to_be_visible()
-        collapse = page.get_by_role("button", name="Now playing", exact=True)
-        expect(collapse).to_have_attribute("aria-expanded", "true")
-        expect(page.get_by_role("button", name="Play queue", exact=True)).to_be_visible()
-        check_phone_transport(page)
+        expect(page.get_by_role("button", name="Play queue", exact=True)).to_have_count(0)
+        expect(page.locator("#sheet-embed .transport")).to_have_count(0)
+        expect(page.locator("#inspector .mini-identity")).to_be_visible()
         expect(page.locator("#detail-content")).to_be_in_viewport()
         expect(page.locator("#detail-heading")).to_have_attribute("data-media-card", "cover")
         expect(genre).to_have_text("House")
@@ -127,7 +126,8 @@ def _check_artwork_bounds(page, width, url, sets):
             expect(entry_link).to_have_attribute("href", entry["url"])
             assert entry_link.bounding_box()["height"] >= 44
             assert entry_link.evaluate("node => node.scrollWidth <= node.clientWidth")
-        collapse.click()
+        page.locator("#close-detail").click()
+        expect(toggle).to_be_focused()
         expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
         expect(cover).to_be_in_viewport(ratio=1)
         page.set_viewport_size({"width": width, "height": 900})
@@ -143,6 +143,8 @@ def _check_artwork_bounds(page, width, url, sets):
         expect(mark).to_be_visible()
         page.get_by_role("button", name="Track details", exact=True).click()
         expect(page.locator("#sheet-detail .hero-cover")).to_have_count(1)
+        page.go_back()
+        expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
     else:
         expect(page.locator("#detail-content")).not_to_have_attribute("aria-busy", "true")
         page.evaluate("""() => {

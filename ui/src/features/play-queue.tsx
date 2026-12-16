@@ -4,7 +4,7 @@ import { Cover } from "@/components/artwork";
 import { useMobile } from "@/hooks/use-mobile";
 import { SidebarDrawer } from "@/components/ui/sidebar-drawer";
 import { usePhoneLayer } from "@/hooks/use-phone-navigation";
-import { ChevronDown, ChevronUp, ListMusic } from "lucide-react";
+import { Info, ListMusic } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackIdentity, TrackTitle } from "@/components/track-title";
 import type { Track } from "@/lib/types";
@@ -99,18 +99,15 @@ export function QueueList({
 }
 
 export function PhonePlayerNavigation({
-  expanded,
-  onToggle,
+  onDetails,
 }: {
-  expanded: boolean;
-  onToggle: () => void;
+  onDetails: () => void;
 }) {
   const [, changeQueue] = usePhoneLayer("queue");
-  const Chevron = expanded ? ChevronUp : ChevronDown;
   return (
     <div className="player-navigation">
-      <Button variant="ghost" aria-expanded={expanded} onClick={onToggle}>
-        <Chevron /> {expanded ? "Now playing" : "Track details"}
+      <Button variant="ghost" aria-label="Track details" onClick={onDetails}>
+        <Info /> Details
       </Button>
       <Button
         variant="ghost"

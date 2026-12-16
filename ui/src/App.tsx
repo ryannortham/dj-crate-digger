@@ -441,7 +441,11 @@ function Workspace({
   const [setupSkipped, setSetupSkipped] = useState(
     () => readStorage("setup-skipped") === "true",
   );
-  const library = useLibrary(view),
+  const [trackLayer, showTrack] = usePhoneLayer("track");
+  const sheet = mobile && !!trackLayer;
+  const inspectedId = sheet ? Number(trackLayer) || undefined : undefined;
+  const detailsOpen = inspectedId !== undefined;
+  const library = useLibrary(view, inspectedId),
     runs = useRuns();
   useEffect(() => {
     if (view === "dig") void prefetchDig().catch(() => {});
@@ -472,16 +476,8 @@ function Workspace({
     [navigateRoute, prefetch],
   );
   const [autoplay, setAutoplay] = useState(0);
-  const [trackLayer, showTrack] = usePhoneLayer("track");
-  const sheet = mobile && !!trackLayer;
-  const inspectSelection = trackLayer === "inspect";
-  const expanded = trackLayer === "details";
-  const detailsOpen = inspectSelection || expanded;
-
-  const currentTrack = inspectSelection
-    ? library.selected
-    : playbackLibrary.selected;
-  const screenLibrary = inspectSelection ? library : playbackLibrary;
+  const screenLibrary = detailsOpen ? library : playbackLibrary;
+  const currentTrack = screenLibrary.selected;
   const restoreDetails = useCallback((root: HTMLDivElement | null) => {
     const viewport = root?.querySelector<HTMLElement>(
       '[data-slot="scroll-area-viewport"]',
@@ -503,26 +499,21 @@ function Workspace({
   }, []);
   const returnFocus = useRef<HTMLElement | null>(null);
 
-  function setSheet(value: boolean, inspect = false, details = false) {
-    if (!value) {
-      if (sheet) showTrack();
-      return;
+  function openTrackPage(page: string) {
+    if (sheet) rememberDetailScroll();
+    else {
+      returnFocus.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      obscuredPlayerHeight.current =
+        playerFooter.current?.getBoundingClientRect().height;
     }
-    returnFocus.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    obscuredPlayerHeight.current =
-      playerFooter.current?.getBoundingClientRect().height;
-    showTrack(inspect ? "inspect" : details ? "details" : "player");
+    showTrack(page);
   }
   function inspectTrack(track: Track, items?: Track[]) {
     if (items) library.inspectHistory(track, items);
-    setSheet(
-      true,
-      !showPlayer || track.track_id !== playbackLibrary.selected?.track_id,
-      true,
-    );
+    openTrackPage(String(track.track_id));
   }
   const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
   const digVisit = useDigVisit(view === "dig");
@@ -709,6 +700,24 @@ function Workspace({
     library.playRelated(track, items);
     setAutoplay((value) => value + 1);
   };
+  function playInspected(track: Track) {
+    if (
+      !listening &&
+      library.tracks.some((item) => item.track_id === track.track_id)
+    )
+      playHistory(track, library.tracks);
+    else if (
+      library.playbackTracks.some((item) => item.track_id === track.track_id)
+    )
+      selectPlaybackTrack(track);
+    else if (
+      listening &&
+      library.tracks.some((item) => item.track_id === track.track_id)
+    ) {
+      library.playTrack(track.track_id);
+      setAutoplay((value) => value + 1);
+    } else playRelated(track, [track]);
+  }
   const openDig = (names?: string[]) => {
     setPreset(names);
     navigate("dig");
@@ -753,10 +762,7 @@ function Workspace({
       )
         return;
       if (!listening) return;
-      if (
-        sheet &&
-        pageState()?.topLayer !== (inspectSelection ? "track" : "queue")
-      )
+      if (sheet && pageState()?.topLayer !== (detailsOpen ? "track" : "queue"))
         return;
       if (
         ["l", "s", "d"].includes(event.key.toLowerCase()) &&
@@ -770,7 +776,7 @@ function Workspace({
           ],
         );
       }
-      if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+      if (!detailsOpen && ["ArrowDown", "ArrowUp"].includes(event.key)) {
         event.preventDefault();
         const index = library.tracks.findIndex(
           (track) => track.track_id === library.selected?.track_id,
@@ -796,7 +802,7 @@ function Workspace({
     // Drawer primitives stop arrow-key bubbling; handle listening shortcuts in capture.
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [library, listening, sheet, inspectSelection]);
+  }, [library, listening, sheet, detailsOpen]);
   const { load } = library;
   const refreshedRun = useRef<number | string | null>(null);
   useEffect(() => {
@@ -910,7 +916,7 @@ function Workspace({
       : "queue";
     library.revealTrack(track, target);
     if (mobile && sheet) {
-      if (target === view) setSheet(false);
+      if (target === view) showTrack();
       else navigate(target);
     } else navigate(target);
   };
@@ -924,7 +930,7 @@ function Workspace({
     <Player
       mini={mobile}
       onDismiss={mobile ? () => setClosedPlayer(autoplay) : undefined}
-      onTrack={mobile ? () => setSheet(true) : openPlayingTrack}
+      onTrack={mobile ? () => openTrackPage("player") : openPlayingTrack}
       onQueueSelect={selectPlaybackTrack}
       library={playbackLibrary}
       navigate={navigatePlayback}
@@ -1354,16 +1360,15 @@ function Workspace({
   const renderMobileInspector = () => (
     <PlayerSheet
       open={sheet}
-      inspecting={inspectSelection}
       details={detailsOpen}
       library={screenLibrary}
       onQueueSelect={selectPlaybackTrack}
-      onClose={() => setSheet(false)}
+      onClose={() => showTrack()}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
         const trigger = returnFocus.current;
         if (trigger?.isConnected && trigger !== document.body) trigger.focus();
-        else if (inspectSelection)
+        else if (detailsOpen)
           document
             .querySelector<HTMLButtonElement>(
               `.track-select[data-track-id="${library.selected?.track_id}"]`,
@@ -1374,6 +1379,7 @@ function Workspace({
       }}
     >
       <ScrollArea
+        key={trackLayer}
         id="sheet-detail"
         type="scroll"
         ref={restoreDetails}
@@ -1384,21 +1390,17 @@ function Workspace({
           <Inspector
             section={detailsOpen ? "card" : "heading"}
             onPlayTrack={
-              inspectSelection && currentTrack
-                ? () => {
-                    if (listening) library.playTrack(currentTrack.track_id);
-                    else library.playHistory(currentTrack, library.tracks);
-                    setAutoplay((value) => value + 1);
-                    showTrack("player");
-                  }
+              detailsOpen && currentTrack
+                ? () => playInspected(currentTrack)
                 : undefined
             }
-            onPlayingTrack={inspectSelection ? undefined : openPlayingTrack}
+            onPlayingTrack={detailsOpen ? undefined : openPlayingTrack}
             library={screenLibrary}
             onPerson={selectPerson}
             play={playRelated}
           />
-          {inspectSelection && currentTrack ? (
+          {detailsOpen ? (
+            currentTrack &&
             !currentTrack.owned &&
             !library.detail.data?.owned && (
               <ReviewActions track={currentTrack} library={library} labelled />
@@ -1413,16 +1415,8 @@ function Workspace({
             />
           )}
         </div>
-        {!inspectSelection && (
-          <PhonePlayerNavigation
-            expanded={expanded}
-            onToggle={() => {
-              showTrack(expanded ? "player" : "details");
-              document
-                .querySelector("#sheet-detail [data-slot=scroll-area-viewport]")
-                ?.scrollTo(0, 0);
-            }}
-          />
+        {!detailsOpen && currentTrack && (
+          <PhonePlayerNavigation onDetails={() => inspectTrack(currentTrack)} />
         )}
         {detailsOpen && (
           <ErrorBoundary
@@ -1438,13 +1432,13 @@ function Workspace({
           </ErrorBoundary>
         )}
       </ScrollArea>
-      {inspectSelection && showPlayer && (
+      {detailsOpen && showPlayer && (
         <div className="border-t px-4 py-2">
           <Player
             mini
             library={playbackLibrary}
             navigate={navigatePlayback}
-            onTrack={() => setSheet(true)}
+            onTrack={() => openTrackPage("player")}
           />
         </div>
       )}

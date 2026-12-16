@@ -72,7 +72,7 @@
     background: var(--background);
   }
 
-  .now-playing-sheet[data-player-page="track"][data-expanded="false"][data-inspecting="false"] {
+  .now-playing-sheet[data-player-page="player"] {
     background-image: radial-gradient(
       ellipse at 50% 18%,
       color-mix(in srgb, var(--primary) 13%, transparent),
@@ -348,7 +348,9 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
-    gap: var(--item-inset);
+    gap: 0;
+    background: var(--card);
+    border-radius: var(--radius-lg);
   }
 
   .review-actions[data-labelled] button {
@@ -357,9 +359,9 @@
     padding: var(--item-inset) 2px;
     width: 100%;
     gap: 6px;
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius-lg);
-    background: var(--card);
+    background: transparent;
     font-size: var(--item-subtitle);
   }
   .review-actions[data-labelled] button svg {
@@ -610,7 +612,7 @@
   .now-playing-sheet .inspector-bar {
     touch-action: none;
   }
-  #inspector[data-expanded="true"] #sheet-embed {
+  #inspector[data-player-page="details"] #sheet-embed {
     min-height: 0;
     gap: var(--item-inset);
   }
@@ -628,14 +630,7 @@
     font-weight: 700;
     line-height: 1.15;
     letter-spacing: -0.025em;
-  }
-  #sheet-detail .cover-card h2 button {
-    display: block;
-    margin-top: calc(-1 * var(--item-inset));
-    padding-top: var(--item-inset);
-    text-align: left;
     overflow-wrap: anywhere;
-    letter-spacing: inherit;
   }
   #sheet-detail .cover-card .player-artist {
     margin-top: 2px;
@@ -662,19 +657,20 @@
     width: 20px;
     height: 20px;
   }
-  #inspector[data-expanded="true"] #sheet-embed .player-sheet {
-    gap: 6px;
-    padding-bottom: 0;
+  #sheet-detail .inspector-trigger {
+    min-height: var(--touch-target);
+    padding-block: var(--item-inset);
   }
-  #inspector[data-expanded="true"]
-    #sheet-embed
-    .transport
-    [data-playback-toggle] {
-    width: 46px;
-    height: 46px;
+  #sheet-detail [data-slot="accordion-content"] > div {
+    padding-bottom: 4px;
   }
-  #inspector[data-expanded="true"] #sheet-embed .player-centre {
-    position: relative;
+  #sheet-detail .set-row .mobile-row-label {
+    font-size: var(--item-subtitle);
+    font-weight: 400;
+    line-height: 1.4;
+  }
+  #sheet-detail .set-row .mobile-row-subtitle {
+    font-size: var(--caption);
   }
   #sheet-detail .fact-section ul {
     list-style: none;
@@ -702,6 +698,7 @@
     color: var(--foreground);
     text-wrap: pretty;
   }
+  .set-selector + .set-row,
   .set-event + .set-row {
     padding-top: 2px;
   }
@@ -722,6 +719,21 @@
   #sheet-detail .credit-roles {
     justify-content: flex-end;
     max-width: 50%;
+    gap: 0 6px;
+  }
+  #sheet-detail .credit-roles [data-slot="badge"] {
+    padding: 0;
+    border: 0;
+    font-size: var(--caption);
+    font-weight: 400;
+    text-transform: capitalize;
+  }
+  #sheet-detail
+    .credit-roles
+    [data-slot="badge"]
+    + [data-slot="badge"]::before {
+    content: "·";
+    margin-right: 4px;
   }
   #sheet-detail .related-track-cards {
     gap: 0;
@@ -808,7 +820,7 @@
 }
 
 @media (max-width: 850px) and (orientation: portrait) and (max-height: 760px) {
-  .now-playing-sheet[data-expanded="false"] .inspector-bar {
+  .now-playing-sheet[data-player-page="player"] .inspector-bar {
     padding-block: 0;
   }
   #sheet-embed .detail-heading,
@@ -844,7 +856,7 @@
       top: -9px;
     }
   }
-  #inspector[data-inspecting="false"] #sheet-embed {
+  #inspector[data-player-page="player"] #sheet-embed {
     display: grid;
     grid-template-columns: 40% minmax(0, 1fr);
     align-items: center;
@@ -865,7 +877,7 @@
     height: 46px;
   }
   @media (min-width: 680px) {
-    #inspector[data-inspecting="true"] #sheet-embed {
+    #inspector[data-player-page="details"] #sheet-embed {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(280px, 40%);
       gap: var(--item-inset) calc(2 * var(--item-gap));
@@ -899,15 +911,6 @@
     display: none;
   }
 }
-@media (max-width: 850px) and (min-height: 600px) {
-  #inspector[data-expanded="true"][data-inspecting="false"] #sheet-embed {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    background: var(--background);
-  }
-}
-
 /* Keep live matches in reach without placing a menu over the first track. */
 .mobile-body
   .workspace-header

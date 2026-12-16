@@ -1,4 +1,9 @@
 import type { ReactNode, Ref } from "react";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,15 +56,26 @@ export function InspectorSection({
           </span>
         </AccordionTrigger>
         {help && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="z-10 col-start-2 row-start-1 ml-2 justify-self-start text-muted-foreground"
-            aria-label={`About ${title.toLowerCase()}`}
-            tooltip={help}
-          >
-            <Info className="size-4" />
-          </Button>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="z-10 col-start-2 row-start-1 justify-self-start text-muted-foreground"
+                aria-label={`About ${title.toLowerCase()}`}
+                tooltip={false}
+              >
+                <Info className="size-4" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent
+              aria-label={`About ${title.toLowerCase()}`}
+              collisionPadding={16}
+              className="z-[70] max-w-[calc(100vw-2rem)] p-3 text-sm"
+            >
+              {help}
+            </PopoverContent>
+          </Popover>
         )}
       </div>
       <AccordionContent>

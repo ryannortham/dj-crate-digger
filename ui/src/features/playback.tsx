@@ -687,7 +687,7 @@ function useTrackPlayback(track: Track, onPlay: (id: number) => void) {
     showCurrent: current && playback.showCurrent,
     action: loading ? "Loading" : playing ? "Pause" : "Play",
     toggle: () => {
-      if (playing) void playback.play();
+      if (playing || (current && playback.showCurrent)) void playback.play();
       else onPlay(track.track_id);
     },
   };

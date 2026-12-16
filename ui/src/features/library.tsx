@@ -272,7 +272,33 @@ function usePlaybackTracks(
     playingRelated: lostPlaybackContext || (selection?.related ?? false),
   };
 }
-export function useLibrary(view: View) {
+function useInspectedTrack(
+  browsing: Track | null,
+  tracks: Track[],
+  playback: { tracks: Track[] } | null,
+  inspectedId?: number,
+) {
+  // A phone detail page belongs to its history entry. Playback can move
+  // independently, including while an artist profile is above that entry.
+  const selectedId = inspectedId ?? browsing?.track_id ?? null;
+  const detail = useQuery({
+    queryKey: ["track", selectedId],
+    queryFn: () => api<Track>(`/api/tracks/${selectedId}`),
+    enabled: selectedId != null,
+    refetchInterval: (query) =>
+      query.state.data?.primary_genre ? false : 5000,
+  });
+  const selected =
+    inspectedId == null || browsing?.track_id === inspectedId
+      ? browsing
+      : (tracks.find((item) => item.track_id === inspectedId) ??
+        playback?.tracks.find((item) => item.track_id === inspectedId) ??
+        detail.data ??
+        null);
+  return { selected, detail };
+}
+
+export function useLibrary(view: View, inspectedId?: number) {
   const mobile = useMobile();
   const [savedPlayback] = useState(readPlaybackSession);
   const restoredTrack = useQuery({
@@ -345,12 +371,17 @@ export function useLibrary(view: View) {
   }, [view, query.data, query.isFetching, genre]);
   const records = useRef(tracks);
   records.current = tracks;
-  const selected = selectedTrack(
+  const browsing = selectedTrack(
     tracks,
     selection,
     view === "queue" ? query.data?.hidden : undefined,
   );
-  const selectedId = selected?.track_id ?? null;
+  const { selected, detail } = useInspectedTrack(
+    browsing,
+    tracks,
+    playbackSelection,
+    inspectedId,
+  );
   useEffect(() => {
     if (view === "people") {
       const previous = readLibraryLocation("people").selected;
@@ -411,7 +442,7 @@ export function useLibrary(view: View) {
   const playTrack = (id: number) => {
     const track = tracks.find((track) => track.track_id === id);
     if (!track) return;
-    select(id);
+    if (!inspectedId) select(id);
     setPlaybackSelection({
       track,
       tracks,
@@ -421,13 +452,6 @@ export function useLibrary(view: View) {
         : playbackSelection?.includeReviewed,
     });
   };
-  const detail = useQuery({
-    queryKey: ["track", selectedId],
-    queryFn: () => api<Track>(`/api/tracks/${selectedId}`),
-    enabled: selectedId != null,
-    refetchInterval: (query) =>
-      query.state.data?.primary_genre ? false : 5000,
-  });
   const playbackDetail = useQuery({
     queryKey: ["track", playbackSelection?.track.track_id ?? null],
     queryFn: () =>

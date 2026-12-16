@@ -45,7 +45,15 @@ function setParts(item: Appearance) {
     suffix && title.endsWith(suffix)
       ? title.slice(0, -suffix.length)
       : title.split(" @ ", 1)[0];
-  if (!selector || selector === title) return { item, event: title };
+  if (!selector || selector === title) {
+    // Only split a dash title when the source confirms the curator.
+    const name = item.curator_people?.find((person) =>
+      title.startsWith(person.name + " - "),
+    )?.name;
+    return name
+      ? { item, selector: name, event: title.slice(name.length + 3) }
+      : { item, event: title };
+  }
   const [event, ...location] = title.slice(selector.length + 3).split(", ");
   const country = location.length > 1 ? location.pop() : undefined;
   return { item, selector, event, venue: location.join(", "), country };

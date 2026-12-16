@@ -71,7 +71,7 @@ def check_phone_transport(page, action="Play"):
     expect(
         page.locator('[aria-label="Mute"], [aria-label="Unmute"], .volume-control')
     ).to_have_count(0)
-    if page.locator('.now-playing-sheet[data-expanded="false"][data-inspecting="false"]').count():
+    if page.locator('.now-playing-sheet[data-player-page="player"]').count():
         settle(page.locator("#sheet-embed .player-sheet"))
         sleeve = page.locator("#sheet-embed .playing-art").locator(".hero-cover, .record-sleeve")
         widths = sleeve.evaluate_all("els => els.map(e => e.getBoundingClientRect().width)")
