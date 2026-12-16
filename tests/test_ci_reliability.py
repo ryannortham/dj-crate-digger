@@ -57,6 +57,46 @@ def test_ci_workflows():
             assert setup["env"]["CI_RUNNER_ENVIRONMENT"] == "${{ runner.environment }}"
 
 
+def test_hosted_test_dependencies(tmp_path):
+    """Run the workflow setup with stand-ins for network and privileged commands."""
+    bash = shutil.which("bash")
+    assert bash
+    for tool in ("sudo", "uv"):
+        stub = tmp_path / tool
+        stub.write_text('#!/bin/bash\necho "$@"\nif [[ $1 == tee ]]; then cat >/dev/null; fi\n')
+        stub.chmod(0o700)
+    jobs = yaml.safe_load((ROOT / ".github/workflows/tests.yaml").read_text())["jobs"]
+    for suite in ("backend", "browser"):
+        job = jobs[f"{suite}-tests"]
+        setup = next(step for step in job["steps"] if step["name"] == "Install test dependencies")
+        assert setup["if"] == "matrix.area != 'Discovery and ranking'"
+        for area in job["strategy"]["matrix"]["area"]:
+            if area == "Discovery and ranking":
+                continue
+            result = subprocess.run(
+                [bash, "-eo", "pipefail", "-c", setup["run"]],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+                env=dict(
+                    os.environ,
+                    PATH=f"{tmp_path}:{os.environ['PATH']}",
+                    GITHUB_ACTIONS="true",
+                    CI_RUNNER_ENVIRONMENT="github-hosted",
+                    TEST_SUITE=suite,
+                    AREA=area,
+                ),
+            )
+            commands = result.stdout.splitlines()
+            assert ("apt-get update" in commands) == (suite == "backend")
+            assert "pulseaudio" in commands[-1]
+            assert ("ffmpeg" in commands[-1]) == (area in {"Application services", "Playback"})
+            if suite == "browser":
+                assert "--with-deps --only-shell chromium" in commands[-2]
+                assert ("firefox" in commands[-2]) == (area in {"Playback", "Layout and motion"})
+
+
 def test_ubuntu_setup_stops_on_errors(tmp_path):
     sudo = tmp_path / "sudo"
     sudo.write_text("""#!/bin/bash

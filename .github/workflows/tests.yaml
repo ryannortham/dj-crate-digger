@@ -119,14 +119,27 @@ jobs:
     steps: &pytest
       - *checkout
       - *uv
-      - name: Install audio tools
+      - *install-python
+      - name: Install test dependencies
+        if: matrix.area != 'Discovery and ranking'
         env:
           CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: bash scripts/ci_apt.sh ffmpeg pulseaudio
-      - *install-python
-      - name: Install Chromium and Firefox
-        if: github.job == 'browser-tests'
-        run: uv run --frozen --with playwright==1.63.0 playwright install --with-deps --only-shell chromium firefox --no-remove
+          AREA: ${{ matrix.area }}
+        run: |
+          if [[ "$TEST_SUITE" == backend ]]; then
+            bash scripts/ci_apt.sh ffmpeg pulseaudio
+            exit 0
+          fi
+          browsers=(chromium)
+          audio=(pulseaudio)
+          case "$AREA" in
+            Playback) browsers+=(firefox); audio+=(ffmpeg) ;;
+            "Layout and motion") browsers+=(firefox) ;;
+          esac
+          # Playwright refreshes the Ubuntu indexes before installing dependencies.
+          bash scripts/ci_apt.sh --configure-only
+          uv run --frozen --with playwright==1.63.0 playwright install --with-deps --only-shell "${browsers[@]}" --no-remove
+          sudo apt-get install -y --no-install-recommends "${audio[@]}"
       - name: Clear checked-in assets
         run: rm -rf crate_digger/interfaces/api/static
       - name: Download web bundle
@@ -136,12 +149,18 @@ jobs:
           path: crate_digger/interfaces/api/static
       - name: Test ${{ matrix.area }}
         env:
+          AREA: ${{ matrix.area }}
           PYTHONHASHSEED: '0'
           PYTEST_ADDOPTS: --test-area="${{ matrix.area }}" --inventory=ci-results/inventory.json --junitxml=ci-results/pytest.xml --basetemp=ci-results/tmp
         run: |
           mkdir -p ci-results
           set -o pipefail
-          make "test-$TEST_SUITE-ci" 2>&1 | tee ci-results/pytest.log
+          # This backend group uses neither the downloader runtime nor browser audio.
+          options=()
+          if [[ "$AREA" == "Discovery and ranking" ]]; then
+            options=(-o acquisition-runtime -o browser-audio)
+          fi
+          make "${options[@]}" "test-$TEST_SUITE-ci" 2>&1 | tee ci-results/pytest.log
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v7

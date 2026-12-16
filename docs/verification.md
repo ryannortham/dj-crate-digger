@@ -222,7 +222,15 @@ regressions from intermittent failures.
 
 On hosted Ubuntu workers, `scripts/ci_apt.sh` limits apt to Ubuntu's own sources
 for the job, including Playwright's dependency installation. Downloads get three
-retries. Index errors and failed installs stop the job.
+retries. Index errors and failed installs stop the job. Browser runners reuse the
+index refresh from Playwright's `--with-deps` for the audio packages.
+
+All browser groups use Chromium and PulseAudio. Playback and Layout and motion
+also use Firefox. Playback and Application services need system FFmpeg to generate
+audio. Application services also tests the private PulseAudio server and the
+downloader runtime. Discovery and ranking skips both Make prerequisites. When
+moving tests between groups, check the dependency selection in
+[`tests.yaml`](../.github/workflows/tests.yaml) against the fixtures they use.
 
 For layout checks, wait for the relevant transition to settle before measuring.
 For track switches, give fixtures distinct durations and check the playing audio

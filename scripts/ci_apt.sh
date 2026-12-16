@@ -18,5 +18,9 @@ Acquire::Retries "3";
 APT::Update::Error-Mode "any";
 CONF
 
+if [[ ${1:-} == --configure-only ]]; then
+    exit 0
+fi
+
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends "$@"
