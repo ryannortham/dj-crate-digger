@@ -8,6 +8,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -213,24 +214,27 @@ function useRoute() {
   const lastTabs = useRef(new Map<View, string>());
   const [route, setRoute] = useState(readRoute);
   const commitRoute = useScreenTransition(route, setRoute);
+  // Keep one listener across commits. Re-subscribing on a route change
+  // can cancel a Forward event queued immediately after Back.
+  const restoreRoute = useEffectEvent(() => {
+    const next = readRoute();
+    if (next.view !== route.view || next.person !== route.person)
+      commitRoute(next);
+  });
   useEffect(() => {
     let frame: number;
     const pop = () => {
       // React commits popstate updates eagerly, bypassing ViewTransition.
       // Leave that event before using the shared animated navigation path.
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const next = readRoute();
-        if (next.view !== route.view || next.person !== route.person)
-          commitRoute(next);
-      });
+      frame = requestAnimationFrame(() => restoreRoute());
     };
     window.addEventListener("popstate", pop);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("popstate", pop);
     };
-  }, [commitRoute, route]);
+  }, []);
   const navigate = useCallback(
     (view: View, person?: number, restoreTab = false) => {
       const current = readRoute();
