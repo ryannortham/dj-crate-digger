@@ -749,7 +749,10 @@ function Workspace({
           ],
         );
       }
-      if (!detailsOpen && ["ArrowDown", "ArrowUp"].includes(event.key)) {
+      if (
+        (!sheet || !detailsOpen) &&
+        ["ArrowDown", "ArrowUp"].includes(event.key)
+      ) {
         event.preventDefault();
         const index = library.tracks.findIndex(
           (track) => track.track_id === library.selected?.track_id,

@@ -104,8 +104,24 @@ export function openPlayerPage(page: PlayerPage, genreTrack?: number) {
   window.dispatchEvent(new Event(changed));
 }
 
+// replaceState clones the entire history entry, including when only the
+// underlying page's scroll or filters changed. React needs a stable snapshot
+// until the player destination itself changes.
+let snapshot: PlayerEntry | undefined;
+function playerSnapshot() {
+  const next = pageState()?.player;
+  if (
+    next?.page !== snapshot?.page ||
+    next?.parent !== snapshot?.parent ||
+    next?.depth !== snapshot?.depth ||
+    next?.genreTrack !== snapshot?.genreTrack
+  )
+    snapshot = next;
+  return snapshot;
+}
+
 export function usePlayerNavigation() {
-  const target = useSyncExternalStore(subscribe, () => pageState()?.player);
+  const target = useSyncExternalStore(subscribe, playerSnapshot);
   // Only animate inside an open sheet. Retain the departing page while
   // Radix owns the opening and dismissal animations.
   const { current, previous } = useDestination(target, "player");
