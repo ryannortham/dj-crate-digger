@@ -25,11 +25,11 @@
         "CRATE_DIGGER_TRUSTED_PROXIES": "${CRATE_DIGGER_TRUSTED_PROXIES:-127.0.0.1,::1}",
         "TZ": "Australia/Melbourne"
       },
-      "image": "ghcr.io/ryannortham/dj-crate-digger@sha256:459b856704d2ac285535e395db99632e356995e56e9343bc00220638c3cb317d",
+      "image": "ghcr.io/ryannortham/dj-crate-digger@sha256:e8e28c2691a8220b1eafced129c67fc91bff8d07a90a0880bedddf803ca5b856",
       "init": true,
       "labels": {
         "wud.watch": "false",
-        "org.opencontainers.image.revision": "535e5ae142a62641834cae218a2ed4c74b185207"
+        "org.opencontainers.image.revision": "b59486ece0bced947aa12d65cdf6d7e497834081"
       },
       "mem_limit": "4g",
       "networks": {
