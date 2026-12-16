@@ -1115,6 +1115,16 @@ def test_next_batch_caches_during_assessment_without_delaying_completion(
 
     monkeypatch.setattr(services, "_refresh_recommendations", assess)
     runner = Runner(services)
+    # The foreground run publishes "done" before it starts the final drain.
+    # Observing the thread handle can race both its creation and its start.
+    drained = threading.Event()
+    drain = runner._drain_digs
+
+    def drain_remaining():
+        drain()
+        drained.set()
+
+    monkeypatch.setattr(runner, "_drain_digs", drain_remaining)
     run = runner.submit("digs-start", {})
     try:
         assert assessment_started.wait(5)
@@ -1139,10 +1149,7 @@ def test_next_batch_caches_during_assessment_without_delaying_completion(
     finally:
         finish_assessment.set()
         source.release.set()
-        if runner._dig_prefetch:
-            runner._dig_prefetch.join(5)
-        if runner._dig_thread:
-            runner._dig_thread.join(5)
+        assert drained.wait(5)
     assert source.calls == ["Current", "Next"]
     state = services.digs_show()
     assert selector(state, "Next")["status"] == (
