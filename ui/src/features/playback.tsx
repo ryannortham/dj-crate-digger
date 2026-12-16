@@ -1,6 +1,10 @@
-import { AudioTimeline, supportsTimeline } from "./audio-timeline";
+import {
+  openPlayback,
+  type EngineSession,
+  type PlaybackPreparation,
+} from "./playback-engine";
 import { flushSync } from "react-dom";
-import { providerLabel } from "@/lib/providers";
+import { canPlay, providerLabel } from "@/lib/providers";
 import { PlayQueue, QueueList } from "./play-queue";
 import { useErrorToast } from "@/components/error-toast";
 import { useVisibleGenre } from "@/lib/visible-genres";
@@ -29,14 +33,12 @@ import { PlaybackIcon, Transport } from "@/components/transport";
 import { MiniPlayer } from "@/components/mini-player";
 import { Cover } from "@/components/artwork";
 import { dateLabel } from "@/lib/format";
-import type Hls from "hls.js";
 import {
   readPlaybackSession,
   savePlaybackSession,
   type PlaybackSession,
 } from "./playback-session";
 import {
-  canPlay,
   describePlayback,
   prepareRecording,
   useNextPlayback,
@@ -120,7 +122,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     generation = useRef(0),
     lastAutoplay = useRef(0),
     failedSources = useRef<string[]>([]),
-    hls = useRef<Hls | null>(null),
+    session = useRef<EngineSession | null>(null),
     preparedSource = useRef<string | null>(null),
     preparing = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -131,28 +133,24 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     writeStorage("crate-digger-volume", String(sound.volume));
     writeStorage("crate-digger-muted", String(sound.muted));
   }, [sound.volume, sound.muted]);
-  const timeline = useRef<AudioTimeline<PreloadedPlayback> | null>(null);
+  const transport = useCallback(
+    () => session.current?.media ?? audio.current,
+    [],
+  );
   const handoff = useRef<PreloadedPlayback | null>(null);
-  const nativeRetry = useRef<{
+  const fallback = useRef<{
     id: number;
-    url: string;
+    result: PlaybackPreparation;
     version: number;
   } | null>(null);
   const invalidate = useCallback(() => {
-    timeline.current?.destroy();
-    timeline.current = null;
-    nativeRetry.current = null;
+    session.current?.destroy();
+    session.current = null;
+    fallback.current = null;
     handoff.current = null;
     generation.current++;
     preparing.current?.abort();
     preparedSource.current = null;
-    if (activeBlobUrl.current) {
-      URL.revokeObjectURL(activeBlobUrl.current);
-      activeBlobUrl.current = null;
-    }
-    const engine = hls.current;
-    hls.current = null;
-    engine?.destroy();
   }, []);
   const [source, setSource] = useState<{
     provider: string;
@@ -168,13 +166,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     loading: false,
     message: "",
   });
-  const cached = useNextPlayback(
-    next,
-    state.playing,
-    timeline,
-    track?.track_id,
-  );
-  const activeBlobUrl = useRef<string | null>(null);
+  const cached = useNextPlayback(next, state.playing, session, track?.track_id);
   const available = !!track && isPlayable(track),
     id = track?.track_id;
   const sources = useMemo(
@@ -184,15 +176,15 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
   const sourceKey = sources.map((link) => link.provider).join(",");
   const previousSources = useRef({ id, key: sourceKey });
   const sync = useCallback(() => {
-    const element = audio.current;
+    const element = transport();
     if (element) {
       const pending = restore.current?.trackId === id ? restore.current : null;
       const time = Math.max(
         0,
-        (element.currentTime || 0) - (timeline.current?.start ?? 0),
+        (element.currentTime || 0) - (session.current?.timeline?.start ?? 0),
       );
-      const duration = timeline.current?.duration || element.duration;
-      if (id && element.getAttribute("src") && !pending)
+      const duration = session.current?.timeline?.duration || element.duration;
+      if (id && session.current && !pending)
         savePlaybackSession({
           trackId: id,
           time,
@@ -205,14 +197,15 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
         duration: Number.isFinite(duration) ? duration : 0,
       }));
     }
-  }, [id]);
+  }, [id, transport]);
   const loadedMetadata = () => {
-    const element = audio.current;
+    const element = transport();
     const pending = restore.current;
     if (element && pending && pending.trackId === id) {
+      const duration = session.current?.timeline?.duration || element.duration;
       element.currentTime =
-        Number.isFinite(element.duration) && element.duration > 0
-          ? Math.min(pending.time, Math.max(0, element.duration - 0.1))
+        Number.isFinite(duration) && duration > 0
+          ? Math.min(pending.time, Math.max(0, duration - 0.1))
           : pending.time;
       restore.current = null;
     }
@@ -222,10 +215,10 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     window.addEventListener("pagehide", sync);
     return () => window.removeEventListener("pagehide", sync);
   }, [sync]);
-  // If a file cannot be fragmented, try the same pinned stream through the
-  // browser before moving on to another provider. Honour a concurrent pause.
-  const retryNative = useCallback((seekTime?: number) => {
-    const retry = nativeRetry.current;
+  // Retry the same pinned source through its standalone engine. A pause or
+  // newer selection always wins over an asynchronous fallback.
+  const retryEngine = useCallback((seekTime?: number) => {
+    const retry = fallback.current;
     const element = audio.current;
     if (!retry || !element) return;
     const resume =
@@ -233,18 +226,41 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
       (!!element.error && retry.version === generation.current);
     const position =
       seekTime ??
-      Math.max(0, element.currentTime - (timeline.current?.start ?? 0));
-    ++generation.current;
-    setState((state) => ({ ...state, loading: false, message: "" }));
-    nativeRetry.current = null;
-    timeline.current?.destroy();
-    timeline.current = null;
-    if (position || seekTime !== undefined)
-      restore.current = { trackId: retry.id, time: position, playing: resume };
-    element.src = retry.url;
-    if (resume)
-      void element.play().catch((error: Error) => {
+      Math.max(
+        0,
+        element.currentTime - (session.current?.timeline?.start ?? 0),
+      );
+    const version = ++generation.current;
+    setState((state) => ({ ...state, loading: true, message: "" }));
+    fallback.current = null;
+    session.current?.destroy();
+    session.current = null;
+    preparing.current?.abort();
+    const controller = new AbortController();
+    preparing.current = controller;
+    restore.current = { trackId: retry.id, time: position, playing: resume };
+    void openPlayback({
+      result: retry.result,
+      element,
+      signal: controller.signal,
+      startPosition: position,
+    })
+      .then(async (opened) => {
+        if (version !== generation.current) {
+          opened.destroy();
+          return;
+        }
+        session.current = opened;
+        if (resume) await opened.media.play();
+      })
+      .catch((error: Error) => {
+        if (version !== generation.current) return;
         if (error.name === "NotAllowedError") showAutoplayToast();
+        else element.dispatchEvent(new Event("error"));
+      })
+      .finally(() => {
+        if (version === generation.current)
+          setState((state) => ({ ...state, loading: false }));
       });
   }, []);
   const play = useCallback(
@@ -256,8 +272,9 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
         (element.error || failedSources.current.length === sources.length)
       )
         failedSources.current = [];
-      if (!element.paused && !element.ended) {
-        element.pause();
+      const current = transport()!;
+      if (!current.paused && !current.ended) {
+        current.pause();
         return;
       }
       const version = ++generation.current;
@@ -273,7 +290,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
         preparing.current?.abort();
         const controller = new AbortController();
         preparing.current = controller;
-        const { result, blob } = await prepareRecording(
+        const { result, warm } = await prepareRecording(
           id,
           sourceKey,
           failedSources.current,
@@ -281,85 +298,33 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
           controller.signal,
         );
         if (version !== generation.current) return;
-        const expected = `/api/tracks/${id}/playback`;
         const description = describePlayback(result, sources, id);
         setSource(description);
         preparedSource.current = description.provider;
-        if (
-          result.format === "hls" &&
-          !element.canPlayType("application/vnd.apple.mpegurl")
-        ) {
-          const { default: Hls } = await import("hls.js");
-          if (version !== generation.current) return;
-          if (!Hls.isSupported())
-            throw new Error(
-              "This browser does not support HLS audio playback.",
-            );
-          hls.current?.destroy();
-          const engine = new Hls({
-            startPosition: restoredPosition(restore.current, id),
-            xhrSetup: (xhr, url) => {
-              const target = new URL(url, location.href);
-              if (
-                target.origin !== location.origin ||
-                target.pathname !== expected ||
-                target.searchParams.get("provider") !== result.provider
-              )
-                throw new Error("Invalid HLS resource.");
-              xhr.setRequestHeader("X-Crate-Digger-Web", "1");
-            },
-          });
-          hls.current = engine;
-          await new Promise<void>((resolve, reject) => {
-            let ready = false;
-            const aborted = () =>
-              reject(new DOMException("Aborted", "AbortError"));
-            controller.signal.addEventListener("abort", aborted, {
-              once: true,
-            });
-            engine.once(Hls.Events.MANIFEST_PARSED, () => {
-              ready = true;
-              controller.signal.removeEventListener("abort", aborted);
-              resolve();
-            });
-            engine.on(Hls.Events.ERROR, (_, data) => {
-              if (!data.fatal || hls.current !== engine) return;
-              if (ready) element.dispatchEvent(new Event("error"));
-              else {
-                controller.signal.removeEventListener("abort", aborted);
-                reject(new Error("The HLS audio stream could not be loaded."));
-                element.dispatchEvent(new Event("error"));
-              }
-            });
-            engine.loadSource(result.url);
-            engine.attachMedia(element);
-          });
-        } else if (supportsTimeline(result.codec) && !prepareOnly) {
-          nativeRetry.current = { id, url: result.url, version };
-          timeline.current = new AudioTimeline(
+        const opened = await openPlayback(
+          {
+            result,
             element,
-            blob ?? result.url,
-            retryNative,
-          );
-        } else {
-          if (blob) {
-            activeBlobUrl.current = URL.createObjectURL(blob);
-            element.src = activeBlobUrl.current;
-          } else element.src = result.url;
+            warm,
+            signal: controller.signal,
+            startPosition: restoredPosition(restore.current, id),
+          },
+          prepareOnly ? undefined : retryEngine,
+        );
+        if (version !== generation.current) {
+          opened.destroy();
+          return;
         }
+        session.current = opened;
+        if (opened.timeline) fallback.current = { id, result, version };
       }
       try {
-        if (
-          !preparedSource.current ||
-          !element.getAttribute("src") ||
-          element.error
-        ) {
-          await prepareSource(element, id);
-        }
+        if (!session.current || current.error) await prepareSource(element, id);
         if (version !== generation.current) return;
-        if (element.ended && timeline.current)
-          element.currentTime = timeline.current.start;
-        if (!prepareOnly) await element.play();
+        const active = session.current!;
+        if (active.media.ended && active.timeline)
+          active.media.currentTime = active.timeline.start;
+        if (!prepareOnly) await active.media.play();
         if (version === generation.current)
           setState((state) => ({ ...state, message: "" }));
       } catch (error) {
@@ -384,7 +349,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
           setState((state) => ({ ...state, loading: false }));
       }
     },
-    [id, available, sources, sourceKey, cached, retryNative],
+    [id, available, sources, sourceKey, cached, retryEngine, transport],
   );
   useErrorToast(state.message, {
     title: "Playback stopped",
@@ -398,9 +363,9 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
       lastAutoplay.current = autoplay;
       const description = describePlayback(entry.result, sources, entry.id);
       preparedSource.current = description.provider;
-      nativeRetry.current = {
+      fallback.current = {
         id: entry.id,
-        url: entry.result.url,
+        result: entry.result,
         version: generation.current,
       };
       failedSources.current = [];
@@ -479,9 +444,9 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
   useEffect(() => {
     if (autoplay !== lastAutoplay.current) {
       lastAutoplay.current = autoplay;
-      if (audio.current?.paused || audio.current?.ended) void play();
+      if (transport()?.paused || transport()?.ended) void play();
     }
-  }, [autoplay, play]);
+  }, [autoplay, play, transport]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (
@@ -511,8 +476,9 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
   }, [available, play, state.loading]);
   const seek = (time: number) => {
     restore.current = null;
-    if (audio.current) {
-      const stream = timeline.current;
+    const media = transport();
+    if (audio.current && media) {
+      const stream = session.current?.timeline;
       const ranges = audio.current.buffered;
       if (
         stream &&
@@ -520,10 +486,10 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
         (stream.start + time < ranges.start(0) ||
           stream.start + time > ranges.end(ranges.length - 1))
       ) {
-        retryNative(time);
+        retryEngine(time);
         return;
       }
-      audio.current.currentTime = stream
+      media.currentTime = stream
         ? stream.start +
           (stream.duration ? Math.min(time, stream.duration) : time)
         : time;
@@ -532,31 +498,33 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
   };
   const pause = () => {
     generation.current++;
-    preparing.current?.abort();
-    audio.current?.pause();
+    if (!session.current) preparing.current?.abort();
+    transport()?.pause();
     setState((state) => ({ ...state, loading: false, playing: false }));
   };
   const syncVolume = () => {
-    if (audio.current)
-      setSound({ volume: audio.current.volume, muted: audio.current.muted });
+    const media = transport();
+    if (media) setSound({ volume: media.volume, muted: media.muted });
   };
   const changeVolume = (volume: number) => {
-    if (!audio.current) return;
-    audio.current.volume = volume;
-    audio.current.muted = false;
+    const media = transport();
+    if (!media) return;
+    media.volume = volume;
+    media.muted = false;
     syncVolume();
   };
   const toggleMute = () => {
-    if (!audio.current) return;
-    if (audio.current.volume === 0) {
-      audio.current.volume = 1;
-      audio.current.muted = false;
-    } else audio.current.muted = !audio.current.muted;
+    const media = transport();
+    if (!media) return;
+    if (media.volume === 0) {
+      media.volume = 1;
+      media.muted = false;
+    } else media.muted = !media.muted;
     syncVolume();
   };
   const failed = () => {
-    if (nativeRetry.current) {
-      retryNative();
+    if (fallback.current) {
+      retryEngine();
       return;
     }
     if (audio.current && preparedSource.current) {
@@ -592,7 +560,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     if (
       !audio.current ||
       entry?.id !== next?.track_id ||
-      !timeline.current?.advance(audio.current.currentTime, entry)
+      !session.current?.timeline?.advance(audio.current.currentTime, entry)
     )
       return false;
     cached.current = null;
@@ -600,6 +568,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     return true;
   }
   return {
+    transport,
     advanceBuffered,
     played,
     previousPlayed,
@@ -794,7 +763,7 @@ export function PlaybackProvider({
     available: playback.available,
     ...playback.state,
     play: () => {
-      if (playback.audio.current?.paused && !playback.state.loading)
+      if (playback.transport()?.paused && !playback.state.loading)
         void playback.play();
     },
     pause: () => {

@@ -72,7 +72,9 @@ def playback(provider, external_id: str, byte_range: str | None) -> PlaybackResp
         }
         headers["Content-Type"] = "audio/mpeg"
 
-        return stream_response(upstream, client, headers)
+        stream = stream_response(upstream, client, headers)
+        stream.codec = "mp3"
+        return stream
     except Exception as error:
         if upstream is not None:
             upstream.close()

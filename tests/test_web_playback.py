@@ -759,7 +759,10 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
 
     # A source swap tears down Chromium's native player even with the same
     # element. Check the attached source, track-relative controls and true end.
+    from test_web_soundcloud import local_hls, soundcloud_track
+
     audio_file = tmp_path / "tone.m4a"
+    sample = tmp_path / "preview.mp3"
     subprocess.run(
         [
             shutil.which("ffmpeg"),
@@ -774,6 +777,7 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
             "-movflags",
             "+faststart",
             str(audio_file),
+            str(sample),
         ],
         check=True,
     )
@@ -782,6 +786,19 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     def relay(route):
         req = route.request
         calls.append(req.method)
+        if "/3/playback" in req.url:
+            if req.method == "POST":
+                route.fulfill(
+                    json={
+                        "url": "/api/tracks/3/playback?provider=beatport",
+                        "provider": "beatport",
+                        "codec": "mp3",
+                        "mode": "preview",
+                    }
+                )
+            else:
+                route.fulfill(body=sample.read_bytes(), content_type="audio/mpeg")
+            return
         if req.method == "POST":
             route.fulfill(
                 json={
@@ -794,11 +811,18 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
             route.fulfill(body=audio_file.read_bytes(), content_type="audio/mp4")
 
     page.route("**/api/tracks/*/playback*", relay)
+    hls_calls = local_hls(page, track_id=4, codec="aac")
+    tracks = [item(i) for i in range(1, 6)]
+    tracks[2]["links"] = [{"provider": "beatport", "playback_mode": "preview"}]
+    tracks[3]["links"] = soundcloud_track()["links"]
     page.route(
         "**/api/queue?*",
-        lambda r: r.fulfill(json={"items": [item(), item(2), item(3)], "total": 3}),
+        lambda r: r.fulfill(json={"items": tracks, "total": len(tracks)}),
     )
-    page.route("**/api/tracks/3", lambda route: route.fulfill(json=item(3)))
+    for track in tracks[2:]:
+        page.route(
+            f"**/api/tracks/{track['track_id']}", lambda route, *, t=track: route.fulfill(json=t)
+        )
     page.add_init_script("""
         sessionStorage.clear();
         const append = SourceBuffer.prototype.appendBuffer;
@@ -842,9 +866,23 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
         "navigator.mediaSession.metadata.title === 'Discovery 3' && audio.currentTime > 16.5"
     )
     assert page.evaluate("audio.src === source && !audio.paused && !stops.length")
+    # The fourth HLS segment must stay cold until selection. Check that the
+    # first three are already appended before crossing the MP3 boundary.
+    page.wait_for_function("audio.buffered.end(audio.buffered.length-1)>53")
+    assert len(hls_calls) == 6
+    page.evaluate("audio.currentTime=23.8")
+    page.wait_for_function(
+        "navigator.mediaSession.metadata.title==='Discovery 4' && audio.duration>61"
+    )
+    page.evaluate("mediaActions.seekto({action:'seekto',seekTime:29.8})")
+    page.wait_for_function(
+        "navigator.mediaSession.metadata.title==='Discovery 5' && audio.currentTime>54.5"
+    )
+    assert page.evaluate("audio.src===source && !audio.paused && !stops.length")
     page.evaluate("audio.currentTime=audio.duration-0.2")
     page.wait_for_function("audio.ended && audio.paused")
-    assert calls.count("POST") == calls.count("GET") == 3
+    assert calls.count("POST") == calls.count("GET") == 4
+    assert len(hls_calls) == 7
 
 
 def capture_media_actions(page):

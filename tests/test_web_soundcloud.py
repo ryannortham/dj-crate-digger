@@ -34,7 +34,7 @@ def soundcloud_track():
     }
 
 
-def local_hls(page, *, broken=False, native=False):
+def local_hls(page, *, broken=False, native=False, track_id=1, codec=None):
     calls = []
     playlist = (FIXTURES / "playlist.m3u8").read_text()
     for name in ["init.mp4", *[f"segment{index}.m4s" for index in range(4)]]:
@@ -49,7 +49,8 @@ def local_hls(page, *, broken=False, native=False):
         if request.method == "POST":
             route.fulfill(
                 json={
-                    "url": "/api/tracks/1/playback?provider=soundcloud",
+                    "url": f"/api/tracks/{track_id}/playback?provider=soundcloud",
+                    **({"codec": codec} if codec else {}),
                     "provider": "soundcloud",
                     "label": "SoundCloud",
                     "mode": "full",
@@ -72,7 +73,7 @@ def local_hls(page, *, broken=False, native=False):
             else:
                 route.fulfill(body=playlist, content_type="application/vnd.apple.mpegurl")
 
-    page.route("**/api/tracks/1/playback*", relay)
+    page.route(f"**/api/tracks/{track_id}/playback*", relay)
     return calls
 
 

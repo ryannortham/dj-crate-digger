@@ -193,6 +193,7 @@ def test_soundcloud_playback_uses_existing_authenticated_player_and_disabling_st
             "label": "SoundCloud",
             "mode": "full",
             "format": "hls",
+            "codec": "aac",
             "attribution": {
                 "uploader": "Uploader",
                 "uploader_url": "https://soundcloud.com/uploader",

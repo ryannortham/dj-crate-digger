@@ -18,7 +18,7 @@ from crate_digger.app.services import Services
 from crate_digger.interfaces.api.assets import LibraryCompression, WebAssets
 from crate_digger.interfaces.api.run_stream import events as run_events
 from crate_digger.interfaces.mcp.http import http_transport
-from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable
+from crate_digger.providers.playback import ManagedPlayback, PlaybackResponse, PlaybackUnavailable
 
 STATIC = Path(__file__).parent / "static"
 
@@ -488,11 +488,19 @@ def _register_playback(app: FastAPI, services: Services) -> None:
     def tracks_playback_prepare(
         track_id: int, provider: str | None = None, exclude: str = ""
     ) -> dict:
-        # Validate access and format before attaching a native audio element, which cannot
-        # read JSON errors. Only the first byte is requested; no media is stored.
+        # Relays validate the first byte. Managed players only resolve a catalogue ID.
         stream = services.tracks_playback(
-            track_id, "bytes=0-0", provider, tuple(exclude.split(","))
+            track_id, "bytes=0-0", provider, tuple(exclude.split(",")), prepare=True
         )
+        if isinstance(stream, ManagedPlayback):
+            return {
+                "format": "managed",
+                "track_id": track_id,
+                "provider": stream.provider,
+                "label": stream.label,
+                "mode": stream.mode,
+                "media_id": stream.media_id,
+            }
         stream.close()
         if stream.status == 416:
             raise PlaybackUnavailable("The provider returned an empty audio stream.")
@@ -513,6 +521,8 @@ def _register_playback(app: FastAPI, services: Services) -> None:
         stream = services.tracks_playback(
             track_id, request.headers.get("range"), provider, resource=resource
         )
+        if isinstance(stream, ManagedPlayback):
+            raise PlaybackUnavailable("This provider requires its own player.")
         headers = stream.headers | {
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",

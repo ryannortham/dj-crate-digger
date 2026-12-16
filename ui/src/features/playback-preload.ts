@@ -1,87 +1,156 @@
-// Warm the authenticated relay, so native HLS and hls.js share the same buffers.
+// Only follow resources rewritten by the authenticated relay. Never pass a
+// provider URL, a different recording or an unchecked variant to the player.
 const MAX_BYTES = 4 * 1024 * 1024;
 const PLAYLIST_BYTES = 256 * 1024;
 const SEGMENTS = 3;
 
-export async function preloadHls(url: string, signal: AbortSignal) {
-  const root = new URL(url, location.href);
-  let remaining = MAX_BYTES;
-  const visited = new Set<string>();
-  const resourceUrl = (value: string, base: string) => {
-    const target = new URL(value, base);
-    if (
-      target.origin !== location.origin ||
-      target.pathname !== root.pathname ||
-      target.searchParams.get("provider") !==
-        root.searchParams.get("provider") ||
-      !target.searchParams.get("resource")
-    )
-      throw new Error("Invalid HLS resource.");
-    return target.href;
-  };
-  async function read(target: string, playlist: boolean) {
-    const response = await fetch(target, {
-      signal,
-      credentials: "same-origin",
-      headers: { "X-Crate-Digger-Web": "1" },
-    });
-    if (!response.ok || !response.body)
-      throw new Error("HLS preload unavailable.");
-    const reader = response.body.getReader();
-    const chunks: Uint8Array<ArrayBuffer>[] = [];
-    let size = 0;
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        remaining -= value.byteLength;
-        size += value.byteLength;
-        if (remaining < 0 || (playlist && size > PLAYLIST_BYTES)) {
-          await reader.cancel();
-          throw new Error("HLS preload limit reached.");
-        }
-        if (playlist) chunks.push(value);
+function relayResource(root: URL, value: string, base = root.href) {
+  const target = new URL(value, base);
+  if (
+    target.origin !== location.origin ||
+    target.pathname !== root.pathname ||
+    target.searchParams.get("provider") !== root.searchParams.get("provider") ||
+    !target.searchParams.get("resource")
+  )
+    throw new Error("Invalid HLS resource.");
+  return target.href;
+}
+
+async function read(target: string, signal: AbortSignal, limit: number) {
+  const response = await fetch(target, {
+    signal,
+    credentials: "same-origin",
+    redirect: "error",
+    headers: { "X-Crate-Digger-Web": "1" },
+  });
+  if (!response.ok || !response.body)
+    throw new Error("HLS resource unavailable.");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      limit -= value.byteLength;
+      if (limit < 0) {
+        await reader.cancel();
+        throw new Error("HLS preload limit reached.");
       }
-    } finally {
-      reader.releaseLock();
+      chunks.push(value);
     }
-    return playlist ? new Blob(chunks).text() : "";
+    return new Blob(chunks);
+  } finally {
+    reader.releaseLock();
   }
-  async function playlist(target: string, depth = 0): Promise<void> {
-    if (depth > 2 || visited.has(target)) return;
+}
+
+async function playlist(
+  root: URL,
+  signal: AbortSignal,
+  budget: { bytes: number },
+) {
+  const visited = new Set<string>();
+  let target = root.href;
+  while (visited.size < 3 && !visited.has(target)) {
     visited.add(target);
-    const text = await read(target, true);
+    const blob = await read(
+      target,
+      signal,
+      Math.min(budget.bytes, PLAYLIST_BYTES),
+    );
+    budget.bytes -= blob.size;
+    const text = await blob.text();
     if (!text.startsWith("#EXTM3U")) throw new Error("Invalid HLS playlist.");
     const lines = text
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter(Boolean);
-    if (text.includes("#EXT-X-STREAM-INF")) {
-      const audio = lines.find(
-        (line) =>
-          line.startsWith("#EXT-X-MEDIA:") &&
-          line.includes("TYPE=AUDIO") &&
-          line.includes('URI="'),
-      );
-      const child =
-        audio?.match(/URI="([^"]+)"/)?.[1] ||
-        lines.find((line) => !line.startsWith("#"));
-      if (child) await playlist(resourceUrl(child, target), depth + 1);
-      return;
-    }
-    // Live streams have no fixed upcoming beginning to buffer.
-    if (!text.includes("#EXT-X-ENDLIST")) return;
-    const init = lines
-      .find((line) => line.startsWith("#EXT-X-MAP:"))
-      ?.match(/URI="([^"]+)"/)?.[1];
-    if (init) await read(resourceUrl(init, target), false);
-    const segments = lines
-      .filter((line) => !line.startsWith("#"))
-      .slice(0, SEGMENTS);
-    for (const segment of segments) {
-      if (signal.aborted) return;
-      await read(resourceUrl(segment, target), false);
-    }
+    if (!text.includes("#EXT-X-STREAM-INF")) return { lines, target };
+    const audio = lines.find(
+      (line) =>
+        line.startsWith("#EXT-X-MEDIA:") &&
+        line.includes("TYPE=AUDIO") &&
+        line.includes('URI="'),
+    );
+    const child =
+      audio?.match(/URI="([^"]+)"/)?.[1] ||
+      lines.find((line) => !line.startsWith("#"));
+    if (!child) return;
+    target = relayResource(root, child, target);
   }
-  await playlist(root.href);
+}
+
+export interface HlsMedia {
+  parts: ArrayBuffer[];
+  remaining: string[];
+  duration: number;
+  init: boolean;
+}
+
+export async function preloadHls(
+  url: string,
+  signal: AbortSignal,
+  count = SEGMENTS,
+): Promise<HlsMedia | undefined> {
+  const root = new URL(url, location.href);
+  const budget = { bytes: MAX_BYTES };
+  const list = await playlist(root, signal, budget);
+  if (!list) return;
+  const { lines, target } = list;
+  // Native HLS or hls.js owns live, ranged and discontinuous playlists.
+  if (
+    !lines.includes("#EXT-X-ENDLIST") ||
+    lines.some((line) =>
+      /^#EXT-X-(BYTERANGE|DISCONTINUITY|KEY|SESSION-KEY|GAP|PART|SKIP)/.test(
+        line,
+      ),
+    )
+  )
+    return;
+  const maps = lines.filter((line) => line.startsWith("#EXT-X-MAP:"));
+  const init = maps[0]?.match(/URI="([^"]+)"/)?.[1];
+  if (
+    maps.length &&
+    (maps.length !== 1 || !init || maps[0].includes("BYTERANGE"))
+  )
+    return;
+  const segments = lines
+    .filter((line) => !line.startsWith("#"))
+    .map((line) => relayResource(root, line, target));
+  const durations = lines
+    .filter((line) => line.startsWith("#EXTINF:"))
+    .map((line) => parseFloat(line.slice(8)));
+  if (
+    !segments.length ||
+    durations.length !== segments.length ||
+    durations.some((n) => !Number.isFinite(n) || n <= 0)
+  )
+    return;
+  const first = segments.slice(0, count);
+  if (init) first.unshift(relayResource(root, init, target));
+  const parts = [];
+  for (const path of first) {
+    const blob = await read(path, signal, budget.bytes);
+    budget.bytes -= blob.size;
+    parts.push(await blob.arrayBuffer());
+  }
+  return {
+    parts,
+    remaining: segments.slice(count),
+    duration: durations.reduce((a, b) => a + b, 0),
+    init: !!init,
+  };
+}
+
+export async function* hlsSegments(
+  media: HlsMedia,
+  signal: AbortSignal,
+  activate: () => Promise<void>,
+) {
+  yield* media.parts;
+  if (media.remaining.length) await activate();
+  for (const target of media.remaining) {
+    signal.throwIfAborted();
+    yield await (await read(target, signal, MAX_BYTES)).arrayBuffer();
+  }
 }

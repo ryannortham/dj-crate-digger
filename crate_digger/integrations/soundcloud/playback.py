@@ -138,6 +138,7 @@ def playback(
                 iter([playlist]),
                 lambda: None,
                 format="hls",
+                codec="aac",
                 attribution=attribution,
             )
         if upstream.status_code != 416 and mime not in (

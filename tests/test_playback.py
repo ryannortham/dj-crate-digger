@@ -11,7 +11,11 @@ from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.integrations.tidal.playback import playback
 from crate_digger.integrations.tidal.plugin import Tidal
-from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable
+from crate_digger.providers.playback import (
+    ManagedPlaybackSource,
+    PlaybackResponse,
+    PlaybackUnavailable,
+)
 
 
 class Reply:
@@ -197,3 +201,39 @@ def test_relay_closes_on_send_failure():
     with pytest.raises(ClientDisconnect):
         asyncio.run(run())
     assert closed == [True]
+
+
+def test_managed_playback_prepares_only_saved_public_ids(tmp_path, monkeypatch):
+    class Player(ManagedPlaybackSource):
+        name = "fixture"
+        label = "Fixture"
+
+        def playback_id(self, external_id):
+            return external_id
+
+    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    add_set(services.db, "https://example.test/set", ["DJ"], ["A - Track"])
+    tid = track_id(services.db, "A - Track")
+    monkeypatch.setattr(services, "providers", lambda: [Player()])
+    path = f"/api/tracks/{tid}/playback"
+    with TestClient(create_app(services, token="fixture")) as client:
+        from auth_helpers import login_owner
+
+        assert client.post(path).status_code == 401
+        web = login_owner(client)
+        assert client.post(path, headers=web).status_code == 502
+        with services.db.connect() as conn:
+            services.db.links.set(conn, tid, "fixture", "track.42", "https://example.test/42", 100)
+        assert client.post(path, headers=web).json() == {
+            "format": "managed",
+            "track_id": tid,
+            "provider": "fixture",
+            "mode": "full",
+            "label": "Fixture",
+            "media_id": "track.42",
+        }
+        assert client.post(path + "?exclude=fixture", headers=web).status_code == 502
+        assert client.get(path + "?provider=fixture", headers=web).status_code == 502
+        monkeypatch.setattr(Player, "playback_id", lambda *_: "https://example.test/private")
+        response = client.post(path, headers=web)
+        assert response.status_code == 502 and "private" not in response.text

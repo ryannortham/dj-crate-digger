@@ -202,10 +202,14 @@ rather than silently playing as a guest. This unofficial web interface can chang
 Existing saved SoundCloud matches become playable without another link lookup.
 
 SoundCloud uses the same native player, transport controls and authenticated relay as Tidal and
-Beatport, with AAC HLS support loaded only when needed. Browsers use native HLS when available,
-or hls.js with the same audio element. Credentials and signed media URLs stay
-server-side; relayed playlists contain opaque resource references. Those references expire after
-two hours or a server restart: press Play to reconnect. While listening, the player preloads
+Beatport. On compatible browsers the player appends Tidal AAC, Beatport MP3 previews and
+supported SoundCloud AAC playlists to one media timeline. The queue fetches additional pages
+without scrolling. A format or browser that cannot continue on the timeline uses standalone
+playback, including native HLS or hls.js. A source switch can interrupt background listening.
+See [playback sessions](docs/playback.md) for provider capabilities and testing.
+
+Credentials and signed media URLs stay on the server. Relayed playlists contain opaque resource
+references. Press Play to reconnect if they expire after two hours or a server restart. While listening, the player preloads
 initialisation data and the first three audio segments of the next HLS track (up to 4 MiB).
 The authenticated relay keeps complete HLS manifests and audio segments in memory for five
 minutes, limited to two recordings and 32 MiB in total. Manifests stay available while recent

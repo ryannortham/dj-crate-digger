@@ -1,80 +1,22 @@
-// A source swap destroys Chromium's native player, even on the same <audio>.
-// Append the next AAC recording before the current one ends. The queue still
-// owns selection; this object only maps its recordings to buffered media time.
-const mime = 'audio/mp4; codecs="mp4a.40.2"';
+// All recordings share one MediaSource. Format adapters provide media bytes,
+// while the queue remains the sole owner of selection and history.
+export interface TimelineInput {
+  mime: string;
+  parts(
+    signal: AbortSignal,
+    recording: Recording,
+    activate: () => Promise<void>,
+  ): AsyncIterable<ArrayBuffer>;
+}
 
-export function supportsTimeline(codec?: string) {
+export function supportsTimeline(
+  input?: TimelineInput,
+): input is TimelineInput {
   return (
-    codec === "mp4a.40.2" &&
+    !!input &&
     typeof MediaSource !== "undefined" &&
-    MediaSource.isTypeSupported(mime)
+    MediaSource.isTypeSupported(input.mime)
   );
-}
-
-// Convert progressive MP4 to fragments without decoding or re-encoding AAC.
-// Deliver the first seconds while the rest of the recording downloads.
-async function* fragments(
-  stream: ReadableStream<Uint8Array>,
-  signal: AbortSignal,
-  recording: Recording,
-) {
-  const { createFile, MP4BoxBuffer } = await import("mp4box");
-  const file = createFile(true);
-  const output: ArrayBuffer[] = [];
-  let samples = 0,
-    expected = 0,
-    offset = 0;
-  file.onError = () => {
-    throw new Error("Invalid audio container.");
-  };
-  file.onReady = (info) => {
-    const [track] = info.audioTracks;
-    if (!track || track.codec !== "mp4a.40.2" || info.tracks.length !== 1)
-      throw new Error("Unsupported audio track.");
-    recording.duration = track.movie_duration / track.movie_timescale;
-    expected = track.nb_samples;
-    file.setSegmentOptions(track.id, null, { nbSamples: 128 });
-    output.push(file.initializeSegmentation().buffer);
-    file.start();
-  };
-  file.onSegment = (id, _, buffer, count) => {
-    samples = count;
-    output.push(buffer);
-    file.releaseUsedSamples(id, count);
-  };
-  const reader = stream.getReader();
-  try {
-    for (;;) {
-      signal.throwIfAborted();
-      const { done, value } = await reader.read();
-      if (done) file.flush();
-      else {
-        file.appendBuffer(
-          MP4BoxBuffer.fromArrayBuffer(value.slice().buffer, offset),
-        );
-        offset += value.byteLength;
-      }
-      yield* output;
-      output.length = 0;
-      if (done) break;
-    }
-    if (!samples || samples !== expected)
-      throw new Error("Incomplete audio track.");
-  } finally {
-    await reader.cancel();
-    reader.releaseLock();
-  }
-}
-
-async function readStream(input: string | Blob, signal: AbortSignal) {
-  if (input instanceof Blob) return input.stream();
-  const response = await fetch(input, {
-    signal,
-    headers: { "X-Crate-Digger-Web": "1" },
-  });
-  if (!response.ok || !response.body)
-    throw new Error("Audio stream unavailable.");
-  return response.body;
 }
 
 function update(buffer: SourceBuffer, change: () => void, signal: AbortSignal) {
@@ -100,7 +42,7 @@ function update(buffer: SourceBuffer, change: () => void, signal: AbortSignal) {
   });
 }
 
-interface Recording {
+export interface Recording {
   start: number;
   duration: number;
 }
@@ -110,15 +52,17 @@ export class AudioTimeline<T> {
   private url = URL.createObjectURL(this.media);
   private controller = new AbortController();
   private buffer!: SourceBuffer;
+  private mime = "";
   private operations: Promise<void>;
   private current: Recording = { start: 0, duration: 0 };
   private upcoming?: { recording: Recording; entry: T };
   private requested?: T;
+  private resumeStream?: () => void;
   private resumeAppend?: () => void;
 
   constructor(
     private element: HTMLAudioElement,
-    input: string | Blob,
+    input: TimelineInput,
     private fallback: () => void,
   ) {
     const { signal } = this.controller;
@@ -130,9 +74,9 @@ export class AudioTimeline<T> {
     })
       .then(async () => {
         signal.throwIfAborted();
-        this.buffer = this.media.addSourceBuffer(mime);
-        const stream = await readStream(input, signal);
-        await this.append(stream, this.current);
+        this.buffer = this.media.addSourceBuffer(input.mime);
+        this.mime = input.mime;
+        await this.append(input, this.current);
       })
       .catch(() => {
         if (!signal.aborted) this.fallback();
@@ -205,14 +149,42 @@ export class AudioTimeline<T> {
     }
   }
 
-  private async append(
-    stream: ReadableStream<Uint8Array>,
-    recording: Recording,
-  ) {
+  private async append(input: TimelineInput, recording: Recording) {
     const { signal } = this.controller;
+    if (input.mime !== this.mime) {
+      this.buffer.changeType(input.mime);
+      this.mime = input.mime;
+    }
+    // MP3/ADTS generate timestamps. Sequence mode also rebases fMP4 init
+    // segments whose decode timestamps need not begin at zero.
+    this.buffer.mode = "sequence";
     this.buffer.timestampOffset = recording.start;
-    for await (const part of fragments(stream, signal, recording)) {
+    const activate = async () => {
+      if (
+        this.current !== recording &&
+        !this.stale(recording) &&
+        !signal.aborted
+      )
+        await new Promise<void>((resolve) => {
+          this.resumeStream = resolve;
+        });
+      signal.throwIfAborted();
+      if (this.stale(recording))
+        throw new DOMException("Cancelled", "AbortError");
+    };
+    let first = true;
+    for await (const part of input.parts(signal, recording, activate)) {
       if (this.stale(recording)) return;
+      // Publish the recording length before loadedmetadata. Otherwise a
+      // restored seek is clamped to the end of the first buffered segment.
+      if (
+        first &&
+        recording === this.current &&
+        Number.isFinite(recording.duration) &&
+        recording.duration > 0
+      )
+        this.media.duration = recording.start + recording.duration;
+      first = false;
       await this.appendPart(part, recording);
     }
     if (this.bufferedEnd <= recording.start)
@@ -231,23 +203,25 @@ export class AudioTimeline<T> {
 
   // All SourceBuffer mutations are serial, including a change of queue order
   // while a speculative append is in flight.
-  queue(entry?: T, blob?: Blob) {
+  queue(entry?: T, input?: TimelineInput) {
     if (entry === this.requested) return;
     this.requested = entry;
+    this.resumeStream?.();
     this.wakeWriter();
     this.operations = this.operations
       .then(async () => {
         const { signal } = this.controller;
         if (signal.aborted || this.requested !== entry) return;
         if (this.upcoming) await this.discardNext();
-        if (!entry || !blob || this.requested !== entry) return;
+        if (!entry || !supportsTimeline(input) || this.requested !== entry)
+          return;
         const recording = {
           start: this.start + this.duration,
           duration: 0,
         };
         this.upcoming = { entry, recording };
         try {
-          await this.append(blob.stream(), recording);
+          await this.append(input, recording);
         } catch (error) {
           if (this.current === recording) throw error;
           if (!signal.aborted) await this.discardNext();
@@ -272,6 +246,7 @@ export class AudioTimeline<T> {
     this.requested = undefined;
     this.upcoming = undefined;
     this.current = next.recording;
+    this.resumeStream?.();
     // Keep the current track seekable, but release previous recordings.
     const until = this.start - 0.05;
     this.operations = this.operations
@@ -288,6 +263,7 @@ export class AudioTimeline<T> {
 
   destroy() {
     this.controller.abort();
+    this.resumeStream?.();
     this.wakeWriter();
     URL.revokeObjectURL(this.url);
   }

@@ -579,9 +579,12 @@ class Services:
         excluded: tuple[str, ...] = (),
         *,
         resource: str | None = None,
+        prepare: bool = False,
     ):
-        """Relay an enabled provider's saved match on explicit playback; no judging or writes."""
+        """Prepare or relay an enabled provider's saved match without judging or writes."""
         from crate_digger.providers.playback import (
+            ManagedPlayback,
+            ManagedPlaybackSource,
             PlaybackSource,
             PlaybackUnavailable,
             validate_range,
@@ -614,6 +617,15 @@ class Services:
                     continue
                 try:
                     external_id = next(iter(matches[provider.name]))
+                    if isinstance(provider, ManagedPlaybackSource):
+                        if not prepare or resource is not None:
+                            continue
+                        return ManagedPlayback(
+                            provider.name,
+                            provider.label,
+                            provider.playback_mode,
+                            provider.playback_id(external_id),
+                        )
                     stream = self.playback_cache.relay(
                         provider, provider.name, external_id, byte_range, resource
                     )

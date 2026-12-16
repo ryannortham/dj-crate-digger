@@ -2,7 +2,7 @@ import { useTrackDetail } from "@/hooks/use-track-detail";
 import { MobilePanel } from "@/components/screen";
 import { LoadingTransition } from "@/components/loading-transition";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
-import { providerLabel } from "@/lib/providers";
+import { providerLabel, providerLinksFor } from "@/lib/providers";
 import { PlayingArtwork } from "@/components/artwork";
 import { useMobile } from "@/hooks/use-mobile";
 import { EmptyState, RetryState } from "@/components/empty-state";
@@ -1135,16 +1135,11 @@ export function TrackHeading({
     onPlayingTrack ? track : null,
   );
   const facts = detail?.facts ?? {};
-  const providerLinks = ["tidal", "beatport", "soundcloud"].flatMap(
-    (provider) => {
-      const link = [
-        ...(detail?.links ?? []),
-        ...(facts.links ?? []),
-        ...(track.links ?? []),
-      ].find((link) => link.provider === provider && link.url);
-      return link ? [link] : [];
-    },
-  );
+  const providerLinks = providerLinksFor([
+    ...(detail?.links ?? []),
+    ...(facts.links ?? []),
+    ...(track.links ?? []),
+  ]);
   const renderProviderLinks = () => (
     <div className="detail-providers mb-2 flex min-h-9 items-center">
       {playerLink && <PlayerProviderLink link={playerLink} preview={preview} />}

@@ -55,3 +55,27 @@ class HLSPlaybackSource(PlaybackSource):
         self, external_id: str, resource: str, byte_range: str | None = None
     ) -> PlaybackResponse:
         raise NotImplementedError
+
+
+@dataclass(frozen=True)
+class ManagedPlayback:
+    """A public catalogue identifier for a registered client player, never a media URL."""
+
+    provider: str
+    label: str
+    mode: str
+    media_id: str
+
+    def __post_init__(self):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,256}", self.media_id):
+            raise PlaybackUnavailable("Invalid catalogue identifier.")
+
+
+class ManagedPlaybackSource(PlaybackSource):
+    """Provider-owned playback. Implementations must return only a public catalogue ID."""
+
+    def playback_id(self, external_id: str) -> str:
+        raise NotImplementedError
+
+    def playback(self, external_id: str, byte_range: str | None = None) -> PlaybackResponse:
+        raise PlaybackUnavailable("This provider requires its own player.")

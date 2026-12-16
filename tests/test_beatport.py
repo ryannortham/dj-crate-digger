@@ -526,6 +526,7 @@ def test_preview_relay_range_headers_redirects_and_closure(config, status):
     else:
         result = item.playback("7", "bytes=0-2")
         assert result.status == status
+        assert result.codec == "mp3"
         assert "Location" not in result.headers
         assert list(result.chunks) == ([] if status == 416 else [b"mp3"])
         result.close()
