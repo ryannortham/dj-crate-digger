@@ -742,10 +742,18 @@ it("keeps a pending manual selector outside the automatic batch and shows its co
   ).toBe(false);
 });
 
-it("renders the heading and On Deck / History tabs while /api/digs is pending", () => {
+it("keeps the Dig tabs mounted and focused when the loading controls resolve", async () => {
+  let resolveDig!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    resolveDig = resolve;
+  });
   vi.stubGlobal(
     "fetch",
-    vi.fn<typeof window.fetch>(() => new Promise<Response>(() => {})),
+    vi.fn<typeof window.fetch>((path) =>
+      typeof path === "string" && path.startsWith("/api/digs?")
+        ? pending
+        : Promise.resolve(Response.json({ items: [], total: 0 })),
+    ),
   );
   const { container } = render(
     <QueryClientProvider client={queryClient}>
@@ -779,9 +787,9 @@ it("renders the heading and On Deck / History tabs while /api/digs is pending", 
     container.querySelector("[data-page-loading] [data-list-loading]"),
   ).toBeTruthy();
 
-  fireEvent.keyDown(screen.getByRole("tab", { name: "History" }), {
-    key: "Enter",
-  });
+  const historyTab = screen.getByRole("tab", { name: "History" });
+  fireEvent.keyDown(historyTab, { key: "Enter" });
+  historyTab.focus();
   expect(screen.getByRole("heading", { name: "History" })).toBeVisible();
   expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute(
     "aria-selected",
@@ -791,6 +799,16 @@ it("renders the heading and On Deck / History tabs while /api/digs is pending", 
     screen.getByRole("status", { name: "Loading dig history…" }),
   ).toBeVisible();
   expect(container.querySelector(".dig-history-list")).toBeNull();
+
+  resolveDig(Response.json(draft([selector(1, "Odd Mob")])));
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("status", { name: "Loading dig history…" }),
+    ).toBeNull(),
+  );
+  expect(screen.getByRole("tab", { name: "History" })).toBe(historyTab);
+  expect(historyTab).toHaveFocus();
+  expect(historyTab).toHaveAttribute("aria-selected", "true");
 });
 
 it("prefetches the dig query under the same key used by Dig", async () => {

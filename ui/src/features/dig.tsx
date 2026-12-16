@@ -1706,31 +1706,20 @@ export function Dig({
     return <ScreenHeading>New Dig</ScreenHeading>;
   }
   const heading = renderHeading();
-  function renderLoadingHeader() {
-    return (
-      <header
-        className={`dig-page-header ${inlineControls && tab === "history" ? "artist-directory-header" : ""}`}
-      >
-        {heading}
-        {inlineControls && tab === "next" ? (
-          <>
-            <Skeleton className="dig-search size-11" />
-            <Skeleton className="dig-batch-summary" />
-          </>
-        ) : (
-          <Skeleton
-            className={
-              inlineControls
-                ? "library-search-controls h-11 w-full"
-                : "dig-add h-9 w-full"
-            }
-          />
-        )}
-        <ScreenTabs aria-label="Dig views">
-          <TabsTrigger value="next">On Deck</TabsTrigger>
-          <TabsTrigger value="history">History</TabsTrigger>
-        </ScreenTabs>
-      </header>
+  function renderLoadingControls() {
+    return inlineControls && tab === "next" ? (
+      <>
+        <Skeleton className="dig-search size-11" />
+        <Skeleton className="dig-batch-summary" />
+      </>
+    ) : (
+      <Skeleton
+        className={
+          inlineControls
+            ? "library-search-controls h-11 w-full"
+            : "dig-add h-9 w-full"
+        }
+      />
     );
   }
   function renderUnavailable(summary?: ReactNode) {
@@ -1898,8 +1887,8 @@ export function Dig({
       {panelContent}
     </div>
   );
-  const renderDigHeader = (current: PreparedDig) => {
-    const renderHistorySearch = () => (
+  const renderDigHeader = () => {
+    const renderHistorySearch = (current: PreparedDig) => (
       <>
         <ArtistDirectorySearch
           scope="history"
@@ -1936,8 +1925,10 @@ export function Dig({
           ) : (
             heading
           )}
-          {tab === "history" ? (
-            !inHistoryDetail && renderHistorySearch()
+          {query.isPending || !data ? (
+            renderLoadingControls()
+          ) : tab === "history" ? (
+            !inHistoryDetail && renderHistorySearch(data)
           ) : inlineControls && finished ? (
             <div className="compact-dig-actions">
               <span role="status">Dig complete</span>
@@ -1956,7 +1947,7 @@ export function Dig({
               onTextChange={setArtistQuery}
             />
           )}
-          {renderBatchSummary()}
+          {!query.isPending && data && renderBatchSummary()}
           <ScreenTabs aria-label="Dig views">
             <TabsTrigger value="next">On Deck</TabsTrigger>
             <TabsTrigger value="history">History</TabsTrigger>
@@ -2212,11 +2203,7 @@ export function Dig({
   );
   const renderDigWorkspace = () => (
     <Tabs value={tab} onValueChange={setTab} className="dig-editor dig-tabs">
-      <WorkspaceHeader>
-        {query.isPending || !data
-          ? renderLoadingHeader()
-          : renderDigHeader(data)}
-      </WorkspaceHeader>
+      <WorkspaceHeader>{renderDigHeader()}</WorkspaceHeader>
       {data && data.sources.length > 1 && (
         <Choice
           label="Search source"
