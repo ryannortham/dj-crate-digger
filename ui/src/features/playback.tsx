@@ -82,7 +82,12 @@ function restoredPosition(session: PlaybackSession | null, id?: number) {
   return session && session.trackId === id ? session.time : -1;
 }
 
-function usePlayback(track: Track | null, autoplay: number, next?: Track) {
+function usePlayback(
+  track: Track | null,
+  autoplay: number,
+  next?: Track,
+  following?: Track,
+) {
   const [history, setHistory] = useState<Track[]>([]);
   const backTarget = useRef<number | null>(null);
   const previousIndex =
@@ -161,13 +166,20 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     uploaderUrl?: string;
   } | null>(null);
   const [state, setState] = useState({
+    syncedId: track?.track_id,
     playing: false,
     time: 0,
     duration: 0,
     loading: false,
     message: "",
   });
-  const cached = useNextPlayback(next, state.playing, session, track?.track_id);
+  const cached = useNextPlayback(
+    next,
+    following,
+    state.playing && state.syncedId === track?.track_id,
+    session,
+    track?.track_id,
+  );
   const available = !!track && isPlayable(track),
     id = track?.track_id;
   const sources = useMemo(
@@ -193,6 +205,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
         });
       setState((state) => ({
         ...state,
+        syncedId: id,
         playing: !element.paused && !element.ended,
         time: pending?.time ?? time,
         duration: Number.isFinite(duration) ? duration : 0,
@@ -286,8 +299,8 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
           loading: true,
           message: "",
         }));
-        const preload = cached.current;
-        cached.current = null;
+        const preload = cached.current.get(id);
+        cached.current.delete(id);
         preparing.current?.abort();
         const controller = new AbortController();
         preparing.current = controller;
@@ -428,6 +441,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
       audio.current?.load();
       setSource(null);
       setState({
+        syncedId: id,
         playing: false,
         time: 0,
         duration: 0,
@@ -557,14 +571,17 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     }
   };
   function advanceBuffered() {
-    const entry = cached.current;
+    const entry = next && cached.current.get(next.track_id);
     if (
       !audio.current ||
-      entry?.id !== next?.track_id ||
-      !session.current?.timeline?.advance(audio.current.currentTime, entry)
+      !session.current?.timeline?.advance(
+        audio.current.currentTime,
+        entry ?? null,
+      ) ||
+      !entry
     )
       return false;
-    cached.current = null;
+    cached.current.delete(entry.id);
     handoff.current = entry;
     return true;
   }
@@ -718,6 +735,7 @@ export function PlaybackProvider({
   onEnded,
   continuation,
   nextTrack,
+  followingTrack,
   onPrevious,
   navigate,
   children,
@@ -731,11 +749,12 @@ export function PlaybackProvider({
   onEnded?: () => void;
   continuation?: ReturnType<typeof usePlaybackActions>["continuation"];
   nextTrack?: Track;
+  followingTrack?: Track;
   onPrevious?: (track: Track) => void;
   navigate?: (direction: -1 | 1) => void;
   children: ReactNode;
 }) {
-  const playback = usePlayback(track, autoplay, nextTrack);
+  const playback = usePlayback(track, autoplay, nextTrack, followingTrack);
   // If a slow page arrives after the track ended, advance once, provided
   // neither the listener nor a filter change superseded that request.
   const [waiting, setWaiting] = useState<string>();
@@ -1113,9 +1132,9 @@ export function usePlaybackActions(library: LibraryState) {
     start();
   }
   const nextTrack = adjacent(1);
-  const nearEnd =
-    !nextTrack ||
-    !adjacentPlayableTrack(
+  const followingTrack =
+    nextTrack &&
+    adjacentPlayableTrack(
       playbackTracks,
       nextTrack.track_id,
       1,
@@ -1126,12 +1145,16 @@ export function usePlaybackActions(library: LibraryState) {
     ? {
         scope: library.playbackScope,
         more,
-        load: nearEnd && more && !library.loading ? library.load : undefined,
+        load:
+          !followingTrack && more && !library.loading
+            ? library.load
+            : undefined,
       }
     : undefined;
   return {
     autoplay,
     nextTrack,
+    followingTrack,
     continuation,
     selectPlaybackTrack,
     playInspected,

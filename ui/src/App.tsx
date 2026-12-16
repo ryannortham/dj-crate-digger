@@ -515,6 +515,7 @@ function Workspace({
     selectPlaybackTrack,
     navigatePlayback,
     nextTrack,
+    followingTrack,
     continuation,
   } = playbackActions;
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -1539,6 +1540,7 @@ function Workspace({
       onPrevious={selectPlaybackTrack}
       navigate={navigatePlayback}
       nextTrack={nextTrack}
+      followingTrack={followingTrack}
       continuation={continuation}
       autoplay={autoplay}
       onEnded={() => navigatePlayback(1)}

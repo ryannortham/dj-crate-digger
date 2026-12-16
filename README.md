@@ -209,13 +209,16 @@ playback, including native HLS or hls.js. A source switch can interrupt backgrou
 See [playback sessions](docs/playback.md) for provider capabilities and testing.
 
 Credentials and signed media URLs stay on the server. Relayed playlists contain opaque resource
-references. Press Play to reconnect if they expire after two hours or a server restart. While listening, the player preloads
-initialisation data and the first three audio segments of the next HLS track (up to 4 MiB).
+references. Press Play to reconnect if they expire after two hours or a server restart.
+While listening, the player preloads the next two playable tracks so you can skip quickly.
+For files, it buffers up to 32 MiB per track. For HLS, it buffers initialisation data and the
+first three audio segments, up to 4 MiB per track.
+
 The authenticated relay keeps complete HLS manifests and audio segments in memory for five
-minutes, limited to two recordings and 32 MiB in total. Manifests stay available while recent
-audio remains buffered, up to one hour. This cache also speeds up restoring the
-current track and position after refreshing the page; nothing is written to disk. A refresh still
-interrupts audio briefly, and browser autoplay rules may require pressing Play to resume.
+minutes, limited to three recordings and 32 MiB in total. Manifests stay available while recent
+audio remains buffered, up to one hour. This cache helps restore the current track and position
+after a refresh. Nothing is written to disk. Refreshing still interrupts audio briefly, and
+browser autoplay rules may require pressing Play to resume.
 Live playlists, incomplete responses and oversized resources are not cached. Session tokens are privately stored at
 `providers.soundcloud.session_path`. The account connection keeps
 the complete device session across backend restarts, including renewal material when supplied.

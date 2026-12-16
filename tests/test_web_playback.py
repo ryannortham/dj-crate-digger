@@ -202,7 +202,8 @@ def test_highlighting_preserves_audio_until_double_click_or_play(browser_page):
     expect(page.locator("#playing strong")).to_have_text("Discovery 3")
     page.wait_for_function("""() => {
         const audio = document.querySelector('audio');
-        return audio.getAttribute('src') === '/api/tracks/3/playback' && !audio.paused;
+        return (audio.getAttribute('src') === '/api/tracks/3/playback' ||
+            audio.src.startsWith('blob:')) && !audio.paused;
     }""")
     expect(page.locator(".track-row").first.locator(".track-number")).to_have_attribute(
         "data-playing", "false"
@@ -736,22 +737,24 @@ def check_slider_focus(page, label):
 def test_next_track_preloads_and_advances_without_another_request(browser_page, tmp_path):
     page = browser_page
     page.add_init_script("""
+        window.bufferedFiles = 0;
         const NativeBlob = window.Blob;
         window.Blob = new Proxy(NativeBlob, {
             construct(target, args) {
                 const blob = Reflect.construct(target, args);
-                if (blob.type === 'audio/wav') window.nextAudioBuffered = true;
+                if (blob.type === 'audio/wav') window.bufferedFiles++;
                 return blob;
             }
         });
     """)
     capture_media_actions(page)
-    open_app(page, queue={"items": [item(), item(2)]})
+    open_app(page, queue={"items": [item(), item(2), item(3)]})
+    page.route("**/api/tracks/3", lambda route: route.fulfill(json=item(3)))
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     calls = local_audio(page)
     page.get_by_role("button", name="Play Discovery 1", exact=True).click()
-    page.wait_for_function("window.nextAudioBuffered === true")
-    assert calls.count("POST") == 2
+    page.wait_for_function("window.bufferedFiles === 2")
+    assert calls.count("POST") == 3
     page.evaluate("window.originalAudio = document.querySelector('audio')")
     # Exercise the native ended/pause event order, rather than synthesising ended.
     page.locator("audio").evaluate("node => node.currentTime = node.duration - 0.05")
@@ -761,8 +764,18 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     }""")
     expect(page.locator("#playing strong")).to_have_text("Discovery 2")
     assert page.evaluate("document.querySelector('audio') === window.originalAudio")
-    assert calls.count("POST") == 2
-    assert calls.count("GET") == 2
+    assert calls.count("POST") == 3
+    # Skip immediately after the natural handoff. Track three was already
+    # downloaded during track one, even though track two only just started.
+    page.evaluate("""() => {
+        window.secondSource = originalAudio.src;
+        mediaActions.nexttrack({action: 'nexttrack'});
+    }""")
+    expect(page.locator("#playing strong")).to_have_text("Discovery 3")
+    page.wait_for_function("""() => originalAudio.src !== secondSource &&
+        originalAudio.src.startsWith('blob:') && !originalAudio.paused && originalAudio.currentTime > 0
+    """)
+    assert calls.count("POST") == calls.count("GET") == 3
 
     # A source swap tears down Chromium's native player even with the same
     # element. Check the attached source, track-relative controls and true end.

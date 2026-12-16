@@ -237,7 +237,7 @@ export async function openPlayback(
     },
   };
 }
-// Keep at most one upcoming audio file in memory, never in persistent storage.
+// Limit each upcoming audio file independently and keep it in memory only.
 const MAX_PRELOAD_BYTES = 32 * 1024 * 1024;
 async function preloadFile(result: PlaybackPreparation, signal: AbortSignal) {
   const response = await fetch(relayUrl(result), {

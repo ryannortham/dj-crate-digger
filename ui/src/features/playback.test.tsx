@@ -264,11 +264,14 @@ it("browser play is idempotent and pause cancels pending stream preparation", as
   expect(audio).not.toHaveAttribute("src");
 });
 
-it("buffers one next track and reuses it with the same audio element", async () => {
+it("buffers both upcoming tracks and reuses them through a quick skip", async () => {
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
-  const create = vi.fn(() => "blob:next-track");
+  const create = vi
+    .fn()
+    .mockReturnValueOnce("blob:second")
+    .mockReturnValueOnce("blob:third");
   const revoke = vi.fn();
   vi.stubGlobal(
     "URL",
@@ -289,9 +292,15 @@ it("buffers one next track and reuses it with the same audio element", async () 
   vi.stubGlobal("fetch", fetch);
   const first = preloadTrack(1),
     second = preloadTrack(2),
-    third = preloadTrack(3);
+    third = preloadTrack(3),
+    fourth = preloadTrack(4);
   const { container, rerender, unmount } = render(
-    <PlaybackProvider track={first} nextTrack={second} autoplay={1}>
+    <PlaybackProvider
+      track={first}
+      nextTrack={second}
+      followingTrack={third}
+      autoplay={1}
+    >
       <div />
     </PlaybackProvider>,
   );
@@ -305,24 +314,45 @@ it("buffers one next track and reuses it with the same audio element", async () 
   expect(fetch).toHaveBeenCalledTimes(1);
   Object.defineProperty(audio, "paused", { value: false, configurable: true });
   fireEvent.play(audio);
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
   // Wait for the streaming response to finish buffering, not just its headers.
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   Object.defineProperty(audio, "paused", { value: true, configurable: true });
   rerender(
-    <PlaybackProvider track={second} nextTrack={third} autoplay={2}>
+    <PlaybackProvider
+      track={second}
+      nextTrack={third}
+      followingTrack={fourth}
+      autoplay={2}
+    >
       <div />
     </PlaybackProvider>,
   );
-  await waitFor(() => expect(audio).toHaveAttribute("src", "blob:next-track"));
+  await waitFor(() => expect(audio).toHaveAttribute("src", "blob:second"));
   expect(container.querySelectorAll("audio")).toHaveLength(1);
   expect(container.querySelector("audio")).toBe(audio);
-  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fetch).toHaveBeenCalledTimes(5);
   expect(create).toHaveBeenCalledWith(expect.any(Blob));
+  Object.defineProperty(audio, "paused", { value: false, configurable: true });
+  fireEvent.play(audio);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(7));
+  expect(fetch.mock.calls.slice(5).map(([url]) => url)).toEqual([
+    "/api/tracks/4/playback",
+    "/api/tracks/4/playback?provider=beatport",
+  ]);
+  Object.defineProperty(audio, "paused", { value: true, configurable: true });
+  rerender(
+    <PlaybackProvider track={third} nextTrack={fourth} autoplay={3}>
+      <div />
+    </PlaybackProvider>,
+  );
+  await waitFor(() => expect(audio).toHaveAttribute("src", "blob:third"));
+  expect(fetch).toHaveBeenCalledTimes(7);
+  expect(revoke).toHaveBeenCalledWith("blob:second");
   unmount();
-  expect(revoke).toHaveBeenCalledWith("blob:next-track");
+  expect(revoke).toHaveBeenCalledWith("blob:third");
 });
 
 it("cancels stale preparation and reuses a pending request across a natural pause", async () => {
@@ -347,7 +377,12 @@ it("cancels stale preparation and reuses a pending request across a natural paus
   vi.stubGlobal("fetch", fetch);
   const first = preloadTrack(1);
   const { container, rerender } = render(
-    <PlaybackProvider track={first} nextTrack={preloadTrack(2)} autoplay={1}>
+    <PlaybackProvider
+      track={first}
+      nextTrack={preloadTrack(2)}
+      followingTrack={preloadTrack(3)}
+      autoplay={1}
+    >
       <div />
     </PlaybackProvider>,
   );
@@ -355,7 +390,7 @@ it("cancels stale preparation and reuses a pending request across a natural paus
   await waitFor(() => expect(audio).toHaveAttribute("src"));
   Object.defineProperty(audio, "paused", { value: false, configurable: true });
   fireEvent.play(audio);
-  await waitFor(() => expect(signals).toHaveLength(1));
+  await waitFor(() => expect(signals).toHaveLength(2));
   rerender(
     <PlaybackProvider track={first} nextTrack={preloadTrack(3)} autoplay={1}>
       <div />

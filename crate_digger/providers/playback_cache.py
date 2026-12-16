@@ -24,14 +24,14 @@ class BufferedPlayback:
 
 
 class PlaybackCache:
-    """Retain complete HLS resources for two recordings, with fixed memory and expiry limits."""
+    """Keep bounded HLS buffers for the current recording and the next two."""
 
     def __init__(
         self,
         max_bytes: int = 32 * 1024 * 1024,
         max_entry: int = 2 * 1024 * 1024,
         seconds: float = 300,
-        tracks: int = 2,
+        tracks: int = 3,
     ) -> None:
         self.max_bytes = max_bytes
         self.max_entry = max_entry

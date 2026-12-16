@@ -44,6 +44,16 @@ def test_cached_ranges(value, status, body, content_range):
     assert response.provider == "source"
 
 
+def test_relay_keeps_current_recording_and_both_preloads():
+    cache = PlaybackCache()
+    for name in ("current", "next", "following"):
+        save(cache, name)
+    for name in ("current", "next", "following"):
+        assert cache.get(name, "segment", None) is not None
+    save(cache, "fourth")
+    assert cache.get("current", "segment", None) is None
+
+
 def test_credentials_recordings_expiry_and_memory_limits(monkeypatch):
     cache = PlaybackCache(max_bytes=12, max_entry=6, tracks=2)
     save(cache, ("account-one", "track-one"))

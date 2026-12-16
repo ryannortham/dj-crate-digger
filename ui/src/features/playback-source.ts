@@ -54,74 +54,120 @@ export interface PreloadedPlayback {
   controller: AbortController;
   ready?: Promise<void>;
 }
+function providerKey(track?: Track) {
+  return (
+    track?.links
+      ?.filter(canPlay)
+      .map((link) => link.provider)
+      .join(",") || ""
+  );
+}
+
+async function preloadRecording(
+  entry: PreloadedPlayback,
+  track: Track,
+  cache: Map<number, PreloadedPlayback>,
+) {
+  const {
+    id,
+    controller: { signal },
+  } = entry;
+  try {
+    const result = await api<PlaybackPreparation>(
+      `/api/tracks/${id}/playback`,
+      {
+        method: "POST",
+        signal,
+      },
+    );
+    describePlayback(result, track.links!.filter(canPlay), id);
+    if (signal.aborted) return;
+    entry.result = result;
+    // A skip can claim the preparation while the POST is pending.
+    if (cache.get(id) !== entry) return;
+    entry.warm = await engineFor(result)!.preload?.(result, signal);
+  } catch {
+    // Speculative failures must not interrupt the current track.
+  }
+}
+
 export function useNextPlayback(
   next: Track | undefined,
+  following: Track | undefined,
   playing: boolean,
   session: RefObject<EngineSession | null>,
   id?: number,
 ) {
-  const cached = useRef<PreloadedPlayback | null>(null);
-  useEffect(
-    () => () => {
-      cached.current?.controller.abort();
-      cached.current = null;
-    },
-    [],
-  );
-  const key =
-    next?.links
-      ?.filter(canPlay)
-      .map((link) => link.provider)
-      .join(",") || "";
-  const nextId = next?.track_id;
+  const cached = useRef(new Map<number, PreloadedPlayback>());
   useEffect(() => {
-    const previous = cached.current;
-    // A natural pause precedes ended. Leave its in-flight request available
-    // until it is claimed by the new selection or its successor changes.
-    if (previous) {
+    const entries = cached.current;
+    return () => {
+      for (const entry of entries.values()) entry.controller.abort();
+      entries.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    const entries = cached.current;
+    const upcoming = [next, following];
+    for (const entry of entries.values()) {
+      // Keep both pending and completed requests across pause and promotion.
       if (
-        previous.id === id ||
-        (previous.id === nextId && previous.key === key)
+        entry.id === id ||
+        upcoming.some(
+          (track) =>
+            track?.track_id === entry.id && providerKey(track) === entry.key,
+        )
+      )
+        continue;
+      entry.controller.abort();
+      entries.delete(entry.id);
+    }
+    if (!playing) return;
+    for (const track of upcoming) {
+      if (!track || entries.has(track.track_id)) continue;
+      const key = providerKey(track);
+      if (!key) continue;
+      const entry: PreloadedPlayback = {
+        id: track.track_id,
+        key,
+        controller: new AbortController(),
+      };
+      entries.set(entry.id, entry);
+      entry.ready = preloadRecording(entry, track, entries);
+    }
+  }, [next, following, playing, id]);
+
+  // Only the immediate successor may join the timeline, even if the second
+  // download finishes first. Reuse its bytes when it moves into first place.
+  const nextId = next?.track_id;
+  const key = providerKey(next);
+  useEffect(() => {
+    session.current?.timeline?.queue();
+  }, [nextId, key, session]);
+  useEffect(() => {
+    const timeline = session.current?.timeline;
+    const entry = nextId && cached.current.get(nextId);
+    if (!playing || !timeline || !entry || entry.key !== key) return;
+    let active = true;
+    void entry.ready?.then(() => {
+      if (
+        !active ||
+        !entry.result ||
+        !entry.warm ||
+        entry.controller.signal.aborted
       )
         return;
-      previous.controller.abort();
-      session.current?.timeline?.queue();
-      cached.current = null;
-    }
-    if (!playing || !nextId || !key) return;
-    const controller = new AbortController();
-    const entry: PreloadedPlayback = { id: nextId, key, controller };
-    cached.current = entry;
-    entry.ready = (async () => {
-      try {
-        const result = await api<PlaybackPreparation>(
-          `/api/tracks/${nextId}/playback`,
-          {
-            method: "POST",
-            signal: controller.signal,
-          },
-        );
-        describePlayback(result, next.links!.filter(canPlay), nextId);
-        if (controller.signal.aborted) return;
-        entry.result = result;
-        if (cached.current !== entry) return;
-        const engine = engineFor(result)!;
-        entry.warm = await engine.preload?.(result, controller.signal);
-        if (
-          !controller.signal.aborted &&
-          cached.current === entry &&
-          entry.warm
-        ) {
-          const input = engine.timeline?.(result, entry.warm);
-          if (input) session.current?.timeline?.queue(entry, input);
-        }
-      } catch {
-        // Speculative failures must not interrupt the current track.
-      }
-    })();
-    // Provider identity controls invalidation; metadata refreshes need no new request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nextId, key, playing, id, session]);
+      const input = engineFor(entry.result)?.timeline?.(
+        entry.result,
+        entry.warm,
+      );
+      if (input) timeline.queue(entry, input);
+    });
+    return () => {
+      active = false;
+    };
+  }, [nextId, key, playing, session]);
   return cached;
 }
 
@@ -129,7 +175,7 @@ export async function prepareRecording(
   id: number,
   key: string,
   excluded: string[],
-  preload: PreloadedPlayback | null,
+  preload: PreloadedPlayback | undefined,
   signal: AbortSignal,
 ) {
   if (preload && !excluded.length && preload.id === id && preload.key === key) {

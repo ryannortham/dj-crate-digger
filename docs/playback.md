@@ -35,10 +35,12 @@ the service's authentication requirements before enabling an SDK.
 
 The browser switches supported formats with Media Source Extensions. It keeps a
 single audio element and uses track-relative times for seeking, display and restore.
-File preloading is limited to one upcoming file of at most 32 MiB. HLS preloading
-uses at most 4 MiB for playlists, initialisation data and three media segments.
-The player fetches the rest after the handoff. Buffer pressure releases played
-audio. Seeking into evicted data can require reopening the selected stream.
+When playback starts, the player prepares the next two playable tracks in parallel.
+Only the first joins the timeline. The second stays in memory for a quick skip
+and moves up when the queue advances. Each file is limited to 32 MiB. Each HLS
+preload uses at most 4 MiB for playlists, initialisation data and three media
+segments. The player fetches the rest after the handoff. Buffer pressure releases
+played audio. Seeking into evicted data can require reopening the selected stream.
 
 A standalone engine or an unsupported format change can replace the browser's
 underlying player. A managed SDK may also require a user gesture. Continuous
