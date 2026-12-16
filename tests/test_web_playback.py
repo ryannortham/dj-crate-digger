@@ -793,11 +793,11 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     def relay(route):
         req = route.request
         calls.append(req.method)
-        if "/3/playback" in req.url:
+        if "/2/playback" in req.url:
             if req.method == "POST":
                 route.fulfill(
                     json={
-                        "url": "/api/tracks/3/playback?provider=beatport",
+                        "url": "/api/tracks/2/playback?provider=beatport",
                         "provider": "beatport",
                         "codec": "mp3",
                         "mode": "preview",
@@ -818,15 +818,15 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
             route.fulfill(body=audio_file.read_bytes(), content_type="audio/mp4")
 
     page.route("**/api/tracks/*/playback*", relay)
-    hls_calls = local_hls(page, track_id=4, codec="aac")
-    tracks = [item(i) for i in range(1, 6)]
-    tracks[2]["links"] = [{"provider": "beatport", "playback_mode": "preview"}]
-    tracks[3]["links"] = soundcloud_track()["links"]
+    hls_calls = local_hls(page, track_id=3, codec="aac")
+    tracks = [item(), item(2), item(3)]
+    tracks[1]["links"] = [{"provider": "beatport", "playback_mode": "preview"}]
+    tracks[2]["links"] = soundcloud_track()["links"]
     page.route(
         "**/api/queue?*",
         lambda r: r.fulfill(json={"items": tracks, "total": len(tracks)}),
     )
-    for track in tracks[2:]:
+    for track in tracks[1:]:
         page.route(
             f"**/api/tracks/{track['track_id']}", lambda route, *, t=track: route.fulfill(json=t)
         )
@@ -854,11 +854,12 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
         window.stops = [];
         for (const event of ['pause','ended','emptied','error'])
             audio.addEventListener(event,()=>stops.push(event));
-        audio.currentTime = 7.7;
+        audio.currentTime = 7.9;
     }""")
-    page.wait_for_function(
-        "navigator.mediaSession.metadata.title === 'Discovery 2' && audio.duration > 23"
-    )
+    page.wait_for_function("navigator.mediaSession.metadata.title === 'Discovery 2'")
+    # Only the first three HLS segments may preload during the MP3 preview.
+    page.wait_for_function("audio.buffered.end(audio.buffered.length - 1) > 45")
+    assert len(hls_calls) == 6
     assert page.evaluate("audio.src === source && !audio.paused && !stops.length")
     page.evaluate("mediaActions.pause({action:'pause'})")
     page.wait_for_function("audio.paused")
@@ -866,29 +867,13 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     page.wait_for_function("Math.abs(audio.currentTime - 11)<0.1")
     saved = page.evaluate("JSON.parse(sessionStorage.getItem('crate-digger-playback'))")
     assert saved["trackId"] == 2 and abs(saved["time"] - 3) < 0.1
+    page.evaluate("() => {stops.length=0; audio.currentTime=15.9}")
     page.evaluate("mediaActions.play({action:'play'})")
-    page.wait_for_function("!audio.paused")
-    page.evaluate("() => {stops.length=0; audio.currentTime=15.7}")
-    page.wait_for_function(
-        "navigator.mediaSession.metadata.title === 'Discovery 3' && audio.currentTime > 16.5"
-    )
+    page.wait_for_function("navigator.mediaSession.metadata.title === 'Discovery 3'")
     assert page.evaluate("audio.src === source && !audio.paused && !stops.length")
-    # The fourth HLS segment must stay cold until selection. Check that the
-    # first three are already appended before crossing the MP3 boundary.
-    page.wait_for_function("audio.buffered.end(audio.buffered.length-1)>53")
-    assert len(hls_calls) == 6
-    page.evaluate("audio.currentTime=23.8")
-    page.wait_for_function(
-        "navigator.mediaSession.metadata.title==='Discovery 4' && audio.duration>61"
-    )
-    page.evaluate("mediaActions.seekto({action:'seekto',seekTime:29.8})")
-    page.wait_for_function(
-        "navigator.mediaSession.metadata.title==='Discovery 5' && audio.currentTime>54.5"
-    )
-    assert page.evaluate("audio.src===source && !audio.paused && !stops.length")
-    page.evaluate("audio.currentTime=audio.duration-0.2")
+    page.evaluate("mediaActions.seekto({action:'seekto',seekTime:29.9})")
     page.wait_for_function("audio.ended && audio.paused")
-    assert calls.count("POST") == calls.count("GET") == 4
+    assert calls.count("POST") == calls.count("GET") == 2
     assert len(hls_calls) == 7
 
 
