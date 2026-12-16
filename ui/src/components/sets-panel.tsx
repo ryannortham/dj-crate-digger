@@ -1,17 +1,14 @@
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useRef, type ReactNode, type RefObject } from "react";
 import type { Appearance, Track } from "@/lib/types";
 import { dateLabel } from "@/lib/format";
 import { EmptyState } from "@/components/empty-state";
 import { InspectorSection } from "@/components/inspector-section";
 import { ExternalLink, ListLoading } from "@/components/shared";
 import { useAppendedCards } from "@/components/card-entrance";
-import { useRowPreview } from "@/components/row-preview";
+import {
+  usePanelPreview,
+  type PanelPreviewOptions,
+} from "@/components/row-preview";
 import "./sets-panel.css";
 
 type Signals = NonNullable<Track["facts"]>["signals"];
@@ -74,37 +71,17 @@ function SetRows({
   );
 }
 
-type SetsPanelProps = {
+type SetsPanelProps = PanelPreviewOptions & {
   /** Keep the surrounding accordion's saved key independent of its visible label. */
   value: string;
   className?: string;
   items?: Appearance[] | null;
-  total?: number;
   signals?: Signals;
   loading?: boolean;
   emptyMessage?: string;
-  previewRows?: number;
-  expandAt?: number;
-  locationKey?: string;
   scrollRef?: RefObject<HTMLDivElement | null>;
   footer?: (preview: boolean) => ReactNode;
 };
-
-// A resizable inspector and a profile column can have different widths on the same screen.
-function useCompactPanel(expandAt: number) {
-  const panel = useRef<HTMLDivElement>(null);
-  const [compact, setCompact] = useState(true);
-  useLayoutEffect(() => {
-    const node = panel.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
-    const measure = () => setCompact(node.offsetWidth < expandAt);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [expandAt]);
-  return { panel, compact };
-}
 
 export function SetsPanel({
   value,
@@ -115,26 +92,24 @@ export function SetsPanel({
   loading = false,
   emptyMessage = "No sets yet.",
   previewRows,
-  expandAt = 480,
+  expandAt,
   locationKey,
   scrollRef,
   footer,
 }: SetsPanelProps) {
-  const { panel, compact } = useCompactPanel(expandAt);
-  const preview = useRowPreview(
-    items?.length ? total : undefined,
-    compact,
+  const preview = usePanelPreview({
+    total: items?.length ? total : undefined,
     locationKey,
     previewRows,
-  );
+    expandAt,
+  });
   const visible = items?.slice(0, preview.limit);
   const localScroll = useRef<HTMLDivElement>(null);
   const scroll = scrollRef ?? localScroll;
   useAppendedCards(scroll, visible?.length ?? 0, locationKey, loading);
   return (
     <InspectorSection
-      ref={panel}
-      panel
+      ref={preview.panel}
       value={value}
       title="Sets"
       count={loading ? undefined : total}

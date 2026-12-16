@@ -4,10 +4,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { toast } from "@/components/ui/toast";
 import { queryClient } from "@/lib/api";
+import { useMobile } from "@/hooks/use-mobile";
 import { Activity } from "./activity";
 import { RunsProvider } from "./runs";
 
-vi.mock("@/hooks/use-mobile", () => ({ useMobile: () => true }));
+vi.mock("@/hooks/use-mobile", () => ({ useMobile: vi.fn(() => true) }));
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -35,6 +36,7 @@ function mount(onConnections = vi.fn()) {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  vi.mocked(useMobile).mockReset();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -93,6 +95,7 @@ it("opens expired diagnostics on demand without repeating a login", async () => 
 });
 
 it("opens stored progress safely as literal text without starting a run", async () => {
+  vi.mocked(useMobile).mockReturnValue(false);
   const run = {
     id: 7,
     kind: "tracklists-fetch",
@@ -126,11 +129,19 @@ it("opens stored progress safely as literal text without starting a run", async 
   const trigger = screen.getByRole("button", {
     name: "Details for Find tracklists",
   });
+  expect(trigger).toHaveAccessibleDescription(/Failed \d\d:\d\d/);
+  expect(trigger.querySelector("time")).toHaveAttribute(
+    "datetime",
+    run.started_at,
+  );
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(trigger);
   expect(await screen.findByText(run.events[0].line)).toBeVisible();
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
   expect(container.querySelector("img[src=x]")).toBeNull();
 
   fireEvent.click(trigger);
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
   expect(
     fetch.mock.calls
       .filter(([url]) => typeof url === "string" && url.startsWith("/api/runs"))

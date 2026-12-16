@@ -1,7 +1,7 @@
 import { ArtistGenreTags, GenreTagItems } from "@/components/artist-genre-tags";
 import { LoadingTransition } from "@/components/loading-transition";
-import { PhoneTrackRow } from "@/components/library-track-row";
-import { useOpenTrack, WorkspaceHeader } from "@/components/workspace-panel";
+import { TrackListPanel } from "@/components/track-list-panel";
+import { WorkspaceHeader } from "@/components/workspace-panel";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import { useAlignedMediaCards } from "@/hooks/use-aligned-media-cards";
@@ -18,28 +18,14 @@ import {
 import { ProviderIcon } from "@/components/provider-icon";
 import { requestArtwork } from "@/features/artwork-loader";
 import { MediaCard, type CardFact } from "@/components/media-card";
-import { useRowPreview } from "@/components/row-preview";
 import { Skeleton } from "@/components/ui/skeleton";
 import "./compact-people.css";
 import { useMobile } from "@/hooks/use-mobile";
-import { TrackTitle } from "@/components/track-title";
 import { ArrowLeft } from "lucide-react";
-import {
-  Accordion,
-  AccordionItem,
-  AccordionTrigger,
-  AccordionContent,
-} from "@/components/ui/accordion";
+import { Accordion } from "@/components/ui/accordion";
 import { InspectorSection } from "@/components/inspector-section";
 import { SetsPanel } from "@/components/sets-panel";
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   useInfiniteQuery,
   useIsFetching,
@@ -69,7 +55,6 @@ import {
 import { ExternalLink, Failure, ListLoading } from "@/components/shared";
 import { Portrait } from "@/components/artwork";
 import { ReviewActions, type LibraryState } from "./library";
-import { TrackPlaybackButton } from "./playback";
 import { artistFilterParams, type ArtistFilterChip } from "./artist-filters";
 
 type ProfileSection = "recommendations" | "collection" | "tracklists";
@@ -187,44 +172,38 @@ function ProfileSectionsLoading({
   label?: string;
 }) {
   return (
-    <MobilePanel
-      variant="stack"
+    <Accordion
+      type="multiple"
+      disabled
+      defaultValue={profileSections.map(([section]) => section)}
+      data-mobile-panel="stack"
       role="status"
       aria-label={label}
       className="profile-sections"
     >
       <span className="sr-only">{label}…</span>
-      {profileSections.map(([section]) => {
-        const title = profileSectionLabel(section, compact);
-        if (section === "tracklists")
-          return (
-            <Accordion
-              key={section}
-              type="multiple"
-              defaultValue={[section]}
-              className="profile-section profile-section-tracklists"
-              aria-hidden="true"
-              inert
-            >
-              <SetsPanel value={section} loading />
-            </Accordion>
-          );
-        return (
-          <MobilePanel
+      {profileSections.map(([section, name]) => {
+        const title = profileSectionLabel(section, name, compact);
+        const className = `profile-section profile-section-${section}`;
+        return section === "tracklists" ? (
+          <SetsPanel
             key={section}
-            className={`profile-section profile-section-${section}`}
-            aria-hidden="true"
+            className={className}
+            value={section}
+            loading
+          />
+        ) : (
+          <InspectorSection
+            key={section}
+            className={className}
+            value={section}
+            title={title}
           >
-            <h3
-              className={compact ? "font-semibold" : "px-1 py-4 font-semibold"}
-            >
-              {title}
-            </h3>
             <ListLoading label={`Loading ${title}`} />
-          </MobilePanel>
+          </InspectorSection>
         );
       })}
-    </MobilePanel>
+    </Accordion>
   );
 }
 function ProfileSkeleton() {
@@ -434,65 +413,6 @@ function profileSectionsReady(
     return loaded >= Math.min(saved, total);
   });
 }
-function renderProfileRows({
-  section,
-  limit,
-  tracks,
-  compact,
-  inspect,
-  play,
-  library,
-}: {
-  section: Exclude<ProfileSection, "tracklists">;
-  limit?: number;
-  tracks: Track[];
-  compact: boolean;
-  inspect: ReturnType<typeof useOpenTrack>;
-  play: (track: Track, items: Track[]) => void;
-  library: LibraryState;
-}): ReactNode {
-  return tracks.slice(0, limit).map((item) =>
-    compact && inspect ? (
-      <PhoneTrackRow
-        key={item.track_id}
-        track={item}
-        play={() => play(item, tracks)}
-        inspect={() => inspect(item, tracks)}
-      >
-        <PhoneTrackFacts section={section} item={item} />
-      </PhoneTrackRow>
-    ) : (
-      <MediaCard
-        key={item.track_id}
-        layout={section === "recommendations" ? "recommendation" : "collection"}
-        {...profileTrackFacts(section, item)}
-        identity={
-          <TrackPlaybackButton
-            track={item}
-            position={0}
-            artwork
-            showTooltip={false}
-            onPlay={() => play(item, tracks)}
-          >
-            <TrackTitle track={item} />
-          </TrackPlaybackButton>
-        }
-        actions={() =>
-          section === "recommendations" && (
-            <ReviewActions track={item} library={library} />
-          )
-        }
-        footer={
-          section === "recommendations" &&
-          item.verdict && (
-            <span className="sr-only">{labels[item.verdict]}</span>
-          )
-        }
-      />
-    ),
-  );
-}
-
 function useProfileRowLocation({
   id,
   section,
@@ -578,12 +498,15 @@ function useProfilePages(
   id: number,
   initial: PersonProfile,
   section: ProfileSection,
+  open = true,
 ) {
   const role = initial.role;
   const initialSection = initial[section];
   const asyncRecommendations = section === "recommendations" && !initialSection;
   return useInfiniteQuery<Page<Track | Appearance>>({
     queryKey: ["people", id, role, section],
+    // The separate recommendations request also supplies the collapsed count.
+    enabled: open || asyncRecommendations,
     initialPageParam: 0,
     initialData: initialSection
       ? { pages: [initialSection], pageParams: [0] }
@@ -628,100 +551,83 @@ function ProfileSets({ id, person }: { id: number; person: PersonProfile }) {
   );
 }
 
-function ProfileRows({
+function ProfileTracks({
   id,
   section,
-  initial,
+  person,
+  title,
+  open,
   play,
   library,
 }: {
   id: number;
   section: Exclude<ProfileSection, "tracklists">;
-  initial: PersonProfile;
+  person: PersonProfile;
+  title: string;
+  open: boolean;
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
 }) {
-  const query = useProfilePages(id, initial, section);
-  const compact = useMobile();
-  const inspect = useOpenTrack();
-  const locationKey = `artist-${id}-${section}`;
-  const total = query.data?.pages[0]?.total ?? 0;
-  const preview = useRowPreview(total, compact, locationKey);
+  const query = useProfilePages(id, person, section, open);
   const scroll = useRef<HTMLDivElement>(null);
   const tracks = useMemo(
-    () =>
-      !query.data
-        ? []
-        : query.data.pages.flatMap((page) => page.items as Track[]),
+    () => query.data?.pages.flatMap((page) => page.items as Track[]) ?? [],
     [query.data],
   );
   useEffect(() => {
-    if (tracks.length) void requestArtwork(tracks);
-  }, [tracks]);
+    if (open && tracks.length) void requestArtwork(tracks);
+  }, [open, tracks]);
+  const recommendations = section === "recommendations";
   return (
-    <LoadingTransition
-      loading={query.isPending}
-      cardCount={preview.limit ?? tracks.length}
-      cardScope={locationKey}
-      className="profile-fill-transition"
-      fallback={
-        <ListLoading
-          label={
-            section === "collection" ? "Loading collection" : "Loading tracks"
-          }
-        />
+    <TrackListPanel
+      variant={recommendations ? "recommendation" : "collection"}
+      title={title}
+      value={section}
+      className={`profile-section profile-section-${section}`}
+      tracks={tracks}
+      total={query.data?.pages[0]?.total}
+      play={play}
+      card={(track) => ({
+        ...profileTrackFacts(section, track),
+        actions: () =>
+          recommendations && <ReviewActions track={track} library={library} />,
+        footer: recommendations && track.verdict && (
+          <span className="sr-only">{labels[track.verdict]}</span>
+        ),
+      })}
+      phoneFacts={(item) => <PhoneTrackFacts section={section} item={item} />}
+      emptyMessage={
+        recommendations
+          ? "No recommendations or reviewed tracks."
+          : "No tracks in your collection."
       }
-    >
-      {query.error && !query.data ? (
-        <RetryState retry={() => void query.refetch()} />
-      ) : (
-        <div
-          ref={scroll}
-          className="profile-rows"
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
-          tabIndex={total ? 0 : undefined}
-          role="region"
-          aria-label={profileSectionLabel(section, compact)}
-        >
-          {!total ? (
-            <EmptyState compact>
-              <p>{profileSectionEmpty[section]}</p>
-            </EmptyState>
-          ) : (
-            renderProfileRows({
-              section,
-              tracks,
-              limit: preview.limit,
-              compact,
-              inspect,
-              play,
-              library,
-            })
-          )}
-          {preview.button}
-          <ProfileRowsFooter
-            id={id}
-            section={section}
-            query={query}
-            scroll={scroll}
-            preview={!!preview.limit}
-          />
-        </div>
+      locationKey={`artist-${id}-${section}`}
+      scrollRef={scroll}
+      loading={query.isPending}
+      retry={
+        query.error && !query.data ? () => void query.refetch() : undefined
+      }
+      footer={(preview) => (
+        <ProfileRowsFooter
+          id={id}
+          section={section}
+          query={query}
+          scroll={scroll}
+          preview={preview}
+        />
       )}
-    </LoadingTransition>
+    />
   );
 }
-const profileSectionEmpty: Record<
-  Exclude<ProfileSection, "tracklists">,
-  string
-> = {
-  recommendations: "No recommendations or reviewed tracks.",
-  collection: "No tracks in your collection.",
-};
-function profileSectionLabel(section: ProfileSection, compact: boolean) {
-  if (compact && section === "recommendations") return "Tracks";
-  return profileSections.find(([key]) => key === section)?.[1];
+
+function profileSectionLabel(
+  section: ProfileSection,
+  title: string,
+  compact: boolean,
+) {
+  return compact && section === "recommendations" ? "Tracks" : title;
 }
+
 function ProfileRowsFooter({
   id,
   section,
@@ -782,88 +688,6 @@ function ProfileRowsFooter({
     </>
   );
 }
-function ProfileSectionItem({
-  id,
-  person,
-  section,
-  title,
-  count,
-  compact,
-  play,
-  library,
-}: {
-  id: number;
-  person: PersonProfile;
-  section: ProfileSection;
-  title: string;
-  count?: number;
-  compact: boolean;
-  play: (track: Track, items: Track[]) => void;
-  library: LibraryState;
-}) {
-  if (section === "tracklists") return <ProfileSets id={id} person={person} />;
-  const rows = (
-    <ProfileRows
-      id={id}
-      section={section}
-      initial={person}
-      play={play}
-      library={library}
-    />
-  );
-  if (compact) {
-    return (
-      <InspectorSection
-        panel
-        value={section}
-        title={section === "recommendations" ? "Tracks" : title}
-        count={count}
-        className={`profile-section profile-section-${section}`}
-      >
-        {rows}
-      </InspectorSection>
-    );
-  }
-  return (
-    <AccordionItem
-      value={section}
-      className={`profile-section profile-section-${section}`}
-    >
-      <AccordionTrigger className="px-1 text-base font-semibold">
-        <span className="flex items-baseline gap-3">
-          {title}
-          {count !== undefined && (
-            <span className="text-sm font-normal text-muted-foreground">
-              {count}
-            </span>
-          )}
-        </span>
-      </AccordionTrigger>
-      <AccordionContent className="pb-0">{rows}</AccordionContent>
-    </AccordionItem>
-  );
-}
-
-function useProfileRecommendations(id: number, person?: PersonProfile) {
-  return useInfiniteQuery<Page<Track>>({
-    queryKey: ["people", id, person?.role, "recommendations"],
-    initialPageParam: 0,
-    enabled: !!person && !person.recommendations,
-    queryFn: ({ pageParam }) =>
-      profileSectionPage(
-        id,
-        person?.role as Role,
-        "recommendations",
-        pageParam as number,
-        !person?.recommendations,
-      ) as Promise<Page<Track>>,
-    getNextPageParam: (last, _pages, offset) =>
-      (offset as number) + profilePageSize < last.total
-        ? (offset as number) + profilePageSize
-        : undefined,
-  });
-}
-
 function Profile({
   id,
   summary,
@@ -885,7 +709,6 @@ function Profile({
     queryKey: ["people", id],
     queryFn: () => getProfile(id),
   });
-  const recommendationsQuery = useProfileRecommendations(id, query.data);
   const [expanded, setExpanded] = useState(
     () =>
       readLibraryLocation(`artist-${id}`).sections ?? [
@@ -1232,24 +1055,22 @@ function Profile({
                       saveLibraryLocation(`artist-${id}`, { sections });
                     }}
                   >
-                    {profileSections.map(([section, title]) => (
-                      <ProfileSectionItem
-                        key={section}
-                        id={id}
-                        person={person}
-                        section={section}
-                        title={title}
-                        count={
-                          person[section]?.total ??
-                          (section === "recommendations"
-                            ? recommendationsQuery.data?.pages[0]?.total
-                            : undefined)
-                        }
-                        compact={compact}
-                        play={play}
-                        library={library}
-                      />
-                    ))}
+                    {profileSections.map(([section, title]) =>
+                      section === "tracklists" ? (
+                        <ProfileSets key={section} id={id} person={person} />
+                      ) : (
+                        <ProfileTracks
+                          key={section}
+                          id={id}
+                          person={person}
+                          section={section}
+                          open={expanded.includes(section)}
+                          title={profileSectionLabel(section, title, compact)}
+                          play={play}
+                          library={library}
+                        />
+                      ),
+                    )}
                   </Accordion>
                 )}
               </LoadingTransition>

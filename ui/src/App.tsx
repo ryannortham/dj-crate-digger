@@ -100,7 +100,11 @@ const Activity = lazy(pageLoaders.activity);
 const Security = lazy(pageLoaders.security);
 import { Dig, prefetchDig } from "@/features/dig";
 import { People, prefetchPeopleDirectory } from "@/features/people";
-import { Downloads, prefetchDownloads } from "@/features/downloads";
+import {
+  Downloads,
+  prefetchDownloads,
+  useDownloadVisit,
+} from "@/features/downloads";
 function preloadView(view: View, person?: number) {
   if (view === "dig") {
     void prefetchDig().catch(() => {});
@@ -563,6 +567,7 @@ function Workspace({
   }
   const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
   const digVisit = useDigVisit(view === "dig");
+  const downloadVisit = useDownloadVisit(view === "downloads");
   const [artistFilters] = useArtistFilters();
   const {
     enabled: artistFiltersOpen,
@@ -1038,6 +1043,7 @@ function Workspace({
               />
             ) : view === "downloads" ? (
               <Downloads
+                visit={downloadVisit}
                 onPanelHidden={setSidePanelHidden}
                 onConnections={() => navigate("connections")}
                 onPerson={selectPerson}

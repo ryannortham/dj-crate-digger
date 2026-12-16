@@ -6,15 +6,17 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { useMobile } from "@/hooks/use-mobile";
 import { GroupingSection } from "@/components/grouping-section";
-import { SettingsDisclosure } from "./compact-settings";
+import { SettingsDisclosure } from "@/components/settings-disclosure";
 import { Security } from "./security";
 import { McpKey } from "./mcp-key";
 
-vi.mock("@/hooks/use-mobile", () => ({ useMobile: () => true }));
+vi.mock("@/hooks/use-mobile", () => ({ useMobile: vi.fn(() => true) }));
 
 afterEach(() => {
   cleanup();
+  vi.mocked(useMobile).mockReset();
   vi.unstubAllGlobals();
 });
 
@@ -36,6 +38,40 @@ it("keeps edits mounted when a settings panel closes", () => {
   expect(screen.getByRole("textbox")).toHaveValue("Studio");
 });
 
+it("keeps the setup field and phone disclosure state across layout changes", () => {
+  const setup = () => (
+    <SettingsDisclosure title="Set up a computer">
+      <input aria-label="Computer name" />
+    </SettingsDisclosure>
+  );
+  const { rerender } = render(setup());
+  const summary = screen.getByText("Set up a computer").closest("summary")!;
+  const details = summary.parentElement!;
+  fireEvent.click(summary);
+  fireEvent(details, new Event("toggle"));
+  const field = screen.getByRole("textbox");
+  fireEvent.change(field, { target: { value: "Studio" } });
+  field.focus();
+  vi.mocked(useMobile).mockReturnValue(false);
+  rerender(setup());
+  expect(summary).not.toBeVisible();
+  expect(field).toHaveFocus();
+  expect(field).toBeVisible();
+  vi.mocked(useMobile).mockReturnValue(true);
+  rerender(setup());
+  expect(summary).toBeVisible();
+  expect(field).toBeVisible();
+  expect(field).toHaveValue("Studio");
+  fireEvent.click(summary);
+  fireEvent(details, new Event("toggle"));
+  vi.mocked(useMobile).mockReturnValue(false);
+  rerender(setup());
+  expect(field).toBeVisible();
+  vi.mocked(useMobile).mockReturnValue(true);
+  rerender(setup());
+  expect(field).not.toBeVisible();
+});
+
 it("keeps grouping hints separate from the action name in a shared row", () => {
   render(
     <GroupingSection
@@ -47,6 +83,9 @@ it("keeps grouping hints separate from the action name in a shared row", () => {
     </GroupingSection>,
   );
   const action = screen.getByRole("button", { name: "Merge artists" });
+  expect(
+    screen.getByRole("region", { name: "Merge artists" }),
+  ).toContainElement(action);
   expect(action).toHaveAccessibleDescription("Link other names to one artist.");
   expect(action).toHaveAttribute("data-mobile-trigger");
   expect(action.closest('[data-mobile-panel="list"]')).toBeInTheDocument();

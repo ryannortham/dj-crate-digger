@@ -222,15 +222,22 @@ it("does not infer global plays from a single local set", () => {
   expect(screen.queryByText(/plays on/i)).toBeNull();
 });
 
-it("plays related recordings through the shared player", () => {
-  const { play } = showInspector();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Play Record - Extended Mix" }),
-  );
-  expect(play).toHaveBeenCalledWith(
-    track.related_tracks![0],
-    track.related_tracks,
-  );
+it("previews related tracks without limiting the playback queue", () => {
+  const related = Array.from({ length: 4 }, (_, i) => ({
+    ...track.related_tracks![0],
+    track_id: i + 2,
+    title: `Track ${i + 1}`,
+  }));
+  const { play } = showInspector({ ...track, related_tracks: related });
+  expect(
+    screen.getByRole("button", { name: "Related tracks · 4" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Play Track 4" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Play Track 3" }));
+  expect(play).toHaveBeenCalledWith(related[2], related);
+  fireEvent.click(screen.getByRole("button", { name: "Show all 4" }));
+  fireEvent.click(screen.getByRole("button", { name: "Play Track 4" }));
+  expect(play).toHaveBeenLastCalledWith(related[3], related);
 });
 
 it("opens each person record without a preference dialog", () => {
@@ -260,7 +267,11 @@ it("collapses sections independently while keeping track identity and the relate
   expect(sets).toHaveTextContent("49 plays on 1001Tracklists");
   expect(screen.getAllByRole("link", { name: "Artist" })).toHaveLength(2);
 
-  for (const title of ["Credits", "Related tracks", "Charts and playlists"]) {
+  for (const title of [
+    "Credits · 3",
+    "Related tracks · 1",
+    "Charts and playlists · 1",
+  ]) {
     const trigger = screen.getByRole("button", { name: title });
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(trigger);
@@ -269,7 +280,7 @@ it("collapses sections independently while keeping track identity and the relate
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
   }
-  const related = screen.getByRole("button", { name: "Related tracks" });
+  const related = screen.getByRole("button", { name: "Related tracks · 1" });
   fireEvent.click(related);
   expect(
     screen.getByRole("button", { name: "About related tracks" }),

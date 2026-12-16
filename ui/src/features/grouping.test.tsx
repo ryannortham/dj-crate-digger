@@ -33,11 +33,7 @@ const genres: Catalogue = {
 };
 const grouped = { ...genres, concepts: [...genres.concepts, deep] };
 const button = (name: string) =>
-  name === "Merge artists" ||
-  name === "Merge genres" ||
-  name === "Groups and duos"
-    ? screen.getByText(name, { selector: "button" })
-    : screen.getByLabelText(name, { selector: "button" });
+  screen.getByLabelText(name, { selector: "button" });
 const click = (name: string) => fireEvent.click(button(name));
 const field = (name: string) => screen.getByLabelText(name);
 const fill = (name: string, value: string) =>

@@ -1,6 +1,5 @@
 import { MobilePanel } from "@/components/screen";
-import { MobileRowContent } from "@/components/mobile-list-row";
-import { useMobile } from "@/hooks/use-mobile";
+import { SettingsTrigger } from "@/components/settings-disclosure";
 import { useState, type ReactNode } from "react";
 import {
   LockKeyhole,
@@ -12,7 +11,6 @@ import {
   Accordion,
   AccordionContent,
   AccordionItem,
-  AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -30,31 +28,17 @@ function SecurityRow({
   value?: string;
   children: ReactNode;
 }) {
-  const compact = useMobile();
   const icon = <Icon className="size-5 text-primary" aria-hidden="true" />;
   return (
     <AccordionItem value={title}>
-      <AccordionTrigger
-        className="min-w-0 items-center gap-3 px-1 text-base"
+      <SettingsTrigger
+        variant="accordion"
         aria-label={title}
-        data-mobile-trigger
+        leading={icon}
+        trailing={value}
       >
-        {compact ? (
-          <MobileRowContent leading={icon} trailing={value}>
-            {title}
-          </MobileRowContent>
-        ) : (
-          <>
-            <span className="flex shrink-0 items-center gap-3">
-              {icon}
-              {title}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-right text-sm font-normal text-muted-foreground">
-              {value}
-            </span>
-          </>
-        )}
-      </AccordionTrigger>
+        {title}
+      </SettingsTrigger>
       <AccordionContent className="grid gap-3">{children}</AccordionContent>
     </AccordionItem>
   );

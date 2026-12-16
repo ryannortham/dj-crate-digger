@@ -1,3 +1,4 @@
+import { act, renderHook } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("@/components/ui/toast", () => ({
   toast: { add: vi.fn(), update: vi.fn(), close: vi.fn() },
@@ -7,7 +8,11 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   api: vi.fn(),
 }));
 import { api, queryClient } from "@/lib/api";
-import { downloadQuery, prefetchDownloads } from "./downloads";
+import {
+  downloadQuery,
+  prefetchDownloads,
+  useDownloadVisit,
+} from "./downloads";
 import {
   downloadRun,
   submitDownloads,
@@ -19,6 +24,25 @@ beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
 });
+
+it("limits the chosen job and progress disclosure to the current Downloads visit", () => {
+  const { result, rerender, unmount } = renderHook(useDownloadVisit, {
+    initialProps: true,
+  });
+  act(() => {
+    result.current.setChosen("job");
+    result.current.setSections([]);
+  });
+  rerender(true);
+  expect(result.current).toMatchObject({ chosen: "job", sections: [] });
+  rerender(false);
+  // A desktop queue request may finish after navigating away.
+  act(() => result.current.setChosen("late job"));
+  rerender(true);
+  expect(result.current).toMatchObject({ chosen: null, sections: undefined });
+  unmount();
+});
+
 function requestKey(index: number) {
   const options = vi.mocked(api).mock.calls[index][1];
   const body = options?.body;

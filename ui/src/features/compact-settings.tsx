@@ -1,7 +1,5 @@
 import { MobilePanel } from "@/components/screen";
-import { type ReactNode } from "react";
 import {
-  ChevronDown,
   ChevronLeft,
   Logs,
   Palette,
@@ -12,10 +10,9 @@ import {
   UserRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { MobileListRow, MobileRowContent } from "@/components/mobile-list-row";
+import { MobileListRow } from "@/components/mobile-list-row";
 import type { View } from "@/lib/types";
 import { pageState } from "@/hooks/use-phone-navigation";
-import { useMobile } from "@/hooks/use-mobile";
 
 const icons = {
   security: UserRound,
@@ -79,34 +76,5 @@ export function CompactSettings({
     >
       <ChevronLeft />
     </Button>
-  );
-}
-
-/** Show desktop sections inline while keeping their controls mounted on phones. */
-export function SettingsDisclosure({
-  title,
-  detail,
-  className,
-  children,
-}: {
-  title: string;
-  detail?: ReactNode;
-  className?: string;
-  children: ReactNode;
-}) {
-  if (!useMobile()) return children;
-  return (
-    <MobilePanel variant="list">
-      <details className={className}>
-        <summary className="settings-disclosure" data-mobile-trigger>
-          <MobileRowContent trailing={detail}>{title}</MobileRowContent>
-          <ChevronDown
-            className="size-4 text-muted-foreground"
-            aria-hidden="true"
-          />
-        </summary>
-        {children}
-      </details>
-    </MobilePanel>
   );
 }

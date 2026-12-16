@@ -1,7 +1,7 @@
 import { MobilePanel } from "@/components/screen";
 import { ErrorDetails } from "@/components/error-details";
 import { conciseErrorMessage } from "@/lib/format";
-import { SettingsDisclosure } from "./compact-settings";
+import { SettingsDisclosure } from "@/components/settings-disclosure";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, apiResponse, json, queryClient } from "@/lib/api";

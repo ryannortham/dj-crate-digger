@@ -1,4 +1,4 @@
-# Shared mobile screens
+# Shared screens and responsive panels
 
 ## What the app shares
 
@@ -95,11 +95,11 @@ same variant. Desktop keeps its grid and sidebar layout.
   metadata below the cover on narrow screens. Put `TrackPlaybackButton` alongside
   `PlayingArtwork` in the artwork slot when the selection is playable and the
   transport is controlling a different track or is hidden.
-- [`InspectorSection`](inspector-section.tsx) accepts `panel`, a stable `value`
-  and a `triggerRef` for section jumps. Use `count` for the number of items
-  and `subtitle` for context that stays visible when collapsed. Pass `rows`
-  for divided children, or put `data-mobile-rows` directly on a nested list.
-  Use `PhoneTrackRow` for compact track actions.
+- [`InspectorSection`](inspector-section.tsx) owns the card, heading, optional
+  help button and disclosure at every width. Use a stable `value` for saved
+  state, `count` for totals and `subtitle` for context visible when collapsed.
+  Use `rows` for divided children or set `data-mobile-rows` on a nested list.
+  Set `panel={false}` for a disclosure already inside a card.
 - Use [`SetsPanel`](sets-panel.tsx) inside the screen’s accordion for every
   set list. Keep `value` stable for saved disclosure state. The panel owns the
   Sets heading, total, optional signal summary, full titles, dates and dividers.
@@ -107,6 +107,21 @@ same variant. Desktop keeps its grid and sidebar layout.
   default) appear before Show all. A paged list supplies the total, scroll ref,
   location key and a footer that pauses automatic loading during the preview.
   Count-only summaries and the Latest sets table column stay compact.
+- Use [`TrackListPanel`](track-list-panel.tsx) for artist recommendations,
+  Collection, Related tracks and dig results. It shares [preview and expansion
+  state](row-preview.tsx) with Sets. Give each list a distinct `locationKey`
+  when it needs to retain expansion through navigation. Pass the complete
+  loaded list for playback. Use `previewRows={0}` for the completed dig’s
+  top ten. Related tracks play directly. Other phone rows have separate play
+  and detail targets. Desktop cards accept metadata, review and assessment slots.
+- Dig and Downloads compose [progress panels](progress-panel.tsx) from
+  `ProgressHeading`, `ProgressCounts` and `ProgressSections`. Keep the selected
+  job and open sections in the owning view when switching between the sidebar
+  and inline controls.
+- Use [`SettingsTrigger`](settings-disclosure.tsx) for labelled disclosures in
+  Settings and Logs. Choose the variant for the existing accordion, collapsible,
+  native summary, button or trace. Keep fields mounted when switching a compact
+  disclosure to an inline desktop form with `useSettingsDisclosure`.
 - Use [`MobileListRow`](mobile-list-row.tsx) for one navigation or playback button.
   Choose `variant="icon"` for Settings or `"cover"` for tracks. Supply `leading`,
   text as children and optional `trailing` information. Use `chevron={false}` for

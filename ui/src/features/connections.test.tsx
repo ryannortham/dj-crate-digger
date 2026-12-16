@@ -14,6 +14,7 @@ import { toast } from "@/components/ui/toast";
 import { clearDrafts } from "@/lib/autosave";
 import { queryClient } from "@/lib/api";
 import { SetupPrompt } from "@/components/setup";
+import { mobileQuery } from "@/hooks/use-mobile";
 import { Connections } from "./connections";
 
 const start = vi.hoisted(() => vi.fn());
@@ -219,6 +220,42 @@ it("enables sign-in as soon as a provider is enabled", async () => {
   expect(writes).toEqual([
     ["/api/integrations/provider/tidal", { field: "enabled", value: true }],
   ]);
+});
+
+it("keeps connection drafts mounted and remembers the phone disclosure across resizes", async () => {
+  const media = Object.assign(new EventTarget(), { matches: true });
+  vi.stubGlobal("matchMedia", (query: string) =>
+    query === mobileQuery
+      ? media
+      : Object.assign(new EventTarget(), { matches: false }),
+  );
+  const resize = (compact: boolean) =>
+    act(() => {
+      media.matches = compact;
+      media.dispatchEvent(new Event("change"));
+    });
+  show(async () => Response.json({}));
+  const name = "rekordbox settings";
+  const trigger = await screen.findByRole("button", { name });
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  expect(trigger).toHaveAttribute("type", "button");
+  expect(trigger).toHaveTextContent("Enabled");
+  fireEvent.click(trigger);
+  const field = screen.getByLabelText("Database folder");
+  expect(
+    document.getElementById(trigger.getAttribute("aria-controls")!),
+  ).toContainElement(field);
+  fireEvent.change(field, { target: { value: "/draft" } });
+  fireEvent.click(trigger);
+  expect(field).not.toBeVisible();
+  resize(false);
+  expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+  expect(field).toBeVisible();
+  resize(true);
+  expect(field).not.toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name }));
+  expect(field).toBeVisible();
+  expect(field).toHaveValue("/draft");
 });
 
 it("preserves a second folder edit while the first write is in flight", async () => {

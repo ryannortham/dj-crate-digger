@@ -9,9 +9,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { People, prefetchPeopleDirectory } from "./people";
+import { requestArtwork } from "./artwork-loader";
 import { PlaybackProvider } from "./playback";
 import type { LibraryState } from "./library";
 import { queryClient } from "@/lib/api";
+import { saveLibraryLocation } from "@/lib/library-location";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { toast } from "@/components/ui/toast";
 import type { Page, Person } from "@/lib/types";
@@ -295,15 +297,23 @@ it("skips the Tracks request when the resolved role has no tracks, even with own
   );
 });
 
-it("renders fast artist profile sections before recommendations resolve", async () => {
+it("keeps the other artist sections available while recommendations load and retry", async () => {
   let resolveRecs!: (value: Response) => void;
   const pendingRecs = new Promise<Response>((resolve) => {
     resolveRecs = resolve;
   });
 
+  let attempts = 0;
   vi.stubGlobal("fetch", async (path: string) => {
     if (path.startsWith("/api/digs?")) return Response.json(deck);
-    if (path.startsWith("/api/people/7/recommendations?")) return pendingRecs;
+    if (path.startsWith("/api/people/7/recommendations?")) {
+      attempts++;
+      if (attempts === 1) return pendingRecs;
+      return Response.json({
+        items: [{ track_id: 202, artist: "Bicep", title: "Apricots" }],
+        total: 1,
+      });
+    }
     if (path.startsWith("/api/people/7?")) {
       expect(path).toContain("include_recommendations=false");
       return Response.json({
@@ -355,15 +365,53 @@ it("renders fast artist profile sections before recommendations resolve", async 
       ?.querySelector('[data-slot="skeleton"]'),
   ).toBeNull();
 
-  resolveRecs(
-    Response.json({
-      items: [{ track_id: 202, artist: "Bicep", title: "Apricots" }],
-      total: 1,
-    }),
-  );
-
+  resolveRecs(Response.json({}, { status: 502 }));
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.getByText("Glue")).toBeVisible();
+  expect(screen.getByText("Bicep @ Printworks")).toBeVisible();
+  fireEvent.click(retry);
   await screen.findByText("Apricots");
+  expect(attempts).toBe(2);
+  expect(screen.getByRole("button", { name: "Listen · 1" })).toBeVisible();
   expect(screen.queryByRole("status", { name: "Loading tracks" })).toBeNull();
+});
+
+it("loads the collapsed artist track count once and waits for expansion to request covers", async () => {
+  saveLibraryLocation("artist-7", { sections: [] });
+  const items = [{ track_id: 202, artist: "Bicep", title: "Apricots" }];
+  let requests = 0;
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path.startsWith("/api/digs?")) return Response.json(deck);
+    if (path.startsWith("/api/people/7/recommendations?")) {
+      requests++;
+      return Response.json({ items, total: 1 });
+    }
+    return Response.json({
+      ...samplePerson,
+      role: "dj",
+      tracks: 1,
+      recommendations: null,
+      collection: { items: [], total: 0 },
+      tracklists: { items: [], total: 0 },
+    });
+  });
+  vi.mocked(requestArtwork).mockClear();
+  mount(
+    <People
+      filters={[]}
+      personId={7}
+      onProfile={vi.fn()}
+      play={vi.fn()}
+      library={library}
+    />,
+  );
+  const toggle = await screen.findByRole("button", { name: "Listen · 1" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(requestArtwork).not.toHaveBeenCalledWith(items);
+  fireEvent.click(toggle);
+  await screen.findByText("Apricots");
+  expect(requestArtwork).toHaveBeenCalledWith(items);
+  expect(requests).toBe(1);
 });
 
 it("renders profile biography as plain text and opens the shared read-more dialog", async () => {

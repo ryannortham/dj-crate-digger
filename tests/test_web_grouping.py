@@ -2,7 +2,7 @@
 
 from playwright.sync_api import expect
 from test_web_roundtrip import library_page as library_page
-from web_helpers import open_grouping
+from web_helpers import open_grouping, resize_and_settle, settle
 
 
 def test_grouping_sections_start_collapsed_survive_pending_data_and_preserve_drafts(library_page):
@@ -76,7 +76,16 @@ def test_grouping_sections_start_collapsed_survive_pending_data_and_preserve_dra
         ).to_be_visible()
         trigger.click()
         expect(page.get_by_label(label, exact=True)).to_have_value(value)
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    settle(panels.last)
+    for width in (320, 430, 390):
+        resize_and_settle(page, width, 1000)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert panels.evaluate_all("""panels => panels.every(panel => {
+            const trigger = panel.querySelector('header button');
+            return trigger.clientHeight >= 44 && trigger.scrollWidth <= trigger.clientWidth
+                && panel.scrollWidth <= panel.clientWidth;
+        })""")
+        expect(page.get_by_label("New genre", exact=True)).to_have_value("Genre draft")
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.emulate_media(reduced_motion="reduce")
     page.get_by_role("tab", name="Discovery", exact=True).click()

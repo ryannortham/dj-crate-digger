@@ -24,12 +24,8 @@ import {
 } from "@/lib/format";
 import type { Run } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
+import { Accordion } from "@/components/ui/accordion";
+import { InspectorSection } from "@/components/inspector-section";
 import { ExternalLink } from "@/components/shared";
 
 interface RunsState {
@@ -324,14 +320,16 @@ export function RunProgress({
   );
   const renderRecentProgress = () => (
     <Accordion type="single" collapsible>
-      <AccordionItem value="progress">
-        <AccordionTrigger>Recent progress</AccordionTrigger>
-        <AccordionContent>
-          {events.slice(-4).map((event, i) => (
-            <p key={i}>{readableMessage(event.line, true)}</p>
-          ))}
-        </AccordionContent>
-      </AccordionItem>
+      <InspectorSection
+        value="progress"
+        title="Recent progress"
+        panel={false}
+        rows
+      >
+        {events.slice(-4).map((event, i) => (
+          <p key={i}>{readableMessage(event.line, true)}</p>
+        ))}
+      </InspectorSection>
     </Accordion>
   );
   const renderLegacyEvents = () => (

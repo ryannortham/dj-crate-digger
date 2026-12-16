@@ -1,13 +1,7 @@
 import { MobilePanel } from "@/components/screen";
-import { useMobile } from "@/hooks/use-mobile";
-import { MobileRowContent } from "@/components/mobile-list-row";
+import { SettingsTrigger } from "@/components/settings-disclosure";
 import { type ReactNode } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
-import {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from "@/components/ui/collapsible";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Failure, ListLoading } from "@/components/shared";
 import { LoadingTransition } from "@/components/loading-transition";
 
@@ -28,46 +22,26 @@ export function GroupingSection({
   retry?: () => void;
   children: ReactNode;
 }) {
-  const compact = useMobile();
   const helpId = `${id}-help`;
   return (
     <MobilePanel variant="list">
       <Collapsible asChild>
         <section className="name-section" aria-labelledby={id}>
           <header>
-            <h2 id={id}>
-              <CollapsibleTrigger
-                className="grouping-section-trigger"
-                data-mobile-trigger
-                aria-label={compact ? title : undefined}
+            <h2 id={id} aria-label={title}>
+              <SettingsTrigger
+                variant="collapsible"
+                aria-label={title}
                 aria-describedby={helpId}
+                subtitle={
+                  <span id={helpId} className="grouping-section-help">
+                    {help}
+                  </span>
+                }
               >
-                {compact ? (
-                  <>
-                    <MobileRowContent
-                      subtitle={
-                        <span id={helpId} className="grouping-section-help">
-                          {help}
-                        </span>
-                      }
-                    >
-                      {title}
-                    </MobileRowContent>
-                    <ChevronDown aria-hidden="true" />
-                  </>
-                ) : (
-                  <>
-                    <ChevronRight size={18} aria-hidden="true" />
-                    {title}
-                  </>
-                )}
-              </CollapsibleTrigger>
+                {title}
+              </SettingsTrigger>
             </h2>
-            {!compact && (
-              <p id={helpId} className="grouping-section-help">
-                {help}
-              </p>
-            )}
           </header>
           <CollapsibleContent className="grouping-section-content">
             <LoadingTransition

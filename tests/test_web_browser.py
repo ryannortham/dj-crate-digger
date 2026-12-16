@@ -175,7 +175,12 @@ def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
             }
         ],
     }
-    following = {**related, "track_id": 3, "title": "Another comparison"}
+    following = {
+        **related,
+        "track_id": 3,
+        "title": "Another comparison",
+        "artist": "Long artist " + "VeryLongUnbrokenName" * 5,
+    }
     page.route(
         "**/api/tracks/1",
         lambda route: route.fulfill(
@@ -223,7 +228,7 @@ def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
     expect(explanation).to_be_visible()
     page.keyboard.press("Escape")
     expect(explanation).to_be_hidden()
-    expect(page.get_by_role("button", name="Related tracks", exact=True)).to_have_attribute(
+    expect(page.get_by_role("button", name="Related tracks · 2", exact=True)).to_have_attribute(
         "aria-expanded", "true"
     )
     card = page.locator(".related-track").first
@@ -233,6 +238,10 @@ def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
     expect(card.locator(".review-actions")).to_have_count(0)
     assert card.evaluate("node => node.scrollWidth <= node.clientWidth")
     assert card.bounding_box()["height"] <= 60
+    long_artist = page.locator(".related-track").nth(1).locator(".track-title > span")
+    expect(long_artist).to_have_text(following["artist"])
+    assert long_artist.evaluate("""el => el.scrollWidth <= el.clientWidth
+        && el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)""")
     card.get_by_role("button", name=f"Play {related['title']}", exact=True).click()
     player = page.get_by_role("dialog", name="Now playing", exact=True)
     expect(player.locator("#playing strong")).to_have_text(related["title"])

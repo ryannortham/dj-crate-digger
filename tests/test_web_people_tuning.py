@@ -1620,7 +1620,7 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page):
     expect(profile_view.get_by_role("link", name="Catalogue")).to_have_attribute(
         "href", "https://example.test/artist/1"
     )
-    expect(profile_view.get_by_role("button", name="Listen 25")).to_have_attribute(
+    expect(profile_view.get_by_role("button", name="Listen · 25")).to_have_attribute(
         "aria-expanded", "true"
     )
     expect(app_page.locator("h1:visible")).to_have_text("Both")
@@ -1688,7 +1688,7 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page):
     expect(app_page.locator(".player").get_by_text("Track 0", exact=True)).to_be_visible()
     reviews.locator(".profile-item-card").nth(19).scroll_into_view_if_needed()
     expect(reviews.get_by_text("Track 24", exact=True)).to_be_attached()
-    expect(profile_view.get_by_role("button", name="Collection 25")).to_have_attribute(
+    expect(profile_view.get_by_role("button", name="Collection · 25")).to_have_attribute(
         "aria-expanded", "true"
     )
     collection = profile_view.get_by_role("region", name="Collection", exact=True)

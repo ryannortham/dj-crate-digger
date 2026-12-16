@@ -34,7 +34,12 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page):
     detail = {
         **item,
         "appearances": sets,
-        "facts": {"signals": [signal]},
+        "facts": {
+            "signals": [signal],
+            "credits": [{"name": "Producer", "role": "artist", "person_id": 1}],
+            "charts": ["Chart" * 20],
+        },
+        "related_tracks": [{"track_id": 2, "title": "Second", "artist": "Producer"}],
         "primary_genre": {"id": 1, "label": "House", "basis": "collection"},
     }
     page.route("**/api/tracks/1", lambda route: route.fulfill(json=detail))
@@ -51,6 +56,32 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page):
             # pagehide persists the phone session, so clear it on the new document.
             page.add_init_script("sessionStorage.removeItem('crate-digger-playback')")
         _check_artwork_bounds(page, width, url, sets)
+
+
+def _check_narrow_inspector(page):
+    sections = page.locator(".detail-ready > [data-slot=accordion-item]")
+    expect(sections).to_have_count(4)
+    expect(page.get_by_role("button", name="Credits · 1")).to_be_visible()
+    expect(page.get_by_role("button", name="Charts and playlists · 1")).to_be_visible()
+    # A desktop sidebar can be narrower than a phone. Only its width changes here.
+    sections.evaluate_all("items => items.forEach(item => item.style.width = '221px')")
+    assert sections.evaluate_all("""items => {
+        const styles = items.map(item => {
+            const trigger = getComputedStyle(item.querySelector('[data-slot=accordion-trigger]'));
+            const card = getComputedStyle(item);
+            return [trigger.font, trigger.minHeight, card.backgroundColor, card.paddingLeft].join();
+        });
+        return new Set(styles).size === 1;
+    }""")
+    chart = page.get_by_text("Chart" * 20, exact=True)
+    expect(chart).to_be_visible()
+    assert chart.evaluate("el => el.scrollWidth <= el.clientWidth && el.clientHeight > 44")
+    trigger = page.get_by_role("button", name="Related tracks · 1", exact=True)
+    help_button = page.get_by_role("button", name="About related tracks").bounding_box()
+    chevron = trigger.locator("svg").bounding_box()
+    assert help_button["width"] >= 44
+    assert help_button["x"] + help_button["width"] <= chevron["x"]
+    sections.evaluate_all("items => items.forEach(item => item.style.removeProperty('width'))")
 
 
 def _check_artwork_bounds(page, width, url, sets):
@@ -74,7 +105,7 @@ def _check_artwork_bounds(page, width, url, sets):
     )
     assert set(requests) == {url, url.replace("320x320", "160x160")}
     expect(page.locator("#playing strong")).to_have_text("Discovery")
-    row = page.locator(".row-cover")
+    row = page.locator(".track-row .row-cover")
     expected_width = 56 if width <= 850 else 48
     artwork = row.bounding_box()
     assert artwork["width"] == artwork["height"] == expected_width
@@ -150,6 +181,7 @@ def _check_artwork_bounds(page, width, url, sets):
         page.go_back()
         expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
     else:
+        _check_narrow_inspector(page)
         panel = page.locator(".fact-section")
         expect(panel.get_by_role("button", name="Sets · 4")).to_contain_text(
             "49 plays on 1001Tracklists"

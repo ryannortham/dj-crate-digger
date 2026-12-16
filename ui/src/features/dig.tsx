@@ -9,8 +9,8 @@ import { InputGroupAddon } from "@/components/ui/input-group";
 import { useMobile } from "@/hooks/use-mobile";
 import type { useDigVisit } from "@/hooks/use-dig-visit";
 import { SetsPanel } from "@/components/sets-panel";
-import { PhoneTrackRow } from "@/components/library-track-row";
-import { useOpenTrack } from "@/components/workspace-panel";
+import { TrackListPanel } from "@/components/track-list-panel";
+import { ReviewIcon } from "@/components/feedback-actions";
 import {
   pushTab,
   useTransitionedPhoneLayer,
@@ -45,8 +45,6 @@ import {
   X,
   CircleAlert,
   Ellipsis,
-  ThumbsUp,
-  SkipForward,
   ThumbsDown,
   Pickaxe,
   LoaderCircle,
@@ -89,9 +87,13 @@ import {
 } from "@/components/ui/collapsible";
 import { Portrait } from "@/components/artwork";
 import { DigMural } from "@/components/dig-mural";
+import {
+  ProgressCounts,
+  ProgressHeading,
+  ProgressSections,
+} from "@/components/progress-panel";
 import { Accordion } from "@/components/ui/accordion";
 import { InspectorSection } from "@/components/inspector-section";
-import { TrackTitle } from "@/components/track-title";
 import { TrackTransition } from "@/components/track-transition";
 import { useScreenTransition } from "@/components/screen-transition";
 import {
@@ -114,7 +116,6 @@ import {
   useDigSource,
 } from "./dig-toggle";
 import { requestArtwork } from "./artwork-loader";
-import { TrackPlaybackButton } from "./playback";
 
 function digQuery(source = "") {
   return {
@@ -409,11 +410,14 @@ function DeckArtist({
 function HistoryRecommendations({
   tracks,
   play,
+  previewRows,
+  locationKey,
 }: {
   tracks: HistoryPerson["recommendations"];
+  previewRows?: number;
+  locationKey?: string;
   play: (track: Track, tracks: Track[]) => void;
 }) {
-  const inspect = useOpenTrack();
   const { data: reviews } = useQuery<
     Record<number, { verdict: Verdict | null | undefined }>
   >({
@@ -429,81 +433,44 @@ function HistoryRecommendations({
     reviews[track.track_id] ? { ...track, ...reviews[track.track_id] } : track,
   );
   return (
-    <InspectorSection panel title="Recommended tracks">
-      {tracks == null ? (
-        <EmptyState compact>
-          <p>Recommendations weren't recorded for this older dig.</p>
-        </EmptyState>
-      ) : !tracks.length ? (
-        <EmptyState compact>
-          <p>No recommendations from this dig.</p>
-        </EmptyState>
-      ) : (
-        <ul className="dig-recommendations">
-          {currentTracks!.map((track) => {
-            if (inspect)
-              return (
-                <li key={track.track_id} className="dig-track">
-                  <PhoneTrackRow
-                    track={track}
-                    play={() => play(track, currentTracks!)}
-                    inspect={() => inspect(track, currentTracks!)}
-                  />
-                </li>
-              );
-            const Icon = track.verdict
-              ? {
-                  up: ThumbsUp,
-                  down: ThumbsDown,
-                  dismiss: SkipForward,
-                }[track.verdict]
-              : null;
-            return (
-              <MediaCard
-                layout="compact"
-                key={track.track_id}
-                className="dig-track"
-                identity={
-                  <TrackPlaybackButton
-                    track={track}
-                    position={0}
-                    artwork
-                    onPlay={() => play(track, currentTracks!)}
-                  >
-                    <TrackTitle track={track} />
-                  </TrackPlaybackButton>
-                }
-                actions={() =>
-                  Icon && (
-                    <Hint content={labels[track.verdict!]}>
-                      <span
-                        className="dig-review"
-                        data-verdict={track.verdict}
-                        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
-                        tabIndex={0}
-                        role="img"
-                        aria-label={labels[track.verdict!]}
-                      >
-                        <Icon className="size-4" />
-                      </span>
-                    </Hint>
-                  )
-                }
-                footer={
-                  track.model_fit != null && (
-                    <Progress
-                      className="dig-model-fit"
-                      value={track.model_fit * 100}
-                      aria-label={`Assessment for ${track.title}`}
-                    />
-                  )
-                }
-              />
-            );
-          })}
-        </ul>
-      )}
-    </InspectorSection>
+    <TrackListPanel
+      variant="dig"
+      title="Recommended tracks"
+      tracks={currentTracks ?? []}
+      total={currentTracks?.length}
+      locationKey={locationKey}
+      previewRows={previewRows}
+      play={play}
+      emptyMessage={
+        tracks == null
+          ? "Recommendations weren't recorded for this older dig."
+          : "No recommendations from this dig."
+      }
+      card={(track) => ({
+        actions: () =>
+          track.verdict && (
+            <Hint content={labels[track.verdict]}>
+              <span
+                className="dig-review"
+                data-verdict={track.verdict}
+                // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text.
+                tabIndex={0}
+                role="img"
+                aria-label={labels[track.verdict]}
+              >
+                <ReviewIcon verdict={track.verdict} />
+              </span>
+            </Hint>
+          ),
+        footer: track.model_fit != null && (
+          <Progress
+            className="dig-model-fit"
+            value={track.model_fit * 100}
+            aria-label={`Assessment for ${track.title}`}
+          />
+        ),
+      })}
+    />
   );
 }
 function historyFacts(person: HistoryPerson): CardFact[] {
@@ -554,6 +521,15 @@ function HistoryEntry({
   disabled: boolean;
 }) {
   const mobile = useMobile();
+  const openLastDig = (
+    <button
+      type="button"
+      className="dig-history-select"
+      aria-label={`View last dig for ${person.name}`}
+      aria-pressed={selected}
+      onClick={onSelect}
+    />
+  );
   if (mobile) {
     const count = person.recommendations?.length;
     const checked = person.completed_at ?? person.checked_at;
@@ -573,15 +549,7 @@ function HistoryEntry({
             <time dateTime={checked}>{historyDate(checked)}</time>
           </span>
         }
-        selection={
-          <button
-            type="button"
-            className="dig-history-select"
-            aria-label={`View last dig for ${person.name}`}
-            aria-pressed={selected}
-            onClick={onSelect}
-          />
-        }
+        selection={openLastDig}
         actions={() => (
           <ChevronRight aria-hidden="true" className="portrait-card-chevron" />
         )}
@@ -600,16 +568,7 @@ function HistoryEntry({
           className="dig-person-name"
         />
       }
-      selection={
-        <button
-          type="button"
-          className="dig-history-select"
-          aria-pressed={selected}
-          onClick={onSelect}
-        >
-          <span className="sr-only">View last dig for {person.name}</span>
-        </button>
-      }
+      selection={openLastDig}
       facts={historyFacts(person)}
       actions={(className) => (
         <DigToggle
@@ -642,22 +601,19 @@ function DigSidebarSkeleton({ history = false }: { history?: boolean }) {
             aria-hidden="true"
           >
             <SetsPanel value="Sets checked" loading />
-            <InspectorSection panel title="Recommended tracks">
+            <InspectorSection title="Recommended tracks">
               <ListLoading label="Loading recommended tracks" />
             </InspectorSection>
           </Accordion>
         ) : (
           <>
-            <dl className="dig-run-counts" aria-hidden="true">
-              {["Artists", "Sets"].map((label) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>
-                    <Skeleton className="h-6 w-8" />
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            <ProgressCounts
+              hidden
+              items={["Artists", "Sets"].map((label) => ({
+                label,
+                value: <Skeleton className="h-6 w-8" />,
+              }))}
+            />
             <div className="dig-panel-controls">
               <Skeleton className="h-9 w-full" />
             </div>
@@ -681,6 +637,7 @@ function HistoryDetail({
   onSectionsChange: (value: string[]) => void;
 }) {
   const mobile = useMobile();
+  const locationKey = `last-dig-${person.person_id ?? person.name}-${person.completed_at ?? person.checked_at}`;
   return (
     <div className="dig-history-detail">
       <div className="detail-heading">
@@ -696,7 +653,7 @@ function HistoryDetail({
         </div>
       </div>
       <Accordion
-        key={person.name}
+        key={locationKey}
         className="dig-history-content"
         data-mobile-panel="stack"
         type="multiple"
@@ -705,6 +662,7 @@ function HistoryDetail({
       >
         <SetsPanel
           value="Sets checked"
+          locationKey={`${locationKey}-sets`}
           className="checked-sets"
           items={person.sets}
           total={person.set_count ?? person.sets?.length}
@@ -715,6 +673,7 @@ function HistoryDetail({
           }
         />
         <HistoryRecommendations
+          locationKey={`${locationKey}-tracks`}
           tracks={
             person.recommendations ??
             ((person.set_count ?? person.sets?.length) === 0 ? [] : null)
@@ -1741,26 +1700,22 @@ export function Dig({
         snapshot={finished ?? undefined}
       />
     );
-    const trace = (
-      <InspectorSection panel title="Dig progress">
-        {progress}
-      </InspectorSection>
-    );
     const outcome = finished ? (
-      <Accordion
-        type="multiple"
+      <ProgressSections
+        title="Dig progress"
         value={sections}
         onValueChange={setSections}
-        className="dig-completion-sections"
-        data-mobile-panel="stack"
+        resultsFirst={inlineControls}
+        results={
+          <HistoryRecommendations
+            tracks={finished.result?.recommendations?.slice(0, 10) ?? null}
+            previewRows={0}
+            play={play}
+          />
+        }
       >
-        {!inlineControls && trace}
-        <HistoryRecommendations
-          tracks={finished.result?.recommendations?.slice(0, 10) ?? null}
-          play={play}
-        />
-        {inlineControls && trace}
-      </Accordion>
+        {progress}
+      </ProgressSections>
     ) : (
       progress
     );
@@ -1801,16 +1756,13 @@ export function Dig({
     return { controls, panelContent };
   }
   const counts = (
-    <dl className="dig-run-counts" aria-label="Ready to dig">
-      <div>
-        <dt>{blocked.length ? "Ready" : "Artists"}</dt>
-        <dd>{ready.length}</dd>
-      </div>
-      <div>
-        <dt>Sets</dt>
-        <dd>{setCount}</dd>
-      </div>
-    </dl>
+    <ProgressCounts
+      label="Ready to dig"
+      items={[
+        { label: blocked.length ? "Ready" : "Artists", value: ready.length },
+        { label: "Sets", value: setCount },
+      ]}
+    />
   );
   const { controls, panelContent } = data
     ? digProgressPanel(data)
@@ -1840,17 +1792,13 @@ export function Dig({
     return renderUnavailable(renderBatchSummary());
   const renderDigRun = () => (
     <div className="dig-run-panel">
-      <header className="detail-heading dig-run-heading">
-        {mural}
-        <div className="detail-identity">
-          <h2>New Dig</h2>
-          {finished && (
-            <p className="text-sm text-muted-foreground">
-              Explore the tracks found in this dig.
-            </p>
-          )}
-        </div>
-      </header>
+      <ProgressHeading
+        artwork={mural}
+        title="New Dig"
+        description={
+          finished ? "Explore the tracks found in this dig." : undefined
+        }
+      />
       {counts}
       {!finished && <div className="dig-panel-controls">{controls}</div>}
       {panelContent}

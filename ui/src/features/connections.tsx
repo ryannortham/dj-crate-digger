@@ -1,6 +1,9 @@
 import { MobilePanel } from "@/components/screen";
 import { LoadingTransition } from "@/components/loading-transition";
-import { MobileRowContent } from "@/components/mobile-list-row";
+import {
+  SettingsTrigger,
+  useSettingsDisclosure,
+} from "@/components/settings-disclosure";
 import { FolderPicker, RevealFolderTrigger } from "@/components/folder-picker";
 import { CollectionHosts } from "@/features/collection-hosts";
 import { SetupChecklist, useSetup } from "@/components/setup";
@@ -8,7 +11,6 @@ import { ConnectionLogo } from "@/components/connection-logo";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ChevronDown,
   Check as CheckIcon,
   CircleX,
   Download,
@@ -490,9 +492,7 @@ function ConnectionPanel({
   unmountOnClose?: boolean;
   children: ReactNode;
 }) {
-  const compact = useMobile();
-  const [expanded, setExpanded] = useState<boolean>();
-  const open = !compact || (expanded ?? defaultOpen);
+  const { compact, open, setExpanded } = useSettingsDisclosure(defaultOpen);
   return (
     <FieldSet className="connection-editor" aria-labelledby={headingId}>
       <div className="flex items-center gap-4">
@@ -503,22 +503,17 @@ function ConnectionPanel({
           aria-label={compact ? label : undefined}
         >
           {compact ? (
-            <Button
-              variant="ghost"
+            <SettingsTrigger
+              variant="button"
               aria-label={`${label} settings`}
-              aria-expanded={open}
-              aria-controls={`${headingId}-fields`}
-              data-mobile-trigger
-              onClick={() => setExpanded(!open)}
+              open={open}
+              controls={`${headingId}-fields`}
+              onToggle={() => setExpanded(!open)}
+              leading={icon}
+              trailing={status}
             >
-              <MobileRowContent leading={icon} trailing={status}>
-                {label}
-              </MobileRowContent>
-              <ChevronDown
-                className="size-4 text-muted-foreground"
-                aria-hidden="true"
-              />
-            </Button>
+              {label}
+            </SettingsTrigger>
           ) : (
             <>
               {icon}

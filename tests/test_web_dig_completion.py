@@ -82,9 +82,13 @@ def _check_completed_dig(page, run_id, width, reduced, advance):
     expect(page.get_by_role("button", name="Dig progress", exact=True)).to_have_attribute(
         "aria-expanded", "false"
     )
-    expect(page.get_by_role("button", name="Recommended tracks", exact=True)).to_have_attribute(
-        "aria-expanded", "true"
-    )
+    recommendations = page.get_by_role("button", name="Recommended tracks · 10", exact=True)
+    expect(recommendations).to_have_attribute("aria-expanded", "true")
+    if width == 1440:
+        expect(page.locator(".dig-track .dig-model-fit")).to_have_count(10)
+        expect(
+            page.get_by_role("progressbar", name="Assessment for New track 1", exact=True)
+        ).to_have_attribute("aria-valuenow", "90")
     expect(page.locator(".dig-completion-sections .dig-track")).to_have_count(10)
     if width == 390 and advance == "navigation":
         check_playback_through_history(page, tracks)
@@ -102,11 +106,9 @@ def _check_completed_dig(page, run_id, width, reduced, advance):
         "window.digAnimations.filter(a => a.id === 'track-crossfade').map(a => a.effect.getTiming().duration)"
     )
     assert not durations if reduced else 400 in durations
-    page.get_by_role("button", name="Recommended tracks", exact=True).click()
-    expect(page.get_by_role("button", name="Recommended tracks", exact=True)).to_have_attribute(
-        "aria-expanded", "false"
-    )
-    page.get_by_role("button", name="Recommended tracks", exact=True).click()
+    recommendations.click()
+    expect(recommendations).to_have_attribute("aria-expanded", "false")
+    recommendations.click()
     page.get_by_role("button", name="Dig progress", exact=True).click()
     expect(page.locator("#run")).to_be_visible()
     page.get_by_role("button", name="Dig progress", exact=True).click()
@@ -139,7 +141,8 @@ def _check_completed_dig(page, run_id, width, reduced, advance):
 def check_playback_through_history(page, tracks):
     local_audio(page)
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=tracks[1]))
-    past = {"name": "Selector", "person_id": 1, "sets": [], "recommendations": tracks[:2]}
+    page.route("**/api/tracks/4", lambda route: route.fulfill(json=tracks[3]))
+    past = {"name": "Selector", "person_id": 1, "sets": [], "recommendations": tracks[:4]}
     page.route(
         "**/api/people/history?*",
         lambda route: route.fulfill(json={"items": [past], "total": 1}),
@@ -154,7 +157,20 @@ def check_playback_through_history(page, tracks):
     expect(page.locator(".dig-completion-sections")).to_have_count(0)
     entry = page.get_by_role("button", name="View last dig for Selector")
     entry.click()
-    expect(page.get_by_role("region", name="Last dig")).to_be_visible()
+    history = page.get_by_role("region", name="Last dig")
+    expect(history.get_by_role("button", name="Recommended tracks · 4")).to_be_visible()
+    expect(history.locator(".dig-track")).to_have_count(3)
+    # Only the available panel width changes here. The phone shell stays mounted.
+    page.set_viewport_size({"width": 700, "height": 1000})
+    expect(history.locator(".dig-track")).to_have_count(4)
+    page.set_viewport_size({"width": 390, "height": 1000})
+    history.get_by_role("button", name="Show all 4").click()
+    expect(history.locator(".dig-track")).to_have_count(4)
+    fourth = history.get_by_role("button", name="Track details: New track 4", exact=True)
+    fourth.click()
+    expect(page.get_by_role("main", name="Track details")).to_be_visible()
+    page.go_back()
+    expect(fourth).to_be_focused()
     page.go_back()
     expect(entry).to_be_focused()
     page.get_by_role("tab", name="On Deck", exact=True).click()

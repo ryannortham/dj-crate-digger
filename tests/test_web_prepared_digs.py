@@ -19,7 +19,8 @@ def _click_card_body(page, card):
     }""")
     expect(card).to_have_css("transition-duration", "0.6s")
     box = card.bounding_box()
-    card.click(position={"x": box["width"] * 0.55, "y": box["height"] * 0.85})
+    # The middle of the card can contain a set link as the disclosure opens.
+    card.click(position={"x": box["width"] * 0.15, "y": box["height"] * 0.30})
     page.wait_for_function("""() => ['screen-in', 'screen-out'].every(name =>
         document.getAnimations().some(a => a.animationName === name &&
             a.effect.getTiming().duration === 600 && a.effect.getTiming().easing === 'linear'))""")
@@ -396,6 +397,7 @@ def test_two_column_removal_moves_cards_across_columns(browser_page):
     trigger.click()
     expect(cards.first.locator(".set-list")).to_be_hidden()
     trigger.click()
+    expect(cards.first.locator(".set-list")).to_be_visible()
     _click_card_body(page, cards.first)
     expect(page.locator("#person-heading")).to_have_text("Selector 2")
 

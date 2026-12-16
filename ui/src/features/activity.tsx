@@ -1,7 +1,6 @@
 import { MobilePanel } from "@/components/screen";
 import { LoadingTransition } from "@/components/loading-transition";
-import { MobileRowContent } from "@/components/mobile-list-row";
-import { useMobile } from "@/hooks/use-mobile";
+import { SettingsTrigger } from "@/components/settings-disclosure";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import { Hint } from "@/components/ui/tooltip";
@@ -12,7 +11,7 @@ import {
   operationKinds,
 } from "./activity-filters";
 import { useFilterWorkflow } from "@/hooks/use-filter-workflow";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Check, CircleAlert, Image, LoaderCircle } from "lucide-react";
 import {
@@ -236,33 +235,6 @@ function activityDetail(run: Run, problem: boolean) {
     : "";
 }
 
-function ActivityLine({
-  icon,
-  title,
-  status,
-  time,
-}: {
-  icon: ReactNode;
-  title: ReactNode;
-  status: ReactNode;
-  time?: ReactNode;
-}) {
-  if (!useMobile())
-    return (
-      <>
-        {icon}
-        {title}
-        {status}
-        {time}
-      </>
-    );
-  return (
-    <MobileRowContent leading={icon} subtitle={status} trailing={time}>
-      {title}
-    </MobileRowContent>
-  );
-}
-
 function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
   const [open, setOpen] = useState(false);
   const { run: live } = useRuns();
@@ -309,49 +281,43 @@ function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
       data-run-id={run.id}
     >
       <TraceCollapsible open={open} onOpenChange={setOpen}>
-        <TraceCollapsibleTrigger
-          data-mobile-trigger
+        <SettingsTrigger
+          variant="trace"
           aria-label={`Details for ${runTitle(current)}`}
           aria-describedby={`activity-status-${run.id} activity-time-${run.id}`}
+          status={
+            running ? "running" : problem || warning ? "error" : undefined
+          }
+          leading={
+            <TraceIcon>
+              <Icon
+                className={running ? "motion-safe:animate-spin" : undefined}
+              />
+            </TraceIcon>
+          }
+          subtitle={
+            <TraceDescription id={`activity-status-${run.id}`}>
+              {status}
+            </TraceDescription>
+          }
+          trailing={
+            <Hint
+              content={
+                run.started_at
+                  ? new Date(run.started_at).toLocaleString("en-GB")
+                  : undefined
+              }
+            >
+              <time id={`activity-time-${run.id}`} dateTime={run.started_at}>
+                {clockTime(run.started_at)}
+              </time>
+            </Hint>
+          }
         >
-          <TraceLine
-            status={
-              running ? "running" : problem || warning ? "error" : undefined
-            }
-          >
-            <ActivityLine
-              icon={
-                <TraceIcon>
-                  <Icon
-                    className={running ? "motion-safe:animate-spin" : undefined}
-                  />
-                </TraceIcon>
-              }
-              title={<TraceTitle>{runTitle(current)}</TraceTitle>}
-              status={
-                <TraceDescription id={`activity-status-${run.id}`}>
-                  {status}
-                </TraceDescription>
-              }
-              time={
-                <Hint
-                  content={
-                    run.started_at
-                      ? new Date(run.started_at).toLocaleString("en-GB")
-                      : undefined
-                  }
-                >
-                  <time
-                    id={`activity-time-${run.id}`}
-                    dateTime={run.started_at}
-                  >
-                    {clockTime(run.started_at)}
-                  </time>
-                </Hint>
-              }
-            />
-          </TraceLine>
-        </TraceCollapsibleTrigger>
+          <TraceTitle className={running ? "motion-safe:shimmer" : undefined}>
+            {runTitle(current)}
+          </TraceTitle>
+        </SettingsTrigger>
         {description && <p className="activity-summary">{description}</p>}
         {summary && summary !== description && (
           <p className="activity-summary">{summary}</p>
@@ -374,23 +340,21 @@ function ArtworkGroup({
       open={open}
       onOpenChange={setOpen}
     >
-      <TraceCollapsibleTrigger data-mobile-trigger>
-        <TraceLine>
-          <ActivityLine
-            icon={
-              <TraceIcon>
-                <Image />
-              </TraceIcon>
-            }
-            title={<TraceTitle>Artwork updates</TraceTitle>}
-            status={
-              <TraceDescription>
-                {runs.length} {runs.length === 1 ? "task" : "tasks"}
-              </TraceDescription>
-            }
-          />
-        </TraceLine>
-      </TraceCollapsibleTrigger>
+      <SettingsTrigger
+        variant="trace"
+        leading={
+          <TraceIcon>
+            <Image />
+          </TraceIcon>
+        }
+        subtitle={
+          <TraceDescription>
+            {runs.length} {runs.length === 1 ? "task" : "tasks"}
+          </TraceDescription>
+        }
+      >
+        <TraceTitle>Artwork updates</TraceTitle>
+      </SettingsTrigger>
       <TraceCollapsibleContent>
         <p className="activity-background-note">
           Loaded automatically while browsing.

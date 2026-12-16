@@ -7,13 +7,17 @@ import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { filterControlsDisabled } from "@/lib/filters";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArtworkMural } from "@/components/artwork-mural";
-import { Accordion } from "@/components/ui/accordion";
-import { InspectorSection } from "@/components/inspector-section";
+import {
+  ProgressCounts,
+  ProgressHeading,
+  ProgressSections,
+} from "@/components/progress-panel";
 import { artworkUrl } from "@/components/artwork";
 import { useScreenTransition } from "@/components/screen-transition";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -168,7 +172,22 @@ function useDownloadView(tab: string, mobile: boolean) {
   };
 }
 
+// The sidebar and phone list mount in different workspaces. Keep the selected
+// job and an explicit disclosure choice until the owner leaves Downloads.
+export function useDownloadVisit(active: boolean) {
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [sections, setSections] = useState<string[]>();
+  useEffect(() => {
+    if (!active && (chosen !== null || sections !== undefined)) {
+      setChosen(null);
+      setSections(undefined);
+    }
+  }, [active, chosen, sections]);
+  return { chosen, setChosen, sections, setSections };
+}
+
 export function Downloads({
+  visit,
   onPanelHidden,
   sidebarTarget,
   mobile,
@@ -177,6 +196,7 @@ export function Downloads({
   onConnections,
   onPerson,
 }: {
+  visit: ReturnType<typeof useDownloadVisit>;
   onPanelHidden: (hidden: boolean) => void;
   sidebarTarget: HTMLElement | null;
   mobile: boolean;
@@ -241,7 +261,7 @@ export function Downloads({
     waitForScroll: waitForDownloadScroll(data),
   });
   const [submitting, setSubmitting] = useState(false);
-  const [chosen, setChosen] = useState<string | null>(null);
+  const { chosen, setChosen, sections, setSections } = visit;
   const inlineHistory = mobile && tab === "history";
   const shown = useProgressJobs(jobs, chosen, inlineHistory);
   async function action(job: DownloadJob, kind: "retry" | "cancel") {
@@ -309,6 +329,8 @@ export function Downloads({
   }, [showOverview, onPanelHidden]);
   const progress = showOverview && (
     <DownloadProgress
+      sections={sections}
+      setSections={setSections}
       mobile={mobile}
       tracks={tracks}
       ready={
@@ -631,6 +653,8 @@ function remainingProgress(
 }
 
 function DownloadProgress({
+  sections,
+  setSections,
   mobile,
   tracks,
   ready,
@@ -645,6 +669,7 @@ function DownloadProgress({
   onConnections,
   action,
 }: JobActions &
+  Pick<ReturnType<typeof useDownloadVisit>, "sections" | "setSections"> &
   QueueControlProps & {
     tracks: Track[];
     tab: string;
@@ -682,54 +707,36 @@ function DownloadProgress({
       >
         {!mobile && (
           <>
-            <header className="detail-heading dig-run-heading">
-              <ArtworkMural
-                seed={`downloads:${tab}`}
-                items={covers.map(({ track, url }) => ({
-                  id: url,
-                  name: track.title,
-                  image: { url },
-                }))}
-              />
-              <div className="detail-identity">
-                <h2>{title}</h2>
-                <p className="text-sm text-muted-foreground">
-                  {tab === "history"
-                    ? "Your download history."
-                    : "Download tracks to your collection."}
-                </p>
-              </div>
-            </header>
-            <dl className="dig-run-counts">
-              <div className={activeCount ? undefined : "col-span-2"}>
-                <dt>
-                  {loading ? (
-                    <Skeleton
-                      aria-hidden="true"
-                      className="mx-auto my-1 h-3 w-10"
-                    />
-                  ) : (
-                    "Tracks"
-                  )}
-                </dt>
-                <dd aria-busy={loading}>
-                  {loading ? (
-                    <Skeleton
-                      aria-label="Loading track count"
-                      className="mx-auto h-8 w-12"
-                    />
-                  ) : (
-                    total
-                  )}
-                </dd>
-              </div>
-              {activeCount > 0 && (
-                <div>
-                  <dt>Active</dt>
-                  <dd>{activeCount}</dd>
-                </div>
-              )}
-            </dl>
+            <ProgressHeading
+              title={title}
+              description={
+                tab === "history"
+                  ? "Your download history."
+                  : "Download tracks to your collection."
+              }
+              artwork={
+                <ArtworkMural
+                  seed={`downloads:${tab}`}
+                  items={covers.map(({ track, url }) => ({
+                    id: url,
+                    name: track.title,
+                    image: { url },
+                  }))}
+                />
+              }
+            />
+            <ProgressCounts
+              items={[
+                {
+                  label: "Tracks",
+                  value: total,
+                  loading: loading ? "Loading track count" : undefined,
+                },
+                ...(activeCount
+                  ? [{ label: "Active", value: activeCount }]
+                  : []),
+              ]}
+            />
           </>
         )}
         {tab !== "history" && (
@@ -754,30 +761,24 @@ function DownloadProgress({
             <p role="status">Reconnecting… Downloads continue.</p>
           )}
           {(submitting || remaining.length > 0) && (
-            <Accordion
-              key={mobile ? "phone" : "sidebar"}
-              type="multiple"
-              defaultValue={mobile ? [] : ["Download progress"]}
-              className="dig-completion-sections"
+            <ProgressSections
+              title="Download progress"
+              value={sections ?? (mobile ? [] : ["Download progress"])}
+              onValueChange={setSections}
+              count={progressCount}
             >
-              <InspectorSection
-                panel
-                title="Download progress"
-                count={progressCount}
-              >
-                {!shown.length && (
-                  <p className="text-muted-foreground">Queuing downloads…</p>
-                )}
-                {remaining.map((job) => (
-                  <DownloadDetails
-                    key={job.id}
-                    job={job}
-                    action={action}
-                    onConnections={onConnections}
-                  />
-                ))}
-              </InspectorSection>
-            </Accordion>
+              {!shown.length && (
+                <p className="text-muted-foreground">Queuing downloads…</p>
+              )}
+              {remaining.map((job) => (
+                <DownloadDetails
+                  key={job.id}
+                  job={job}
+                  action={action}
+                  onConnections={onConnections}
+                />
+              ))}
+            </ProgressSections>
           )}
         </div>
       </section>

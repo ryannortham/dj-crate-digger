@@ -16,7 +16,7 @@ import { TrackGenre } from "@/components/track-genre";
 import { showErrorToast } from "@/components/error-toast";
 import { ArtistLinks } from "@/components/artist-links";
 import { ProviderIcon } from "@/components/provider-icon";
-import { TrackTitle } from "@/components/track-title";
+import { TrackListPanel } from "@/components/track-list-panel";
 import { SetsPanel } from "@/components/sets-panel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, type InfiniteData } from "@tanstack/react-query";
@@ -1032,7 +1032,7 @@ function DetailLoading() {
         <Accordion type="multiple" defaultValue={sections} inert>
           <SetsPanel value="Related sets" loading />
           {sections.slice(1).map((title) => (
-            <InspectorSection key={title} panel title={title}>
+            <InspectorSection key={title} title={title}>
               <ListLoading label={`Loading ${title.toLowerCase()}`} />
             </InspectorSection>
           ))}
@@ -1273,7 +1273,12 @@ export function Inspector({
   }
   const credits = trackCredits();
   const renderCredits = () => (
-    <InspectorSection panel rows title="Credits" className="track-credits">
+    <InspectorSection
+      rows
+      title="Credits"
+      count={credits.size}
+      className="track-credits"
+    >
       {[...credits].map(([id, { person, roles }]) => (
         <div key={id} className="credit-line">
           <a
@@ -1367,35 +1372,23 @@ export function Inspector({
               />
               {!!credits.size && renderCredits()}
               {!!detail.related_tracks?.length && (
-                <InspectorSection
-                  panel
+                <TrackListPanel
+                  variant="related"
                   title="Related tracks"
                   className="related-tracks"
                   help="Tracks in your collection that also appear in these sets."
-                >
-                  <ul data-mobile-rows className="related-track-cards">
-                    {detail.related_tracks.map((related) => (
-                      <MediaCard
-                        layout="compact"
-                        className="related-track"
-                        key={related.track_id}
-                        identity={
-                          <TrackPlaybackButton
-                            track={related}
-                            position={0}
-                            artwork
-                            onPlay={() => play(related, detail.related_tracks!)}
-                          >
-                            <TrackTitle track={related} />
-                          </TrackPlaybackButton>
-                        }
-                      />
-                    ))}
-                  </ul>
-                </InspectorSection>
+                  tracks={detail.related_tracks}
+                  total={detail.related_tracks.length}
+                  play={play}
+                  locationKey={`track-${track.track_id}-related`}
+                />
               )}
               {!!facts.charts?.length && (
-                <InspectorSection panel rows title="Charts and playlists">
+                <InspectorSection
+                  rows
+                  title="Charts and playlists"
+                  count={facts.charts.length}
+                >
                   {facts.charts.map((chart) => (
                     <p key={chart}>{chart}</p>
                   ))}
