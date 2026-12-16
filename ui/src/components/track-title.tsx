@@ -55,15 +55,17 @@ export function TrackTitle({
 export function TrackIdentity({
   track,
   artworkClassName = "row-cover",
+  player,
   id,
 }: {
   track: Track;
   artworkClassName?: string;
+  player?: boolean;
   id?: string;
 }) {
   return (
     <>
-      <Cover track={track} className={artworkClassName} />
+      <Cover track={track} className={artworkClassName} player={player} />
       <TrackTitle track={track} id={id} />
     </>
   );

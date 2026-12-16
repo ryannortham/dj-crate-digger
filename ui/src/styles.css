@@ -53,7 +53,7 @@
   --motion-card-step: 16ms;
   --motion-panel: 200ms;
   --motion-progress: 600ms;
-  --motion-palette: 1250ms;
+  --motion-palette: 480ms;
   --motion-watermark: 2400ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   view-transition-name: none;
@@ -2201,7 +2201,7 @@ main:has(#workspace[data-view="dig"]) {
   z-index: -1;
   pointer-events: none;
   overflow: hidden;
-  background: linear-gradient(152deg, #e0eaff, #241d9a, #f75092, #9f50d3);
+  background: linear-gradient(152deg, #626262, #414141, #858585, #b5b5b5);
 }
 
 .player-backdrop[data-layout="bar"] {

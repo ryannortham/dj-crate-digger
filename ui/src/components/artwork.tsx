@@ -6,7 +6,15 @@ import {
   portraitKey,
   useArtworkPending,
 } from "@/lib/artwork-pending";
-import { memo, useCallback, useState, useEffect, useRef } from "react";
+import {
+  createContext,
+  useContext,
+  memo,
+  useCallback,
+  useState,
+  useEffect,
+  useRef,
+} from "react";
 import type { Person, Track, PortraitCrop } from "@/lib/types";
 import { portraitPlacement } from "@/lib/portrait-crop";
 import { cn } from "@/lib/utils";
@@ -59,10 +67,50 @@ function resolveSource(sources: string[]) {
   return { source, cached: typeof cached === "string" };
 }
 
-export function PlayingArtwork({ track }: { track: Track }) {
+export type PlayerCover = { src: string; pixels: Uint8ClampedArray | null };
+type PublishCover = (cover: PlayerCover) => void;
+export const PlayerCoverContext = createContext<PublishCover | undefined>(
+  undefined,
+);
+
+// Sample only the actual player image. Never retain a detached DOM tree or
+// start a second download while the audio relay is preparing the track.
+function sampleCover(image: HTMLImageElement) {
+  if (!image.crossOrigin) return null;
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 96;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(image, 0, 0, 96, 96);
+    return ctx.getImageData(0, 0, 96, 96).data;
+  } catch {
+    return null;
+  }
+}
+
+function useImageRequest(source: string | undefined, publish?: PublishCover) {
+  const [unreadable, setUnreadable] = useState<string>();
+  const sample = !!publish && source !== unreadable;
+  return {
+    key: sample ? `sample:${source}` : source,
+    crossOrigin: sample ? ("anonymous" as const) : undefined,
+    loading: publish ? ("eager" as const) : ("lazy" as const),
+    // Some providers allow display but deny anonymous canvas reads.
+    retryWithoutCors: sample ? () => setUnreadable(source) : undefined,
+  };
+}
+
+export function PlayingArtwork({
+  track,
+  player,
+}: {
+  track: Track;
+  player?: boolean;
+}) {
   return (
     <div className="playing-art">
-      <Cover track={track} className="hero-cover" />
+      <Cover track={track} className="hero-cover" player={player} />
       <div className="record-sleeve" aria-hidden="true">
         <BrandMark centered className="playing-art-mark" />
       </div>
@@ -76,12 +124,14 @@ export const Artwork = memo(function Artwork({
   pending = false,
   revealOnMount = false,
   attribution,
+  onImage,
   visibilityRef,
   crop,
 }: {
   crop?: PortraitCrop | null;
   visibilityRef?: React.Ref<HTMLSpanElement>;
   attribution?: string;
+  onImage?: PublishCover;
   pending?: boolean;
   revealOnMount?: boolean;
   name?: string;
@@ -135,6 +185,7 @@ export const Artwork = memo(function Artwork({
     });
   }
   const { source, ready, reveal } = state;
+  const request = useImageRequest(source, onImage);
   const loading =
     !ready && (source !== undefined || (!sources.length && pending));
   return (
@@ -152,7 +203,8 @@ export const Artwork = memo(function Artwork({
       {source && (
         <Hint content={attribution ? `Artwork from ${attribution}` : undefined}>
           <img
-            key={source}
+            key={request.key}
+            crossOrigin={request.crossOrigin}
             style={
               faceAware
                 ? crop && size.width
@@ -162,11 +214,15 @@ export const Artwork = memo(function Artwork({
             }
             src={source}
             alt=""
-            loading="lazy"
+            loading={request.loading}
             decoding="async"
             referrerPolicy="no-referrer"
-            onLoad={() => {
+            onLoad={(event) => {
               if (firstSource) recovered.set(firstSource, source);
+              onImage?.({
+                src: firstSource,
+                pixels: sampleCover(event.currentTarget),
+              });
               setState((prev) =>
                 prev.source === source && !prev.ready
                   ? { ...prev, ready: true, reveal: true }
@@ -174,8 +230,12 @@ export const Artwork = memo(function Artwork({
               );
             }}
             onError={() => {
+              if (request.retryWithoutCors) return request.retryWithoutCors();
               const next = sources[sources.indexOf(source) + 1];
-              if (!next && firstSource) recovered.set(firstSource, Date.now());
+              if (!next && firstSource) {
+                recovered.set(firstSource, Date.now());
+                onImage?.({ src: firstSource, pixels: null });
+              }
               setState((prev) =>
                 prev.source === source
                   ? { ...prev, source: next, ready: false, reveal: false }
@@ -214,16 +274,22 @@ function coverArtwork(track: Track) {
 }
 
 export function coverSource(track: Track) {
-  return resolveSource(artworkSources(coverArtwork(track).url)).source;
+  const sources = artworkSources(coverArtwork(track).url);
+  // Match every fallback rendition by its original URL. A cached miss won't
+  // mount an image, so there will be no load event to clear the old palette.
+  return resolveSource(sources).source ? sources[0] : undefined;
 }
 
 export function Cover({
   track,
+  player,
   className,
 }: {
   track: Track;
+  player?: boolean;
   className?: string;
 }) {
+  const onImage = useContext(PlayerCoverContext);
   const pending = useArtworkPending(coverKey(track.track_id));
   const visibilityRef = useVisibleGenre<HTMLSpanElement>(track);
   const { url, attribution } = coverArtwork(track);
@@ -232,6 +298,7 @@ export function Cover({
       visibilityRef={visibilityRef}
       key={track.track_id}
       pending={pending}
+      onImage={player ? onImage : undefined}
       name={track.title}
       url={url}
       className={cn("track-artwork", className)}

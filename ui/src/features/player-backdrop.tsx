@@ -5,7 +5,7 @@ import {
   ShaderMount,
   type MeshGradientUniforms,
 } from "@paper-design/shaders";
-import { coverSource } from "@/components/artwork";
+import { coverSource, type PlayerCover } from "@/components/artwork";
 import { useMedia } from "@/hooks/use-media";
 import type { Track } from "@/lib/types";
 import { blendPalette, coverPalette, preset } from "./player-palette";
@@ -87,11 +87,13 @@ const snapshots = new WeakMap<
 
 export default function PlayerMesh({
   track,
+  cover,
   layout,
   playing,
   audio,
 }: {
   track: Track;
+  cover?: PlayerCover | null;
   layout: "bar" | "sheet";
   playing: boolean;
   audio: RefObject<HTMLAudioElement | null>;
@@ -103,6 +105,12 @@ export default function PlayerMesh({
   const reduced = useMedia("(prefers-reduced-motion: reduce)");
   const dark = useTheme().resolvedTheme !== "light";
   const source = coverSource(track);
+  // Hold the outgoing colours until the incoming player cover is on screen.
+  const pixels = source
+    ? cover?.src === source
+      ? cover.pixels
+      : undefined
+    : null;
 
   useLayoutEffect(() => {
     if (layout === "sheet") return positionFade(layer.current!);
@@ -184,7 +192,8 @@ export default function PlayerMesh({
     const host = layer.current!;
     let cancelled = false;
     let cancel: (() => void) | undefined;
-    void coverPalette(source, dark)
+    if (pixels === undefined) return;
+    void coverPalette(pixels, dark)
       .catch(() => preset)
       .then((target) => {
         if (cancelled) return;
@@ -206,7 +215,7 @@ export default function PlayerMesh({
       cancelled = true;
       cancel?.();
     };
-  }, [source, dark, reduced]);
+  }, [pixels, dark, reduced]);
 
   return (
     <div

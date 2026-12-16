@@ -38,6 +38,7 @@ export function MiniPlayer({
         <TrackIdentity
           track={track}
           artworkClassName="player-cover"
+          player
           id="playing"
         />
       </Button>

@@ -48,6 +48,14 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page):
         JSON.stringify({trackId: 1, time: 0, playing: false})
     )""")
 
+    # Exercise the real colour extraction through the CSS fallback, even on
+    # workers with WebGL. The visible player cover retries a smaller size.
+    page.add_init_script("""(() => {
+        const get = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+            return type === 'webgl2' ? null : get.call(this, type, ...args);
+        };
+    })()""")
     for width, theme in [(390, "dark"), (1440, "light")]:
         page.set_viewport_size({"width": width, "height": 900})
         page.emulate_media(color_scheme=theme)
@@ -92,8 +100,14 @@ def _check_artwork_bounds(page, width, url, sets):
         if route.request.url.endswith("320x320.jpg"):
             route.abort()
         else:
+            colour = "#808182" if width == 1440 else "#1360ed"
             route.fulfill(
-                body='<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><rect width="160" height="160" fill="purple"/></svg>',
+                headers={"Access-Control-Allow-Origin": "*"},
+                body=(
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160">'
+                    f'<rect width="160" height="160" fill="{colour}"/>'
+                    '<rect width="4" height="4" fill="hotpink"/></svg>'
+                ),
                 content_type="image/svg+xml",
             )
 
@@ -106,6 +120,15 @@ def _check_artwork_bounds(page, width, url, sets):
     assert set(requests) == {url, url.replace("320x320", "160x160")}
     expect(page.locator("#playing strong")).to_have_text("Discovery")
     expect(page.locator('.player .player-backdrop[data-layout="bar"]')).to_be_visible()
+    page.wait_for_function(
+        r"""grey => {
+        const style = document.querySelector('.player-backdrop')?.style.backgroundImage;
+        const stops = [...(style || '').matchAll(/rgb\((\d+), (\d+), (\d+)\)/g)];
+        return stops.length === 4 && stops.every(([, r, g, b]) =>
+            grey ? r === g && g === b : +b > +g && +b > +r);
+    }""",
+        arg=width == 1440,
+    )
     row = page.locator(".track-row .row-cover")
     expected_width = 56 if width <= 850 else 48
     artwork = row.bounding_box()

@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { MiniPlayer } from "./mini-player";
 import { Transport } from "./transport";
 import { TooltipProvider } from "./ui/tooltip";
-import { PlayingArtwork } from "./artwork";
+import { coverSource, PlayerCoverContext, PlayingArtwork } from "./artwork";
 
 const track = {
   track_id: 5,
@@ -67,6 +67,35 @@ it("uses the branded app mark fallback across the player and cover", () => {
   ).not.toBeNull();
   expect(cover?.textContent).toBe("");
   expect(container.querySelector("img")).toBeNull();
+});
+
+it("keeps a display-only cover and clears its palette when pixel reads fail", () => {
+  const src = "https://i1.sndcdn.com/cover-display-only.jpg";
+  const publish = vi.fn();
+  const current = {
+    ...track,
+    links: [{ ...track.links[0], artwork_url: src }],
+  };
+  const { container } = render(
+    <TooltipProvider>
+      <PlayerCoverContext value={publish}>
+        <PlayingArtwork track={current} player />
+      </PlayerCoverContext>
+    </TooltipProvider>,
+  );
+  const image = () => container.querySelector("img")!;
+  expect(image()).toHaveAttribute("crossorigin", "anonymous");
+  fireEvent.error(image());
+  expect(image()).not.toHaveAttribute("crossorigin");
+  expect(image()).toHaveAttribute("src", src);
+  fireEvent.load(image());
+  expect(publish).toHaveBeenCalledWith({ src, pixels: null });
+  expect(container.querySelector(".hero-cover")).toHaveAttribute(
+    "data-artwork",
+    "ready",
+  );
+  fireEvent.error(image());
+  expect(coverSource(current)).toBeUndefined();
 });
 
 it("blocks transport while a track loads and disables unavailable directions", () => {

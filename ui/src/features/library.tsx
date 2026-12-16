@@ -1218,7 +1218,7 @@ export function TrackHeading({
   return (
     <div id="detail-heading" className="detail-heading">
       {onPlayingTrack ? (
-        <PlayingArtwork track={track} />
+        <PlayingArtwork track={track} player />
       ) : (
         <Cover track={track} className="hero-cover" />
       )}

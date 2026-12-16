@@ -33,7 +33,11 @@ import { ReviewActions, type LibraryState } from "./library";
 import { ProviderIcon } from "@/components/provider-icon";
 import { PlaybackIcon, Transport } from "@/components/transport";
 import { MiniPlayer } from "@/components/mini-player";
-import { Cover } from "@/components/artwork";
+import {
+  Cover,
+  PlayerCoverContext,
+  type PlayerCover,
+} from "@/components/artwork";
 import { dateLabel } from "@/lib/format";
 import {
   readPlaybackSession,
@@ -172,7 +176,7 @@ function usePlayback(
     playing: false,
     time: 0,
     duration: 0,
-    loading: false,
+    loading: false as false | "play" | "prepare",
     message: "",
   });
   const cached = useNextPlayback(
@@ -247,7 +251,11 @@ function usePlayback(
         element.currentTime - (session.current?.timeline?.start ?? 0),
       );
     const version = ++generation.current;
-    setState((state) => ({ ...state, loading: true, message: "" }));
+    setState((state) => ({
+      ...state,
+      loading: resume ? "play" : "prepare",
+      message: "",
+    }));
     fallback.current = null;
     session.current?.destroy();
     session.current = null;
@@ -298,7 +306,7 @@ function usePlayback(
         element.preload = restore.current?.trackId === id ? "metadata" : "none";
         setState((state) => ({
           ...state,
-          loading: true,
+          loading: prepareOnly ? "prepare" : "play",
           message: "",
         }));
         const preload = cached.current.get(id);
@@ -594,7 +602,8 @@ function usePlayback(
     previousPlayed,
     preparePrevious,
     audio,
-    state,
+    animating: state.playing || state.loading === "play",
+    state: { ...state, loading: !!state.loading },
     available,
     trackId: id,
     play,
@@ -613,7 +622,7 @@ function usePlayback(
 }
 type PlaybackState = ReturnType<typeof usePlayback>;
 const PlaybackContext = createContext<
-  (PlaybackState & { previous?: () => void }) | null
+  (PlaybackState & { previous?: () => void; cover: PlayerCover | null }) | null
 >(null);
 // The optional visual layer must never prevent playback controls from opening.
 const Mesh = lazy(() =>
@@ -634,7 +643,8 @@ export function PlayerBackdrop({
       <Mesh
         track={track}
         layout={layout}
-        playing={playback.state.playing}
+        playing={playback.animating}
+        cover={playback.cover}
         audio={playback.audio}
       />
     </Suspense>
@@ -782,6 +792,7 @@ export function PlaybackProvider({
   navigate?: (direction: -1 | 1) => void;
   children: ReactNode;
 }) {
+  const [cover, setCover] = useState<PlayerCover | null>(null);
   const playback = usePlayback(track, autoplay, nextTrack, followingTrack);
   // If a slow page arrives after the track ended, advance once, provided
   // neither the listener nor a filter change superseded that request.
@@ -848,7 +859,7 @@ export function PlaybackProvider({
     ],
   );
   return (
-    <PlaybackContext value={{ ...playback, previous }}>
+    <PlaybackContext value={{ ...playback, previous, cover }}>
       {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- Provider music streams do not supply caption tracks. */}
       <audio
         ref={playback.audio}
@@ -875,7 +886,9 @@ export function PlaybackProvider({
         onError={playback.failed}
       />
       <PlayingProviderContext value={playback.source}>
-        <RowPlaybackContext value={rowPlayback}>{children}</RowPlaybackContext>
+        <RowPlaybackContext value={rowPlayback}>
+          <PlayerCoverContext value={setCover}>{children}</PlayerCoverContext>
+        </RowPlaybackContext>
       </PlayingProviderContext>
     </PlaybackContext>
   );
@@ -1333,7 +1346,7 @@ export function Player({
       <TrackTransition trackId={track.track_id}>
         <div className="player-identity">
           <PlayerProviderLink link={preferred} preview={preview} />
-          <Cover track={track} className="player-cover" />
+          <Cover track={track} className="player-cover" player />
           <div ref={genreRef} id="playing" className="playing">
             <button
               type="button"

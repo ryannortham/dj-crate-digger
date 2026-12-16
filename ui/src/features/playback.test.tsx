@@ -13,10 +13,17 @@ import type { LibraryState } from "./library";
 import { readPlaybackSession } from "./playback-session";
 import {
   adjacentPlayableTrack,
+  PlayerBackdrop,
   PlaybackControls,
   PlaybackProvider,
 } from "./playback";
 import { Toaster, toast } from "@/components/ui/toast";
+
+vi.mock("./player-backdrop", () => ({
+  default: ({ playing }: { playing: boolean }) => (
+    <div data-testid="mesh" data-moving={playing} />
+  ),
+}));
 
 afterEach(() => {
   toast.close();
@@ -239,7 +246,7 @@ it("browser play is idempotent and pause cancels pending stream preparation", as
   vi.stubGlobal("fetch", fetch);
   const { container } = render(
     <PlaybackProvider track={preloadTrack(1)} autoplay={0}>
-      <div />
+      <PlayerBackdrop track={preloadTrack(1)} layout="bar" />
     </PlaybackProvider>,
   );
   const audio = container.querySelector("audio")!;
@@ -249,7 +256,11 @@ it("browser play is idempotent and pause cancels pending stream preparation", as
   Object.defineProperty(audio, "paused", { configurable: true, value: true });
   act(() => handlers.get("play")?.({ action: "play" }));
   expect(fetch).toHaveBeenCalledOnce();
+  // The relay has yet to answer and the audio element is still paused.
+  const mesh = await screen.findByTestId("mesh");
+  expect(mesh).toHaveAttribute("data-moving", "true");
   act(() => handlers.get("pause")?.({ action: "pause" }));
+  expect(mesh).toHaveAttribute("data-moving", "false");
   await act(async () =>
     finish(
       new Response(
