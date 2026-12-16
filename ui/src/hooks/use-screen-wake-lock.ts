@@ -30,13 +30,13 @@ export function useScreenWakeLock(active: boolean) {
       request = undefined;
     }
     function sync() {
-      if (document.visibilityState !== "visible") {
-        release();
-        return;
-      }
+      // Chromium can revoke the lock without delivering a hidden event.
+      // A return to the foreground must start a fresh request either way.
+      release();
+      if (document.visibilityState !== "visible") return;
       // The browser can deny a lock (e.g. battery saver). Respect that decision
       // until playback resumes or the app returns to the foreground.
-      request ??= navigator.wakeLock.request("screen").catch(() => null);
+      request = navigator.wakeLock.request("screen").catch(() => null);
     }
 
     sync();

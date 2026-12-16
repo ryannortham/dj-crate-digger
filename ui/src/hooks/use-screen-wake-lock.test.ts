@@ -50,6 +50,16 @@ it("holds one lock per visible playback interval and releases it on pause or unm
   await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(3));
 });
 
+it("reacquires on return even if the browser omitted the hidden event", async () => {
+  const { request, show } = setup();
+  const revoked = { released: true, release: vi.fn() };
+  request.mockResolvedValueOnce(revoked);
+  renderHook(() => useScreenWakeLock(true));
+  show("visible");
+  expect(request).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(revoked.release).toHaveBeenCalledOnce());
+});
+
 it("releases a late grant without releasing the newer lock", async () => {
   const { request, release, show } = setup();
   let grant!: (lock: { release: () => Promise<void> }) => void;
