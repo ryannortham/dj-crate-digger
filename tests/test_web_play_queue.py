@@ -193,6 +193,39 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     page.go_back()
     expect(player).to_be_hidden()
     expect(page.locator(".mobile-mini")).to_be_visible()
+
+    # The full-screen sheet should fade over the library with only a short lift.
+    page.emulate_media(reduced_motion="no-preference")
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-panel', '1200ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    page.locator(".mini-identity").tap()
+    for state in ("open", "closed"):
+        if state == "closed":
+            page.go_back()
+        sheet = page.locator(f'.now-playing-sheet[data-state="{state}"]')
+        midpoint = sheet.evaluate("""el => {
+            for (const animation of el.getAnimations()) {
+                animation.pause();
+                animation.currentTime = 600;
+            }
+            const point = [Number(getComputedStyle(el).opacity), el.getBoundingClientRect().top];
+            if (el.dataset.state === 'open')
+                for (const animation of el.getAnimations()) animation.finish();
+            return point;
+        }""")
+        assert midpoint == [0.5, 12]
+    page.go_forward()
+    opening = page.locator('.now-playing-sheet[data-state="open"]')
+    assert (
+        opening.evaluate("""el => el.getAnimations().find(a =>
+        a.transitionProperty === 'opacity').effect.getKeyframes()[0].opacity""")
+        == "0.5"
+    )
+    page.emulate_media(reduced_motion="reduce")
+    page.go_back()
+    expect(player).to_be_hidden()
     page.get_by_role("button", name="Dismiss player").tap()
     expect(page.locator(".mobile-mini")).to_have_count(0)
     expect(page.locator("#tracks")).to_be_visible()
