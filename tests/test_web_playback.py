@@ -409,7 +409,6 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
     page.set_viewport_size({"width": 390, "height": 900})
     page.get_by_role("button", name="Play Discovery 1", exact=True).click()
     page.get_by_role("button", name="Pause", exact=True).click()
-    page.locator(".mini-identity").click()
     check_phone_transport(page)
     restore = page.get_by_role("button", name="Enable sound", exact=True)
     expect(restore).to_be_visible()
@@ -566,6 +565,11 @@ def check_mobile_playback_icons(page):
 
     check_icon(row, "play")
     row.click()
+    player = page.get_by_role("dialog", name="Now playing", exact=True)
+    expect(player).to_be_visible()
+    check_icon(full, "loader-circle")
+    player.get_by_role("button", name="Close", exact=True).click()
+    expect(player).to_be_hidden()
     for button in (row, mini):
         check_icon(button, "loader-circle")
         expect(button).to_be_disabled()
@@ -657,6 +661,9 @@ def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
         "button", name="Play Discovery 12", exact=True
     ).dispatch_event("click")
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    page.get_by_role("dialog", name="Now playing", exact=True).get_by_role(
+        "button", name="Close", exact=True
+    ).click()
     expect(page.locator(".mini-identity")).to_contain_text("Discovery 12")
     assert len(pending) == 1 and "offset=12" in pending[0].request.url
     audio.evaluate("node => node.currentTime = node.duration - 0.1")

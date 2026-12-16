@@ -772,7 +772,11 @@ challenge stops the current preparation attempt; Retry and an explicit refresh c
 immediately. Successful preparation records source checks and pending sets; only completed digs
 appear in History. Ordinary reads stay cache-only.
 
-Listen contains the New and Reviewed tabs. On phones, tap the artwork to play or pause and the row to open Track details. The mini-player opens Now Playing, where Details and Queue are separate destinations. Track details stays on the recording you opened while playback changes. Use Back to return to the previous screen. The current list includes every eligible recording, with 50 rows loaded at a time.
+Listen contains the New and Reviewed tabs. On phones, tap Play on any track’s artwork to
+start or resume playback and open Now Playing full screen. Tapping Pause on the artwork
+keeps you on the current screen. Tap the track title to open Track details or the
+mini-player to reopen Now Playing.
+Track details stays on the recording you opened while playback changes. Use Back to return to the previous screen. The current list includes every eligible recording, with 50 rows loaded at a time.
 Pagination is not a recommendation cap. Reviewed tracks stay visible until a browser refresh.
 Click an active review icon again to clear the verdict. Freshness uses the latest dated tracklist appearance, not a guessed release date.
 

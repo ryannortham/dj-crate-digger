@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/sheet";
 import { GenreSelection } from "@/components/track-genre";
 import { Button } from "@/components/ui/button";
+import { ToastContainer } from "@/components/ui/toast";
 import {
   closePlayerPage,
   type usePlayerNavigation,
@@ -122,6 +123,7 @@ export function PlayerSheet({
             {picking && <GenreSelection key={picking} trackId={picking} />}
           </div>
         </ScreenTransition>
+        {navigation.page === "player" && <ToastContainer />}
       </SheetContent>
     </Sheet>
   );

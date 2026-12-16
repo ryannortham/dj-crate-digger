@@ -145,8 +145,11 @@ def check_playback_through_history(page, tracks):
         lambda route: route.fulfill(json={"items": [past], "total": 1}),
     )
     page.get_by_role("button", name="Play New track 2", exact=True).click()
+    player = page.get_by_role("dialog", name="Now playing", exact=True)
+    expect(player.locator("#playing strong")).to_have_text("New track 2")
     audio = page.locator("audio").element_handle()
     page.wait_for_function("audio => audio.currentTime > 0", arg=audio)
+    page.go_back()
     page.get_by_role("tab", name="History", exact=True).click()
     expect(page.locator(".dig-completion-sections")).to_have_count(0)
     entry = page.get_by_role("button", name="View last dig for Selector")

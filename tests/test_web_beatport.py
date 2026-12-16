@@ -93,8 +93,6 @@ def test_prepared_fallback_updates_brand_without_a_source_selector(browser_page)
     assert not calls
     page.get_by_role("button", name="Play this track", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
-    expect(page.get_by_role("dialog", name="Track details", exact=True)).to_be_visible()
-    page.locator("#inspector .mini-identity").click()
     player = page.get_by_role("dialog", name="Now playing", exact=True)
     active = player.get_by_role("link", name="Open in Beatport", exact=True)
     expect(active).to_have_attribute("href", track["links"][1]["url"])

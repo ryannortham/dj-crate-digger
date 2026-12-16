@@ -598,6 +598,7 @@ const PlaybackContext = createContext<
 const PlayingProviderContext = createContext<PlaybackState["source"]>(null);
 const RowPlaybackContext = createContext<{
   showCurrent: boolean;
+  onArtworkPlay?: () => void;
   trackId: number | undefined;
   playing: boolean;
   loading: boolean;
@@ -623,6 +624,7 @@ function useTrackPlayback(track: Track, onPlay: (id: number) => void) {
     toggle: () => {
       if (playing || (current && playback.showCurrent)) void playback.play();
       else onPlay(track.track_id);
+      if (!playing) playback.onArtworkPlay?.();
     },
   };
 }
@@ -707,6 +709,7 @@ export function TrackPlaybackButton({
 // the controls consuming it, without rendering the library on every time update.
 export function PlaybackProvider({
   onStarted,
+  onArtworkPlay,
   showCurrent = false,
   track,
   autoplay,
@@ -720,6 +723,7 @@ export function PlaybackProvider({
   track: Track | null;
   autoplay: number;
   onStarted?: () => void;
+  onArtworkPlay?: () => void;
   showCurrent?: boolean;
   onEnded?: () => void;
   continuation?: ReturnType<typeof usePlaybackActions>["continuation"];
@@ -777,6 +781,7 @@ export function PlaybackProvider({
   const rowPlayback = useMemo(
     () => ({
       showCurrent,
+      onArtworkPlay,
       trackId: playback.trackId,
       playing: playback.state.playing,
       loading: playback.state.loading,
@@ -784,6 +789,7 @@ export function PlaybackProvider({
     }),
     [
       showCurrent,
+      onArtworkPlay,
       playback.trackId,
       playback.state.playing,
       playback.state.loading,

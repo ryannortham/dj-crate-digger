@@ -240,15 +240,27 @@ function ToastList() {
   });
 }
 
+const ToastContainerContext =
+  React.createContext<React.RefCallback<HTMLDivElement> | null>(null);
+
+// Keep toast actions inside the active modal's focus and pointer boundary.
+function ToastContainer() {
+  const ref = React.useContext(ToastContainerContext);
+  return <div className="contents" ref={ref} />;
+}
+
 function Toaster({
   children,
   toastManager = toast,
   ...props
 }: ToastPrimitive.Provider.Props) {
+  const [container, setContainer] = React.useState<HTMLDivElement | null>(null);
   return (
     <ToastProvider toastManager={toastManager} {...props}>
-      {children}
-      <ToastPortal>
+      <ToastContainerContext value={setContainer}>
+        {children}
+      </ToastContainerContext>
+      <ToastPortal container={container ?? undefined}>
         <ToastViewport>
           <TooltipProvider>
             <ToastList />
@@ -264,6 +276,7 @@ const useToastManager = ToastPrimitive.useToastManager;
 
 export {
   Toaster,
+  ToastContainer,
   Toast,
   ToastAction,
   ToastClose,

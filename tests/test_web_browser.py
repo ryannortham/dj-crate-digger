@@ -233,23 +233,25 @@ def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
     expect(card.locator(".review-actions")).to_have_count(0)
     assert card.evaluate("node => node.scrollWidth <= node.clientWidth")
     assert card.bounding_box()["height"] <= 60
-    card.evaluate("node => window.relatedCard = node")
     card.get_by_role("button", name=f"Play {related['title']}", exact=True).click()
-    expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
-    expect(page.locator("#playing strong")).to_have_text(related["title"])
+    player = page.get_by_role("dialog", name="Now playing", exact=True)
+    expect(player.locator("#playing strong")).to_have_text(related["title"])
     page.wait_for_function("""() => {
         const audio = document.querySelector('audio');
         return audio.getAttribute('src') === '/api/tracks/2/playback'
             && !audio.paused && audio.currentTime > 0.2;
     }""")
     expect(page.locator(".audio-player")).not_to_contain_text("No listening link yet")
+    page.go_back()
+    expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
+    card.evaluate("node => window.relatedCard = node")
     card.get_by_role("button", name=f"Pause {related['title']}", exact=True).click()
     page.wait_for_function("document.querySelector('audio').paused")
+    assert page.evaluate("window.relatedCard === document.querySelector('.related-track')")
     card.get_by_role("button", name=f"Play {related['title']}", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
     expect(page.locator('.track-row.selected [data-track-id="1"]')).to_have_count(1)
-    assert page.evaluate("window.relatedCard === document.querySelector('.related-track')")
-    page.locator("#inspector .mini-identity").click()
+    expect(player).to_be_visible()
     page.locator("#compact-playback").get_by_role("button", name="Next track", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text(following["title"])
     page.wait_for_function("""() => {

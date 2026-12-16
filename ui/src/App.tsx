@@ -1549,6 +1549,7 @@ function Workspace({
   return (
     <PlaybackProvider
       showCurrent={mobile && showPlayer}
+      onArtworkPlay={mobile ? openPlayer : undefined}
       onStarted={() => {
         setStarted(true);
         setClosedPlayer(null);

@@ -106,7 +106,7 @@ def test_soundcloud_plays_seeks_pauses_and_switches_using_the_same_audio_element
     page.wait_for_function("document.querySelector('audio').currentTime > 0.1")
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     expect(page.locator("#playing")).not_to_contain_text("uploaded by")
-    page.locator(".mini-identity").click()
+    expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
     logo = page.locator('svg[data-provider-logo="soundcloud"]')
     expect(logo).to_have_attribute("fill", "currentColor")
     expect(logo).to_have_css("width", "24px")
@@ -187,20 +187,22 @@ def test_soundcloud_stream_failure_uses_error_toast_and_can_retry(browser_page):
     calls = local_hls(page)
     page.get_by_role("button", name=f"Play {track['title']}", exact=True).click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0.1")
-    height = page.locator(".player").bounding_box()["height"]
+    player = page.get_by_role("dialog", name="Now playing", exact=True)
+    height = player.locator(".audio-player").bounding_box()["height"]
     page.locator("audio").evaluate("audio => audio.dispatchEvent(new Event('error'))")
-    notification = page.locator('[data-slot="toast"][data-type="error"]')
+    notification = player.locator('[data-slot="toast"][data-type="error"]')
     expect(notification).to_have_count(1)
     expect(notification).to_contain_text("Playback stopped.")
     expect(notification.locator('[data-slot="toast-description"]')).to_be_visible()
     expect(notification.locator('[data-slot="toast-icon"]')).to_be_visible()
     assert notification.bounding_box()["width"] <= 390
     expect(page.locator(".playback-status")).to_have_count(0)
-    assert page.locator(".player").bounding_box()["height"] == height
+    assert player.locator(".audio-player").bounding_box()["height"] == height
     # The shared toast action reconnects the same selected recording.
     notification.locator('[data-slot="toast-action"]').click()
     page.wait_for_function(
         "document.querySelector('audio').currentTime > 0.1 && !document.querySelector('audio').paused"
     )
     expect(notification).to_have_count(0)
+    expect(player).to_be_visible()
     assert sum(request.method == "POST" for request in calls) == 2
