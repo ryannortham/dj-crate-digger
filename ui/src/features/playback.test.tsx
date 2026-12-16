@@ -154,7 +154,10 @@ function renderPlayer() {
     artist: "Producer",
     links: [{ provider: "tidal", url: "https://tidal.com/track/1" }],
   } as Track;
-  const library = { tracks: [track], selected: track } as LibraryState;
+  const library = {
+    playbackTracks: [track],
+    playbackTrack: track,
+  } as LibraryState;
   const workspaceRender = vi.fn();
   function WorkspaceContent() {
     workspaceRender();
@@ -451,7 +454,9 @@ it("walks the actual listening history without adding duplicate entries on resum
     <TooltipProvider>
       <PlaybackProvider track={selected} autoplay={0} onPrevious={onPrevious}>
         <PlaybackControls
-          library={{ tracks, selected } as LibraryState}
+          library={
+            { playbackTracks: tracks, playbackTrack: selected } as LibraryState
+          }
           navigate={vi.fn()}
         />
       </PlaybackProvider>

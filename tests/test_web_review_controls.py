@@ -370,11 +370,26 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     bounds = play.bounding_box()
     assert bounds["width"] == bounds["height"] >= 44
     assert bounds == sheet.locator("#detail-heading .cover-card-artwork").bounding_box()
+    artist = sheet.locator("#detail-heading p").bounding_box()
+    assert artist["x"] >= bounds["x"] + bounds["width"]
+    assert artist["y"] < bounds["y"] + bounds["height"]
     expect(play.locator(".track-play")).to_be_visible()
     assert play.evaluate(overlay) == listen_style
     assert audio.evaluate("node => node.paused && node.src") == original
+    page.emulate_media(reduced_motion="no-preference")
+    sheet.evaluate("""node => {
+        window.exiting = [];
+        new MutationObserver(() => {
+            if (node.dataset.state === 'closed') {
+                window.exiting.push([node.dataset.playerPage,
+                    node.querySelector('#detail-heading h2')?.textContent]);
+            }
+        }).observe(node, {attributes: true, attributeFilter: ['data-state']});
+    }""")
     page.locator("#close-detail").click()
     expect(page.locator('[data-track-id="2"]')).to_be_focused()
+    assert page.evaluate("window.exiting") == [["details", "Track 2"]]
+    page.emulate_media(reduced_motion="reduce")
     row.get_by_role("button", name="Track details: Track 2", exact=True).tap()
     play.tap()
     expect(sheet).to_be_visible()
@@ -391,6 +406,15 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     page.locator('[data-track-id="1"]').click()
     expect(page.locator("#inspector")).to_have_attribute("aria-modal", "true")
     assert page.locator("[data-aria-hidden=true]").count() > 0
+    for width, height in [(932, 430), (1024, 768), (1440, 1000)]:
+        page.set_viewport_size({"width": width, "height": height})
+        expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
+        assert audio.evaluate("node => node === document.querySelector('audio')")
+    page.locator('.track-select[data-track-id="2"]').click()
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(sheet.locator("#detail-heading h2")).to_have_text("Track 2")
+    assert audio.evaluate("node => node === document.querySelector('audio')")
     page.set_viewport_size({"width": 1440, "height": 1000})
     expect(page.locator("#inspector")).not_to_have_attribute("aria-modal", "true")
     assert page.locator("[inert]").count() == 0

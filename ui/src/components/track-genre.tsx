@@ -1,5 +1,10 @@
+import { useTrackDetail } from "@/hooks/use-track-detail";
 import { useMobile } from "@/hooks/use-mobile";
-import { usePhoneLayer } from "@/hooks/use-phone-navigation";
+import {
+  openPlayerPage,
+  closePlayerPage,
+  pageState,
+} from "@/hooks/use-phone-navigation";
 import { MobilePanel, SearchField } from "@/components/screen";
 import { InputGroupInput } from "@/components/ui/input-group";
 import { Button } from "@/components/ui/button";
@@ -84,12 +89,27 @@ function useGenreOptions(trackId: number, open: boolean) {
   return { saving, save, catalogue, buckets };
 }
 
-export function GenreSelection({ trackId, genre }: GenreProps) {
-  const [, pick] = usePhoneLayer("genre");
+export function GenreSelection({ trackId }: { trackId: number }) {
+  // A song ending while the picker is open must not redirect the edit.
+  const track = useTrackDetail(trackId);
+  const genre = track.data?.primary_genre;
   const { saving, save, catalogue, buckets } = useGenreOptions(trackId, true);
   const [term, setTerm] = useState("");
+  if (!genre)
+    return (
+      <p className="px-4" role="status">
+        {track.isPending
+          ? "Loading genre…"
+          : "Genre unavailable. Close and try again."}
+      </p>
+    );
+  const current = genre.id;
   async function selectGenre(id: number) {
-    if (id === genre.id || (await save(String(id)))) pick();
+    if (
+      (id === current || (await save(String(id)))) &&
+      pageState()?.player?.genreTrack === trackId
+    )
+      closePlayerPage();
   }
   const matching = buckets.filter((bucket) =>
     bucket.name.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()),
@@ -116,12 +136,12 @@ export function GenreSelection({ trackId, genre }: GenreProps) {
               key={bucket.id}
               variant="ghost"
               className="min-h-12 h-auto w-full justify-between px-0 has-[>svg]:px-0 rounded-none"
-              aria-pressed={bucket.id === genre.id}
+              aria-pressed={bucket.id === current}
               disabled={saving}
               onClick={() => void selectGenre(bucket.id)}
             >
               <GenreTag className="shrink">{bucket.name}</GenreTag>
-              {bucket.id === genre.id && (
+              {bucket.id === current && (
                 <Check aria-hidden className="size-5 text-primary" />
               )}
             </Button>
@@ -143,7 +163,6 @@ export function GenreSelection({ trackId, genre }: GenreProps) {
 
 function GenrePicker({ trackId, genre }: GenreProps) {
   const mobile = useMobile();
-  const [, pick] = usePhoneLayer("genre");
   const [open, setOpen] = useState(false);
   const { saving, save, catalogue, buckets } = useGenreOptions(trackId, open);
   if (mobile)
@@ -151,7 +170,7 @@ function GenrePicker({ trackId, genre }: GenreProps) {
       <Button
         variant="ghost"
         className="genre-action"
-        onClick={() => pick(String(trackId))}
+        onClick={() => openPlayerPage("genre", trackId)}
         aria-label={`Edit genre: ${genre.label}`}
       >
         <GenreTag>{genre.label}</GenreTag>
@@ -222,9 +241,7 @@ export function TrackGenre({
             (!owned && genre.basis !== "collection" ? (
               <GenrePicker trackId={trackId} genre={genre} />
             ) : (
-              <GenreTag className="motion-safe:animate-in motion-safe:fade-in duration-(--motion-content) ease-(--ease-standard)">
-                {genre.label}
-              </GenreTag>
+              <GenreTag>{genre.label}</GenreTag>
             ))}
         </div>
       </CollapsibleContent>

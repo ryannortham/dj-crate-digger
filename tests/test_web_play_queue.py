@@ -155,9 +155,34 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(drawer).to_be_hidden()
     expect(player).to_be_visible()
     expect(player.get_by_role("button", name="Play queue", exact=True)).to_be_focused()
+    # An interrupted transition must leave the sheet and its viewport in place.
+    page.emulate_media(reduced_motion="no-preference")
+    page.evaluate("""() => {
+        window.sheet = document.querySelector('#inspector');
+        window.viewport = document.querySelector('#sheet-detail [data-slot=scroll-area-viewport]');
+        document.documentElement.style.setProperty('--motion-content', '1500ms');
+    }""")
+    player.get_by_role("button", name="Play queue", exact=True).tap()
+    expect(drawer).to_be_visible()
+    page.wait_for_function("document.getAnimations().some(a => a.animationName === 'player-in')")
+    assert page.evaluate("""() => {
+        const animations = document.getAnimations();
+        return animations.some(a => a.animationName === 'player-in' &&
+            a.effect.getTiming().duration === 1500) &&
+            !animations.some(a => a.effect.pseudoElement?.includes('workspace'));
+    }""")
+    page.go_back()
+    expect(player).to_be_visible()
+    page.wait_for_function("!document.activeViewTransition")
+    assert page.evaluate("""() => window.sheet === document.querySelector('#inspector') &&
+        window.viewport === document.querySelector('#sheet-detail [data-slot=scroll-area-viewport]')""")
+    page.evaluate("document.documentElement.style.removeProperty('--motion-content')")
+    page.emulate_media(reduced_motion="reduce")
     player.get_by_role("button", name="Track details", exact=True).tap()
     details = page.get_by_role("dialog", name="Track details", exact=True)
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
+    assert page.evaluate("""() => !document.activeViewTransition &&
+        window.viewport === document.querySelector('#sheet-detail [data-slot=scroll-area-viewport]')""")
     audio.evaluate("node => node.dispatchEvent(new Event('ended'))")
     expect(details.locator(".mini-identity")).to_have_accessible_name("Now playing: Discovery 2")
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")

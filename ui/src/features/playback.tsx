@@ -974,7 +974,7 @@ export function PlaybackControls({
   navigate: (direction: -1 | 1) => void;
 }) {
   const playback = useContext(PlaybackContext);
-  const { preview } = usePlayerLink(library.selected);
+  const { preview } = usePlayerLink(library.playbackTrack);
   if (!playback) throw new Error("Playback controls require PlaybackProvider");
   const state = playback.state;
   return (
@@ -987,7 +987,7 @@ export function PlaybackControls({
         {playback.source?.label ||
           playback.sources[0]?.label ||
           playback.sources[0]?.provider}{" "}
-        · {library.selected?.title}
+        · {library.playbackTrack?.title}
       </span>
       <Transport
         preview={preview}
@@ -997,8 +997,8 @@ export function PlaybackControls({
         play={playback.available ? () => void playback.play() : undefined}
         next={
           adjacentPlayableTrack(
-            library.tracks,
-            library.selected?.track_id,
+            library.playbackTracks,
+            library.playbackTrack?.track_id,
             1,
             library.playbackIncludesReviewed,
           )
@@ -1082,10 +1082,10 @@ export function PlaybackQueue({
 }) {
   const playback = useContext(PlaybackContext);
   return (
-    library.selected && (
+    library.playbackTrack && (
       <QueueList
-        tracks={library.tracks}
-        current={library.selected}
+        tracks={library.playbackTracks}
+        current={library.playbackTrack}
         previous={playback?.previousPlayed}
         includeReviewed={library.playbackIncludesReviewed}
         onSelect={onSelect}
@@ -1094,50 +1094,148 @@ export function PlaybackQueue({
   );
 }
 
+// All entry points request playback through the same session. Transport
+// commands keep its ordering and never steal an explicit inspection.
+export function usePlaybackActions(library: LibraryState) {
+  const [autoplay, setAutoplay] = useState(0);
+  function start() {
+    setAutoplay((value) => value + 1);
+  }
+  const { playbackTracks, playbackTrack, playbackIncludesReviewed } = library;
+  function adjacent(direction: -1 | 1) {
+    return adjacentPlayableTrack(
+      playbackTracks,
+      playbackTrack?.track_id,
+      direction,
+      playbackIncludesReviewed,
+    );
+  }
+  function selectPlaybackTrack(track: Track) {
+    const present = playbackTracks.some(
+      (item) => item.track_id === track.track_id,
+    );
+    if (library.playingRelated || !present)
+      library.playRelated(
+        track,
+        present ? playbackTracks : [track, ...playbackTracks],
+      );
+    else library.playTrack(track.track_id, "transport");
+    start();
+  }
+  function playInspected(track: Track) {
+    const listed = library.tracks.some(
+      (item) => item.track_id === track.track_id,
+    );
+    if (
+      listed &&
+      library.contextView !== "queue" &&
+      library.contextView !== "reviewed"
+    )
+      library.playHistory(track, library.tracks, "details");
+    else if (playbackTracks.some((item) => item.track_id === track.track_id))
+      return selectPlaybackTrack(track);
+    else if (listed) library.playTrack(track.track_id, "transport");
+    else library.playRelated(track, [track]);
+    start();
+  }
+  return {
+    autoplay,
+    nextTrack: adjacent(1),
+    selectPlaybackTrack,
+    playInspected,
+    navigatePlayback: (direction: -1 | 1) => {
+      const track = adjacent(direction);
+      if (track) selectPlaybackTrack(track);
+    },
+    playTrack: (id: number) => {
+      library.playTrack(id);
+      start();
+    },
+    playHistory: (track: Track, items: Track[]) => {
+      library.playHistory(track, items);
+      start();
+    },
+    playRelated: (track: Track, items: Track[]) => {
+      library.playRelated(track, items);
+      start();
+    },
+  };
+}
+
+type PlayerProps = {
+  library: LibraryState;
+  navigate: (direction: -1 | 1) => void;
+};
+
+function TransportControls({ library, navigate }: PlayerProps) {
+  return library.playbackTrack && isPlayable(library.playbackTrack) ? (
+    <PlaybackControls library={library} navigate={navigate} />
+  ) : null;
+}
+
+export function MiniPlayback({
+  library,
+  navigate,
+  onTrack,
+  onDismiss,
+}: PlayerProps & {
+  onTrack: () => void;
+  onDismiss?: () => void;
+}) {
+  const playback = useContext(PlaybackContext);
+  const track = library.playbackTrack;
+  const { preview } = usePlayerLink(track);
+  return (
+    track && (
+      <MiniPlayer
+        track={track}
+        preview={preview}
+        onOpen={onTrack}
+        onDismiss={onDismiss}
+        state={playback?.state}
+      >
+        <TransportControls library={library} navigate={navigate} />
+      </MiniPlayer>
+    )
+  );
+}
+
 export function Player({
   library,
   navigate,
-  compact = false,
-  mini = false,
-  onQueueSelect,
-  onDismiss,
-  onTrack,
-  onPerson,
-}: {
-  library: LibraryState;
-  navigate: (direction: -1 | 1) => void;
-  compact?: boolean;
-  mini?: boolean;
-  onDismiss?: () => void;
-  onQueueSelect?: (track: Track) => void;
-  onTrack?: (track: Track) => void;
-  onPerson?: (id: number) => void;
+  desktop,
+}: PlayerProps & {
+  desktop?: {
+    onQueueSelect: (track: Track) => void;
+    onTrack: (track: Track) => void;
+    onPerson: (id: number) => void;
+  };
 }) {
   const playback = useContext(PlaybackContext);
-  const track = library.selected;
+  const track = library.playbackTrack;
   const genreRef = useVisibleGenre<HTMLDivElement>(track);
   const { link: preferred, preview } = usePlayerLink(track);
   if (!track) return null;
   function playerContext(track: Track) {
     const detail =
-      library.detail.data?.track_id === track.track_id
-        ? library.detail.data
+      library.playbackDetail.data?.track_id === track.track_id
+        ? library.playbackDetail.data
         : undefined;
     const owned = track.owned || detail?.owned;
     const collectionLabel = `Added to rekordbox: ${dateLabel(track.date_added ?? detail?.date_added)}`;
     return { detail, owned, collectionLabel };
   }
   const { detail, owned, collectionLabel } = playerContext(track);
-  const queue = !compact && (
+  const queue = desktop && (
     <PlayQueue
       previous={playback?.previousPlayed}
-      tracks={library.tracks}
+      tracks={library.playbackTracks}
       current={track}
       includeReviewed={library.playbackIncludesReviewed}
-      onSelect={onQueueSelect}
+      onSelect={desktop.onQueueSelect}
     />
   );
-  const volume = !compact && playback && (
+  const volume = desktop && playback && (
     <VolumeControl playback={playback} available={isPlayable(track)} />
   );
   const renderPlayerTools = () => (
@@ -1168,18 +1266,14 @@ export function Player({
             </Hint>
           </div>
         ) : (
-          <ReviewActions library={library} track={track} labelled={compact} />
+          <ReviewActions library={library} track={track} labelled={!desktop} />
         )}
       </div>
     </div>
   );
-  const renderTransport = () =>
-    isPlayable(track) ? (
-      <PlaybackControls library={library} navigate={navigate} />
-    ) : null;
   const renderPlayback = () => (
     <div className="player-centre" id="compact-playback">
-      {renderTransport()}
+      <TransportControls library={library} navigate={navigate} />
       {!track.links?.length && (
         <span
           id="player-link"
@@ -1190,43 +1284,35 @@ export function Player({
       )}
     </div>
   );
-  const renderIdentity = () => (
-    <TrackTransition trackId={track.track_id}>
-      <div className="player-identity">
-        <PlayerProviderLink link={preferred} preview={preview} />
-        <Cover track={track} className="player-cover" />
-        <div ref={genreRef} id="playing" className="playing">
-          <button
-            type="button"
-            className="block w-full min-w-0 text-left hover:underline focus-visible:underline"
-            disabled={!onTrack}
-            onClick={() => onTrack?.(track)}
-          >
-            <strong>{track.title}</strong>
-          </button>
-          <div className="flex min-w-0 items-baseline gap-1">
-            <ArtistLinks track={track} detail={detail} onPerson={onPerson} />
+  const renderIdentity = () =>
+    desktop && (
+      <TrackTransition trackId={track.track_id}>
+        <div className="player-identity">
+          <PlayerProviderLink link={preferred} preview={preview} />
+          <Cover track={track} className="player-cover" />
+          <div ref={genreRef} id="playing" className="playing">
+            <button
+              type="button"
+              className="block w-full min-w-0 text-left hover:underline focus-visible:underline"
+              onClick={() => desktop.onTrack(track)}
+            >
+              <strong>{track.title}</strong>
+            </button>
+            <div className="flex min-w-0 items-baseline gap-1">
+              <ArtistLinks
+                track={track}
+                detail={detail}
+                onPerson={desktop.onPerson}
+              />
+            </div>
           </div>
         </div>
-      </div>
-    </TrackTransition>
-  );
-  if (mini)
-    return (
-      <MiniPlayer
-        track={track}
-        preview={preview}
-        onOpen={() => onTrack?.(track)}
-        onDismiss={onDismiss}
-        state={playback?.state}
-      >
-        {renderTransport()}
-      </MiniPlayer>
+      </TrackTransition>
     );
   return (
-    <div className={`player-content ${compact ? "player-sheet" : ""}`}>
-      {!compact && renderIdentity()}
-      {compact &&
+    <div className={`player-content ${desktop ? "" : "player-sheet"}`}>
+      {renderIdentity()}
+      {!desktop &&
         playback?.available &&
         (playback.sound.muted || playback.sound.volume === 0) && (
           <Button

@@ -2415,6 +2415,35 @@ main:has(#workspace[data-view="dig"]) {
   animation: screen-in var(--motion-content) var(--ease-standard) both;
   mix-blend-mode: normal;
 }
+/* Keep the sheet chrome and the workspace out of player page changes. */
+::view-transition-group(player) {
+  animation: none;
+  overflow: clip;
+}
+::view-transition-old(player),
+::view-transition-new(player) {
+  mix-blend-mode: normal;
+  animation: player-in var(--motion-content) var(--ease-standard) both;
+}
+::view-transition-old(player) {
+  animation-name: player-out;
+}
+::view-transition-new(.player-back),
+::view-transition-old(.player-back) {
+  --player-offset: -24px;
+}
+@keyframes player-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--player-offset, 24px));
+  }
+}
+@keyframes player-out {
+  to {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--player-offset, 24px)));
+  }
+}
 .track-transition {
   position: relative;
   min-width: 0;

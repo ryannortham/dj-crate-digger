@@ -13,7 +13,7 @@ import { PhoneTrackRow } from "@/components/library-track-row";
 import { useOpenTrack } from "@/components/workspace-panel";
 import {
   pushTab,
-  usePhoneLayer,
+  useTransitionedPhoneLayer,
   useTabBack,
 } from "@/hooks/use-phone-navigation";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
@@ -760,19 +760,6 @@ function historyLocation(): HistoryLocation | null {
   const state = history.state as { digHistory?: HistoryLocation } | null;
   return state?.digHistory ?? null;
 }
-function useTransitionedPhoneLayer(key: string) {
-  const [layer, setLayer] = usePhoneLayer(key);
-  const [committed, setCommitted] = useState(layer);
-  const commit = useScreenTransition(committed, setCommitted);
-  useEffect(() => {
-    if (layer === committed) return;
-    // Leave popstate/external-store commits before starting a ViewTransition.
-    const frame = requestAnimationFrame(() => commit(layer));
-    return () => cancelAnimationFrame(frame);
-  }, [layer, committed, commit]);
-  return [committed, setLayer] as const;
-}
-
 function RecentSearches({
   onEmpty,
   source,

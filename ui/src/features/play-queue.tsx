@@ -3,7 +3,7 @@ import { MobileListRow } from "@/components/mobile-list-row";
 import { Cover } from "@/components/artwork";
 import { useMobile } from "@/hooks/use-mobile";
 import { SidebarDrawer } from "@/components/ui/sidebar-drawer";
-import { usePhoneLayer } from "@/hooks/use-phone-navigation";
+import { openPlayerPage } from "@/hooks/use-phone-navigation";
 import { Info, ListMusic } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackIdentity, TrackTitle } from "@/components/track-title";
@@ -103,7 +103,6 @@ export function PhonePlayerNavigation({
 }: {
   onDetails: () => void;
 }) {
-  const [, changeQueue] = usePhoneLayer("queue");
   return (
     <div className="player-navigation">
       <Button variant="ghost" aria-label="Track details" onClick={onDetails}>
@@ -112,7 +111,7 @@ export function PhonePlayerNavigation({
       <Button
         variant="ghost"
         aria-label="Play queue"
-        onClick={() => changeQueue("open")}
+        onClick={() => openPlayerPage("queue")}
       >
         <ListMusic /> Queue
       </Button>

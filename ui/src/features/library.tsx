@@ -1,3 +1,4 @@
+import { useTrackDetail } from "@/hooks/use-track-detail";
 import { MobilePanel } from "@/components/screen";
 import { LoadingTransition } from "@/components/loading-transition";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
@@ -272,44 +273,16 @@ function usePlaybackTracks(
     playingRelated: lostPlaybackContext || (selection?.related ?? false),
   };
 }
-function useInspectedTrack(
-  browsing: Track | null,
-  tracks: Track[],
-  playback: { tracks: Track[] } | null,
-  inspectedId?: number,
-) {
-  // A phone detail page belongs to its history entry. Playback can move
-  // independently, including while an artist profile is above that entry.
-  const selectedId = inspectedId ?? browsing?.track_id ?? null;
-  const detail = useQuery({
-    queryKey: ["track", selectedId],
-    queryFn: () => api<Track>(`/api/tracks/${selectedId}`),
-    enabled: selectedId != null,
-    refetchInterval: (query) =>
-      query.state.data?.primary_genre ? false : 5000,
-  });
-  const selected =
-    inspectedId == null || browsing?.track_id === inspectedId
-      ? browsing
-      : (tracks.find((item) => item.track_id === inspectedId) ??
-        playback?.tracks.find((item) => item.track_id === inspectedId) ??
-        detail.data ??
-        null);
-  return { selected, detail };
-}
-
-export function useLibrary(view: View, inspectedId?: number) {
+export function useLibrary(view: View) {
   const mobile = useMobile();
   const [savedPlayback] = useState(readPlaybackSession);
-  const restoredTrack = useQuery({
-    queryKey: ["track", savedPlayback?.trackId ?? null],
-    queryFn: () => api<Track>(`/api/tracks/${savedPlayback!.trackId}`),
-    enabled: savedPlayback != null,
-    retry: false,
-  });
-  const [selection, setSelection] = useState<Track | null>(
-    () => readLibraryLocation(view).selected ?? null,
-  );
+  const restoredTrack = useTrackDetail(savedPlayback?.trackId);
+  // A transport command follows the queue until the listener inspects a
+  // recording. Keep this choice with the selection across layout changes.
+  const [{ track: selection, pinned }, setSelection] = useState(() => ({
+    track: readLibraryLocation(view).selected ?? null,
+    pinned: false,
+  }));
   const [reveal, setReveal] = useState<{
     track: Track;
     view: "queue" | "reviewed";
@@ -371,17 +344,13 @@ export function useLibrary(view: View, inspectedId?: number) {
   }, [view, query.data, query.isFetching, genre]);
   const records = useRef(tracks);
   records.current = tracks;
-  const browsing = selectedTrack(
+  const selected = selectedTrack(
     tracks,
     selection,
     view === "queue" ? query.data?.hidden : undefined,
   );
-  const { selected, detail } = useInspectedTrack(
-    browsing,
-    tracks,
-    playbackSelection,
-    inspectedId,
-  );
+  const detail = useTrackDetail(selected?.track_id, true);
+  const playbackDetail = useTrackDetail(playbackSelection?.track.track_id);
   useEffect(() => {
     if (view === "people") {
       const previous = readLibraryLocation("people").selected;
@@ -396,7 +365,12 @@ export function useLibrary(view: View, inspectedId?: number) {
   useEffect(() => {
     if (!listening) return;
     const saved = readLibraryLocation(view).selected;
-    if (saved) setSelection(saved);
+    if (saved)
+      setSelection((current) =>
+        current.track?.track_id === saved.track_id
+          ? current
+          : { track: saved, pinned: true },
+      );
   }, [view, listening]);
   useEffect(() => {
     if (!listening) return;
@@ -406,7 +380,7 @@ export function useLibrary(view: View, inspectedId?: number) {
     if (savedPlayback && restoredTrack.isPending) return;
     const restored = restoredTrack.data;
     if (restored && !playbackSelection) {
-      if (!selection) setSelection(restored);
+      if (!selection) setSelection({ track: restored, pinned: false });
       setPlaybackSelection({
         track: { ...restored, links: restored.links ?? restored.facts?.links },
         tracks: [restored],
@@ -416,7 +390,7 @@ export function useLibrary(view: View, inspectedId?: number) {
     }
     const first = query.data?.items[0];
     if (!first) return;
-    if (!selection) setSelection(first);
+    if (!selection) setSelection({ track: first, pinned: false });
     if (!playbackSelection)
       setPlaybackSelection({
         track: first,
@@ -431,18 +405,25 @@ export function useLibrary(view: View, inspectedId?: number) {
     restoredTrack.isPending,
     restoredTrack.data,
   ]);
-  const select = (id: number | null) => {
-    const track = tracks.find((track) => track.track_id === id) ?? null;
-    setSelection(track);
-    if (listening) {
-      saveLibraryLocation(listView, { selected: track, sections: undefined });
-      setHistory([]);
-    }
+  function inspect(track: Track, items?: Track[]) {
+    if (items) setHistory(items);
+    setSelection({ track, pinned: true });
+    saveLibraryLocation(view, { selected: track, sections: undefined });
+  }
+  const select = (id: number) => {
+    const track = tracks.find((track) => track.track_id === id);
+    if (track) inspect(track);
   };
-  const playTrack = (id: number) => {
+  const playTrack = (id: number, source: "list" | "transport" = "list") => {
     const track = tracks.find((track) => track.track_id === id);
     if (!track) return;
-    if (!inspectedId) select(id);
+    if (source === "list" || !pinned) {
+      setSelection({ track, pinned: false });
+      if (listening) {
+        saveLibraryLocation(listView, { selected: track, sections: undefined });
+        setHistory([]);
+      }
+    }
     setPlaybackSelection({
       track,
       tracks,
@@ -452,12 +433,6 @@ export function useLibrary(view: View, inspectedId?: number) {
         : playbackSelection?.includeReviewed,
     });
   };
-  const playbackDetail = useQuery({
-    queryKey: ["track", playbackSelection?.track.track_id ?? null],
-    queryFn: () =>
-      api<Track>(`/api/tracks/${playbackSelection!.track.track_id}`),
-    enabled: playbackSelection != null,
-  });
   const prefetch = useCallback(
     (target: View) => {
       if (target !== view && (target === "queue" || target === "reviewed"))
@@ -564,7 +539,9 @@ export function useLibrary(view: View, inspectedId?: number) {
                 }
               : profile(data),
         );
-        setSelection((item) => (item ? change(item) : item));
+        setSelection((item) =>
+          item.track ? { ...item, track: change(item.track) } : item,
+        );
         setPlaybackSelection((item) =>
           item
             ? {
@@ -721,21 +698,21 @@ export function useLibrary(view: View, inspectedId?: number) {
     select,
     revealTrack: (track: Track, target: "queue" | "reviewed") => {
       saveLibraryLocation(target, { selected: track, sections: undefined });
-      setSelection(track);
+      setSelection({ track, pinned: true });
       setReveal({ track, view: target });
     },
     playTrack,
     review,
     pending,
     uncertain,
-    inspectHistory: (track: Track, items: Track[]) => {
+    inspect,
+    playHistory: (
+      track: Track,
+      items: Track[],
+      source: "list" | "details" = "list",
+    ) => {
       setHistory(items);
-      setSelection(track);
-      saveLibraryLocation(view, { selected: track, sections: undefined });
-    },
-    playHistory: (track: Track, items: Track[]) => {
-      setHistory(items);
-      setSelection(track);
+      setSelection({ track, pinned: source === "details" });
       setPlaybackSelection({
         track,
         tracks: items,
@@ -1131,105 +1108,41 @@ function DetailHeadingSkeleton() {
   );
 }
 
-export function Inspector({
-  section = "all",
-  onPlayTrack,
-  onPlayingTrack,
-  library,
+export function TrackHeading({
+  track,
+  detail,
   onPerson,
-  play,
+  onPlayingTrack,
+  onPlayTrack,
+  error,
+  children,
 }: {
-  library: LibraryState;
+  track: Track;
+  detail?: Track;
+  error?: Error | null;
   onPerson: (id: number) => void;
-  play: (track: Track, tracks: Track[]) => void;
-  section?: "all" | "heading" | "card" | "facts";
-  onPlayTrack?: () => void;
   onPlayingTrack?: (track: Track) => void;
+  onPlayTrack?: () => void;
+  children?: React.ReactNode;
 }) {
-  const incoming = useMemo(
-    () => ({
-      track: library.selected,
-      data: library.detail.data,
-      error: library.detail.data ? null : library.detail.error,
-    }),
-    [library.selected, library.detail.data, library.detail.error],
-  );
-  const [settled, setSettled] = useState(incoming);
-  if (!library.detail.isPending && settled !== incoming) setSettled(incoming);
-  // Keep the previous title, artwork and facts together until the next response
-  // is complete. A loading skeleton between them creates two visible swaps.
-  const shown =
-    (section === "all" || section === "facts") &&
-    library.detail.isPending &&
-    settled.data
-      ? settled
-      : incoming;
-  const track = shown.track;
   const { link: playerLink, preview } = usePlayerLink(
     onPlayingTrack ? track : null,
   );
-  if (!track)
-    return (library.listPending || library.tracks?.length) && !library.error ? (
-      <div id="detail" aria-busy="true">
-        <TrackTransition trackId="pending" resetScroll>
-          <div className="detail-display" inert>
-            {section !== "facts" && <DetailHeadingSkeleton />}
-            <div
-              id="detail-content"
-              className="detail-content mt-7 space-y-7"
-              aria-busy="true"
-            >
-              <DetailLoading />
-            </div>
-          </div>
-        </TrackTransition>
-      </div>
-    ) : null;
-  function trackContext(track: Track) {
-    const detail = shown.data,
-      facts = detail?.facts || {},
-      appearances = (detail?.appearances ?? []).filter(
-        (item) => item.kind === "set",
-      );
-    const providerLinks = ["tidal", "beatport", "soundcloud"].flatMap(
-      (provider) => {
-        const link = [
-          ...(detail?.links ?? []),
-          ...(facts.links ?? []),
-          ...(track.links ?? []),
-        ].find((link) => link.provider === provider && link.url);
-        return link ? [link] : [];
-      },
-    );
-    return { detail, facts, appearances, providerLinks };
-  }
-  const { detail, facts, appearances, providerLinks } = trackContext(track);
-  function trackCredits() {
-    type CreditPerson = Pick<Person, "person_id" | "name" | "artwork">;
-    const credits = new Map<
-      number,
-      { person: CreditPerson; roles: Set<string> }
-    >();
-    const addCredit = (person: CreditPerson, role: string) => {
-      if (person.person_id == null) return;
-      let credit = credits.get(person.person_id);
-      if (!credit) {
-        credit = { person, roles: new Set() };
-        credits.set(person.person_id, credit);
-      }
-      credit.roles.add(role);
-    };
-    for (const credit of facts.credits ?? []) addCredit(credit, credit.role);
-    for (const appearance of appearances)
-      for (const person of appearance.curator_people ?? [])
-        addCredit(person, "selector");
-    return credits;
-  }
-  const credits = trackCredits();
+  const facts = detail?.facts ?? {};
+  const providerLinks = ["tidal", "beatport", "soundcloud"].flatMap(
+    (provider) => {
+      const link = [
+        ...(detail?.links ?? []),
+        ...(facts.links ?? []),
+        ...(track.links ?? []),
+      ].find((link) => link.provider === provider && link.url);
+      return link ? [link] : [];
+    },
+  );
   const renderProviderLinks = () => (
     <div className="detail-providers mb-2 flex min-h-9 items-center">
       {playerLink && <PlayerProviderLink link={playerLink} preview={preview} />}
-      {!detail && !shown.error && section !== "card" ? (
+      {!detail && !error && !onPlayTrack ? (
         <ListLoading inline label="Loading providers" />
       ) : providerLinks.length ? (
         <nav
@@ -1266,16 +1179,150 @@ export function Inspector({
       <DownloadShortcut
         track={{ ...track, review: detail?.review ?? track.review }}
       />
-      {section === "all" &&
-        track.track_id !== library.playbackTrack?.track_id &&
-        !track.owned &&
-        !detail?.owned && (
-          <div className="ml-auto">
-            <ReviewActions track={track} library={library} />
-          </div>
-        )}
+      {children}
     </div>
   );
+  const identity = (
+    <>
+      <h2>
+        {onPlayingTrack ? (
+          <button type="button" onClick={() => onPlayingTrack(track)}>
+            <strong>{track.title}</strong>
+          </button>
+        ) : (
+          track.title
+        )}
+      </h2>
+      <p className="text-muted-foreground">
+        <ArtistLinks track={track} detail={detail} onPerson={onPerson} />
+      </p>
+    </>
+  );
+  const genre = (
+    <TrackGenre
+      key={track.track_id}
+      trackId={track.track_id}
+      owned={!!(track.owned || detail?.owned)}
+      genre={detail ? detail.primary_genre : track.primary_genre}
+    />
+  );
+  if (onPlayTrack) {
+    const playable = isPlayable(track);
+    return (
+      <MediaCard
+        id="detail-heading"
+        layout="cover"
+        data-size="featured"
+        artwork={
+          <>
+            <PlayingArtwork track={track} />
+            {playable && (
+              <TrackPlaybackButton
+                track={track}
+                position={0}
+                subject="this track"
+                onPlay={onPlayTrack}
+              />
+            )}
+          </>
+        }
+        identity={<div>{identity}</div>}
+        summary={
+          <>
+            {genre}
+            {renderProviderLinks()}
+          </>
+        }
+      />
+    );
+  }
+  return (
+    <div id="detail-heading" className="detail-heading">
+      {onPlayingTrack ? (
+        <PlayingArtwork track={track} />
+      ) : (
+        <Cover track={track} className="hero-cover" />
+      )}
+      <div
+        className="detail-identity"
+        id={onPlayingTrack ? "playing" : undefined}
+      >
+        {renderProviderLinks()}
+        {identity}
+        {genre}
+      </div>
+    </div>
+  );
+}
+
+export function Inspector({
+  library,
+  onPerson,
+  play,
+}: {
+  library: LibraryState;
+  onPerson: (id: number) => void;
+  play: (track: Track, tracks: Track[]) => void;
+}) {
+  const mobile = useMobile();
+  const incoming = useMemo(
+    () => ({
+      track: library.selected,
+      data: library.detail.data,
+      error: library.detail.data ? null : library.detail.error,
+    }),
+    [library.selected, library.detail.data, library.detail.error],
+  );
+  const [settled, setSettled] = useState(incoming);
+  if (!library.detail.isPending && settled !== incoming) setSettled(incoming);
+  // Keep the previous title, artwork and facts together until the next response
+  // is complete. A loading skeleton between them creates two visible swaps.
+  const shown = library.detail.isPending && settled.data ? settled : incoming;
+  const track = shown.track;
+  if (!track)
+    return (library.listPending || library.tracks?.length) && !library.error ? (
+      <div id="detail" aria-busy="true">
+        <TrackTransition trackId="pending" resetScroll>
+          <div className="detail-display" inert>
+            {!mobile && <DetailHeadingSkeleton />}
+            <div
+              id="detail-content"
+              className="detail-content mt-7 space-y-7"
+              aria-busy="true"
+            >
+              <DetailLoading />
+            </div>
+          </div>
+        </TrackTransition>
+      </div>
+    ) : null;
+  const detail = shown.data;
+  const facts = detail?.facts ?? {};
+  const appearances = (detail?.appearances ?? []).filter(
+    (item) => item.kind === "set",
+  );
+  function trackCredits() {
+    type CreditPerson = Pick<Person, "person_id" | "name" | "artwork">;
+    const credits = new Map<
+      number,
+      { person: CreditPerson; roles: Set<string> }
+    >();
+    const addCredit = (person: CreditPerson, role: string) => {
+      if (person.person_id == null) return;
+      let credit = credits.get(person.person_id);
+      if (!credit) {
+        credit = { person, roles: new Set() };
+        credits.set(person.person_id, credit);
+      }
+      credit.roles.add(role);
+    };
+    for (const credit of facts.credits ?? []) addCredit(credit, credit.role);
+    for (const appearance of appearances)
+      for (const person of appearance.curator_people ?? [])
+        addCredit(person, "selector");
+    return credits;
+  }
+  const credits = trackCredits();
   const renderCredits = () => (
     <InspectorSection panel rows title="Credits" className="track-credits">
       {[...credits].map(([id, { person, roles }]) => (
@@ -1313,89 +1360,26 @@ export function Inspector({
       ))}
     </InspectorSection>
   );
-  const renderDetailHeading = () => {
-    const identity = (
-      <>
-        <h2>
-          {onPlayingTrack ? (
-            <button type="button" onClick={() => onPlayingTrack(track)}>
-              <strong>{track.title}</strong>
-            </button>
-          ) : (
-            track.title
-          )}
-        </h2>
-        <p className="text-muted-foreground">
-          <ArtistLinks track={track} detail={detail} onPerson={onPerson} />
-        </p>
-      </>
-    );
-    const genre = (
-      <TrackGenre
-        key={track.track_id}
-        trackId={track.track_id}
-        owned={!!(track.owned || detail?.owned)}
-        genre={detail ? detail.primary_genre : track.primary_genre}
-      />
-    );
-    if (section === "card") {
-      const playable = isPlayable(track);
-      return (
-        <MediaCard
-          id="detail-heading"
-          layout="cover"
-          data-size="featured"
-          artwork={
-            <>
-              <PlayingArtwork track={track} />
-              {onPlayTrack && playable && (
-                <TrackPlaybackButton
-                  track={track}
-                  position={0}
-                  subject="this track"
-                  onPlay={onPlayTrack}
-                />
-              )}
-            </>
-          }
-          identity={
-            <div id={onPlayingTrack ? "playing" : undefined}>{identity}</div>
-          }
-          summary={
-            <>
-              {genre}
-              {renderProviderLinks()}
-            </>
-          }
-        />
-      );
-    }
-    return (
-      <div id="detail-heading" className="detail-heading">
-        {section === "heading" ? (
-          <PlayingArtwork track={track} />
-        ) : (
-          <Cover track={track} className="hero-cover" />
-        )}
-        <div
-          className="detail-identity"
-          id={onPlayingTrack ? "playing" : undefined}
-        >
-          {renderProviderLinks()}
-          {identity}
-          {genre}
-        </div>
-      </div>
-    );
-  };
-  if (section === "heading" || section === "card") return renderDetailHeading();
   const renderDetailDisplay = () => (
     <div className="detail-display" inert={library.detail.isPending}>
-      {section !== "facts" &&
+      {!mobile &&
         (!detail && !shown.error ? (
           <DetailHeadingSkeleton />
         ) : (
-          renderDetailHeading()
+          <TrackHeading
+            track={track}
+            detail={detail}
+            error={shown.error}
+            onPerson={onPerson}
+          >
+            {track.track_id !== library.playbackTrack?.track_id &&
+              !track.owned &&
+              !detail?.owned && (
+                <div className="ml-auto">
+                  <ReviewActions track={track} library={library} />
+                </div>
+              )}
+          </TrackHeading>
         ))}
       <div
         id="detail-content"

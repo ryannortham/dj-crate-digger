@@ -139,19 +139,26 @@ import { DigProgressToast } from "@/features/dig-progress-toast";
 import {
   ReviewActions,
   Inspector,
+  TrackHeading,
   TrackList,
   useLibrary,
 } from "@/features/library";
 import {
   Player,
+  MiniPlayback,
   PlaybackProvider,
   isPlayable,
-  adjacentPlayableTrack,
+  usePlaybackActions,
 } from "@/features/playback";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { CompactSettings, SettingsIndex } from "@/features/compact-settings";
 import { useMedia } from "@/hooks/use-media";
-import { pageState, usePhoneLayer } from "@/hooks/use-phone-navigation";
+import {
+  pageState,
+  openPlayerPage,
+  closePlayerPage,
+  usePlayerNavigation,
+} from "@/hooks/use-phone-navigation";
 import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
 
 const tabletQuery =
@@ -212,14 +219,18 @@ function useRoute() {
       // React commits popstate updates eagerly, bypassing ViewTransition.
       // Leave that event before using the shared animated navigation path.
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => commitRoute(readRoute()));
+      frame = requestAnimationFrame(() => {
+        const next = readRoute();
+        if (next.view !== route.view || next.person !== route.person)
+          commitRoute(next);
+      });
     };
     window.addEventListener("popstate", pop);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("popstate", pop);
     };
-  }, [commitRoute]);
+  }, [commitRoute, route]);
   const navigate = useCallback(
     (view: View, person?: number, restoreTab = false) => {
       const current = readRoute();
@@ -441,11 +452,10 @@ function Workspace({
   const [setupSkipped, setSetupSkipped] = useState(
     () => readStorage("setup-skipped") === "true",
   );
-  const [trackLayer, showTrack] = usePhoneLayer("track");
-  const sheet = mobile && !!trackLayer;
-  const inspectedId = sheet ? Number(trackLayer) || undefined : undefined;
-  const detailsOpen = inspectedId !== undefined;
-  const library = useLibrary(view, inspectedId),
+  const playerNavigation = usePlayerNavigation();
+  const sheet = mobile && playerNavigation.open;
+  const detailsOpen = mobile && playerNavigation.details;
+  const library = useLibrary(view),
     runs = useRuns();
   useEffect(() => {
     if (view === "dig") void prefetchDig().catch(() => {});
@@ -454,12 +464,6 @@ function Workspace({
     if (view === "downloads" && downloads.loaded && !downloads.enabled)
       navigateRoute("connections");
   }, [view, downloads.enabled, downloads.loaded, navigateRoute]);
-  const playbackLibrary = {
-    ...library,
-    selected: library.playbackTrack,
-    tracks: library.playbackTracks,
-    detail: library.playbackDetail,
-  };
   const { prefetch } = library;
   const trackFiltersDisabled = () =>
     filterControlsDisabled(
@@ -475,31 +479,44 @@ function Workspace({
     },
     [navigateRoute, prefetch],
   );
-  const [autoplay, setAutoplay] = useState(0);
-  const screenLibrary = detailsOpen ? library : playbackLibrary;
-  const currentTrack = screenLibrary.selected;
-  const restoreDetails = useCallback((root: HTMLDivElement | null) => {
-    const viewport = root?.querySelector<HTMLElement>(
-      '[data-slot="scroll-area-viewport"]',
-    );
-    if (!viewport) return;
-    const top = pageState()?.detailScroll ?? 0;
-    if (!top || !viewport.firstElementChild) return;
-    const observer = new ResizeObserver(() => {
+  const {
+    autoplay,
+    playTrack,
+    playHistory,
+    playRelated,
+    playInspected,
+    selectPlaybackTrack,
+    navigatePlayback,
+    nextTrack,
+  } = usePlaybackActions(library);
+  const currentTrack = detailsOpen ? library.selected : library.playbackTrack;
+  const currentDetail = detailsOpen ? library.detail : library.playbackDetail;
+  const restoreDetails = useCallback(
+    (root: HTMLDivElement | null) => {
+      const viewport = root?.querySelector<HTMLElement>(
+        '[data-slot="scroll-area-viewport"]',
+      );
+      if (!viewport) return;
+      const top = detailsOpen ? (pageState()?.detailScroll ?? 0) : 0;
       viewport.scrollTop = top;
-      if (viewport.scrollTop >= top - 1) observer.disconnect();
-    });
-    observer.observe(viewport.firstElementChild);
-    const stop = () => observer.disconnect();
-    viewport.addEventListener("pointerdown", stop, { once: true });
-    return () => {
-      observer.disconnect();
-      viewport.removeEventListener("pointerdown", stop);
-    };
-  }, []);
+      if (!top || !viewport.firstElementChild) return;
+      const observer = new ResizeObserver(() => {
+        viewport.scrollTop = top;
+        if (viewport.scrollTop >= top - 1) observer.disconnect();
+      });
+      observer.observe(viewport.firstElementChild);
+      const stop = () => observer.disconnect();
+      viewport.addEventListener("pointerdown", stop, { once: true });
+      return () => {
+        observer.disconnect();
+        viewport.removeEventListener("pointerdown", stop);
+      };
+    },
+    [detailsOpen],
+  );
   const returnFocus = useRef<HTMLElement | null>(null);
 
-  function openTrackPage(page: string) {
+  function openTrackPage(page: "details" | "player") {
     if (sheet) rememberDetailScroll();
     else {
       returnFocus.current =
@@ -509,11 +526,11 @@ function Workspace({
       obscuredPlayerHeight.current =
         playerFooter.current?.getBoundingClientRect().height;
     }
-    showTrack(page);
+    openPlayerPage(page);
   }
   function inspectTrack(track: Track, items?: Track[]) {
-    if (items) library.inspectHistory(track, items);
-    openTrackPage(String(track.track_id));
+    library.inspect(track, items);
+    openTrackPage("details");
   }
   const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
   const digVisit = useDigVisit(view === "dig");
@@ -670,54 +687,6 @@ function Workspace({
     return { initialLayout, initialInspectorLayout };
   }
   const { initialLayout, initialInspectorLayout } = migratePanelLayout();
-  const selectPlaybackTrack = (track: Track) => {
-    const tracks = library.playbackTracks;
-    const present = tracks.some((item) => item.track_id === track.track_id);
-    if (library.playingRelated || !present)
-      library.playRelated(track, present ? tracks : [track, ...tracks]);
-    else library.playTrack(track.track_id);
-    setAutoplay((value) => value + 1);
-  };
-  const navigatePlayback = (direction: -1 | 1) => {
-    const track = adjacentPlayableTrack(
-      library.playbackTracks,
-      library.playbackTrack?.track_id,
-      direction,
-      library.playbackIncludesReviewed,
-    );
-    if (track) {
-      if (library.playingRelated)
-        library.playRelated(track, library.playbackTracks);
-      else library.playTrack(track.track_id);
-      setAutoplay((value) => value + 1);
-    }
-  };
-  const playHistory = (track: Track, items: Track[]) => {
-    library.playHistory(track, items);
-    setAutoplay((value) => value + 1);
-  };
-  const playRelated = (track: Track, items: Track[]) => {
-    library.playRelated(track, items);
-    setAutoplay((value) => value + 1);
-  };
-  function playInspected(track: Track) {
-    if (
-      !listening &&
-      library.tracks.some((item) => item.track_id === track.track_id)
-    )
-      playHistory(track, library.tracks);
-    else if (
-      library.playbackTracks.some((item) => item.track_id === track.track_id)
-    )
-      selectPlaybackTrack(track);
-    else if (
-      listening &&
-      library.tracks.some((item) => item.track_id === track.track_id)
-    ) {
-      library.playTrack(track.track_id);
-      setAutoplay((value) => value + 1);
-    } else playRelated(track, [track]);
-  }
   const openDig = (names?: string[]) => {
     setPreset(names);
     navigate("dig");
@@ -762,7 +731,11 @@ function Workspace({
       )
         return;
       if (!listening) return;
-      if (sheet && pageState()?.topLayer !== (detailsOpen ? "track" : "queue"))
+      if (
+        sheet &&
+        playerNavigation.page !== "details" &&
+        playerNavigation.page !== "queue"
+      )
         return;
       if (
         ["l", "s", "d"].includes(event.key.toLowerCase()) &&
@@ -802,7 +775,7 @@ function Workspace({
     // Drawer primitives stop arrow-key bubbling; handle listening shortcuts in capture.
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [library, listening, sheet, detailsOpen]);
+  }, [library, listening, sheet, detailsOpen, playerNavigation.page]);
   const { load } = library;
   const refreshedRun = useRef<number | string | null>(null);
   useEffect(() => {
@@ -916,27 +889,36 @@ function Workspace({
       : "queue";
     library.revealTrack(track, target);
     if (mobile && sheet) {
-      if (target === view) showTrack();
+      if (target === view) closePlayerPage();
       else navigate(target);
     } else navigate(target);
   };
   const { showPlayer, setStarted, setClosedPlayer } = usePlayerVisibility(
     mobile,
-    playbackLibrary.selected,
+    library.playbackTrack,
     autoplay,
     library.hasSession,
   );
-  const player = showPlayer && (
-    <Player
-      mini={mobile}
-      onDismiss={mobile ? () => setClosedPlayer(autoplay) : undefined}
-      onTrack={mobile ? () => openTrackPage("player") : openPlayingTrack}
-      onQueueSelect={selectPlaybackTrack}
-      library={playbackLibrary}
-      navigate={navigatePlayback}
-      onPerson={selectPerson}
-    />
-  );
+  const playerProps = { library, navigate: navigatePlayback };
+  const openPlayer = () => openTrackPage("player");
+  const player =
+    showPlayer &&
+    (mobile ? (
+      <MiniPlayback
+        {...playerProps}
+        onDismiss={() => setClosedPlayer(autoplay)}
+        onTrack={openPlayer}
+      />
+    ) : (
+      <Player
+        {...playerProps}
+        desktop={{
+          onTrack: openPlayingTrack,
+          onQueueSelect: selectPlaybackTrack,
+          onPerson: selectPerson,
+        }}
+      />
+    ));
   const settingsContent: Partial<Record<View, ReactNode>> = {
     security: <Security />,
     appearance: <Appearance />,
@@ -962,13 +944,10 @@ function Workspace({
         <TrackList
           library={library}
           reviewed={view === "reviewed"}
-          onPlay={(id) => {
-            library.playTrack(id);
-            setAutoplay((value) => value + 1);
-          }}
+          onPlay={playTrack}
           onStartDig={openDig}
-          onOpen={(track) => {
-            if (mobile) inspectTrack(track);
+          onOpen={() => {
+            if (mobile) openTrackPage("details");
           }}
           onPerson={(id) => selectPerson(id)}
         />
@@ -1066,7 +1045,7 @@ function Workspace({
               : undefined
           }
           className={`player ${mobile && sheet ? "player-obscured" : ""}`}
-          inert={!playbackLibrary.selected || (mobile && sheet)}
+          inert={!library.playbackTrack || (mobile && sheet)}
         >
           {!(mobile && sheet) &&
             (player ||
@@ -1359,11 +1338,9 @@ function Workspace({
   );
   const renderMobileInspector = () => (
     <PlayerSheet
-      open={sheet}
-      details={detailsOpen}
-      library={screenLibrary}
+      navigation={playerNavigation}
+      library={library}
       onQueueSelect={selectPlaybackTrack}
-      onClose={() => showTrack()}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
         const trigger = returnFocus.current;
@@ -1379,7 +1356,6 @@ function Workspace({
       }}
     >
       <ScrollArea
-        key={trackLayer}
         id="sheet-detail"
         type="scroll"
         ref={restoreDetails}
@@ -1387,18 +1363,18 @@ function Workspace({
         viewportClassName="px-5"
       >
         <div id="sheet-embed" className="mobile-now-playing">
-          <Inspector
-            section={detailsOpen ? "card" : "heading"}
-            onPlayTrack={
-              detailsOpen && currentTrack
-                ? () => playInspected(currentTrack)
-                : undefined
-            }
-            onPlayingTrack={detailsOpen ? undefined : openPlayingTrack}
-            library={screenLibrary}
-            onPerson={selectPerson}
-            play={playRelated}
-          />
+          {currentTrack && (
+            <TrackHeading
+              track={currentTrack}
+              detail={currentDetail.data}
+              error={currentDetail.error}
+              onPlayTrack={
+                detailsOpen ? () => playInspected(currentTrack) : undefined
+              }
+              onPlayingTrack={detailsOpen ? undefined : openPlayingTrack}
+              onPerson={selectPerson}
+            />
+          )}
           {detailsOpen ? (
             currentTrack &&
             !currentTrack.owned &&
@@ -1406,13 +1382,7 @@ function Workspace({
               <ReviewActions track={currentTrack} library={library} labelled />
             )
           ) : (
-            <Player
-              compact
-              library={playbackLibrary}
-              navigate={navigatePlayback}
-              onQueueSelect={selectPlaybackTrack}
-              onPerson={selectPerson}
-            />
+            <Player {...playerProps} />
           )}
         </div>
         {!detailsOpen && currentTrack && (
@@ -1424,8 +1394,7 @@ function Workspace({
             resetKey={currentTrack?.track_id}
           >
             <Inspector
-              section="facts"
-              library={screenLibrary}
+              library={library}
               onPerson={selectPerson}
               play={playRelated}
             />
@@ -1434,12 +1403,7 @@ function Workspace({
       </ScrollArea>
       {detailsOpen && showPlayer && (
         <div className="border-t px-4 py-2">
-          <Player
-            mini
-            library={playbackLibrary}
-            navigate={navigatePlayback}
-            onTrack={() => openTrackPage("player")}
-          />
+          <MiniPlayback {...playerProps} onTrack={openPlayer} />
         </div>
       )}
     </PlayerSheet>
@@ -1584,12 +1548,7 @@ function Workspace({
       track={library.playbackTrack}
       onPrevious={selectPlaybackTrack}
       navigate={navigatePlayback}
-      nextTrack={adjacentPlayableTrack(
-        library.playbackTracks,
-        library.playbackTrack?.track_id,
-        1,
-        library.playbackIncludesReviewed,
-      )}
+      nextTrack={nextTrack}
       autoplay={autoplay}
       onEnded={() => navigatePlayback(1)}
     >

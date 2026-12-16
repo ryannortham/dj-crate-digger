@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "@/lib/api";
 import { useLibrary } from "./library";
 import { savePlaybackSession } from "./playback-session";
-import { adjacentPlayableTrack } from "./playback";
+import { adjacentPlayableTrack, usePlaybackActions } from "./playback";
 
 afterEach(() => {
   cleanup();
@@ -21,11 +21,19 @@ const tracks = [1, 2, 3].map((track_id) => ({
 }));
 
 function library(view: "queue" | "downloads") {
-  return renderHook(() => useLibrary(view), {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-    ),
-  });
+  return renderHook(
+    () => {
+      const state = useLibrary(view);
+      return { ...state, actions: usePlaybackActions(state) };
+    },
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    },
+  );
 }
 
 it("selects the first playable recommendation when the saved recording is gone", async () => {
@@ -81,4 +89,31 @@ it("keeps reviewed downloads in displayed order while advancing", () => {
       result.current.playbackIncludesReviewed,
     )?.track_id,
   ).toBe(2);
+});
+
+it("keeps an inspection through transport changes and resumes following on list play", () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise<Response>(() => {})),
+  );
+  queryClient.setQueryData(["library", "queue"], {
+    items: tracks,
+    scanned: 3,
+    exhausted: true,
+  });
+  const { result } = library("queue");
+  act(() => result.current.actions.playTrack(1));
+  act(() => result.current.inspect(tracks[1]));
+  expect(result.current.playbackTrack?.track_id).toBe(1);
+  act(() => result.current.actions.playInspected(tracks[1]));
+  expect(result.current.actions.nextTrack?.track_id).toBe(3);
+  act(() => result.current.actions.navigatePlayback(1));
+  expect(result.current.playbackTrack?.track_id).toBe(3);
+  expect(result.current.selected?.track_id).toBe(2);
+  act(() => result.current.actions.selectPlaybackTrack(tracks[0]));
+  expect(result.current.selected?.track_id).toBe(2);
+  act(() => result.current.actions.playTrack(2));
+  act(() => result.current.actions.navigatePlayback(1));
+  expect(result.current.selected?.track_id).toBe(3);
+  expect(result.current.actions.autoplay).toBe(6);
 });

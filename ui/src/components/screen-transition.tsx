@@ -1,4 +1,5 @@
 import {
+  addTransitionType,
   startTransition,
   useCallback,
   useEffect,
@@ -8,7 +9,11 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-export function useScreenTransition<T>(value: T, setValue: (next: T) => void) {
+export function useScreenTransition<T>(
+  value: T,
+  setValue: (next: T) => void,
+  scope?: "player",
+) {
   const navigating = useRef(false);
   useEffect(() => {
     navigating.current = false;
@@ -22,18 +27,35 @@ export function useScreenTransition<T>(value: T, setValue: (next: T) => void) {
         setValue(next);
       else {
         navigating.current = true;
-        startTransition(() => setValue(next));
+        startTransition(() => {
+          if (scope) addTransitionType(scope);
+          setValue(next);
+        });
       }
     },
-    [setValue],
+    [setValue, scope],
   );
 }
 
 // Wrap the workspace that stays the same size across routes, including its
 // optional side panels. Capturing a resizing child scales the outgoing image.
-export function ScreenTransition({ children }: { children: ReactElement }) {
+export function ScreenTransition({
+  children,
+  playerDirection,
+}: {
+  children: ReactElement;
+  playerDirection?: "forward" | "back";
+}) {
   return (
-    <ViewTransition name="workspace" default="none" update="screen-transition">
+    <ViewTransition
+      name={playerDirection ? "player" : "workspace"}
+      default="none"
+      update={
+        playerDirection
+          ? { default: "none", player: `player-${playerDirection}` }
+          : { default: "screen-transition", player: "none" }
+      }
+    >
       {children}
     </ViewTransition>
   );

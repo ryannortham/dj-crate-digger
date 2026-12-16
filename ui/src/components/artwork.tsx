@@ -168,7 +168,7 @@ export const Artwork = memo(function Artwork({
             onLoad={() => {
               if (firstSource) recovered.set(firstSource, source);
               setState((prev) =>
-                prev.source === source
+                prev.source === source && !prev.ready
                   ? { ...prev, ready: true, reveal: true }
                   : prev,
               );
