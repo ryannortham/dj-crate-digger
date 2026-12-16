@@ -517,7 +517,7 @@ function Workspace({
     playHistory,
     playRelated,
     selectPlaybackTrack,
-    navigatePlayback,
+    advancePlayback,
     nextTrack,
     followingTrack,
     continuation,
@@ -918,19 +918,18 @@ function Workspace({
     autoplay,
     library.hasSession,
   );
-  const playerProps = { library, navigate: navigatePlayback };
   const openPlayer = () => openTrackPage("player");
   const player =
     showPlayer &&
     (mobile ? (
       <MiniPlayback
-        {...playerProps}
+        library={library}
         onDismiss={destination ? undefined : () => setClosedPlayer(autoplay)}
         onTrack={openPlayer}
       />
     ) : (
       <Player
-        {...playerProps}
+        library={library}
         desktop={{
           onTrack: openPlayingTrack,
           onQueueSelect: selectPlaybackTrack,
@@ -1300,6 +1299,7 @@ function Workspace({
           actions={playbackActions}
           selectPerson={selectPerson}
           inspectTrack={inspectTrack}
+          openPlayer={openPlayer}
           openPlayingTrack={openPlayingTrack}
         >
           {workspace}
@@ -1512,12 +1512,11 @@ function Workspace({
       }}
       track={library.playbackTrack}
       onPrevious={selectPlaybackTrack}
-      navigate={navigatePlayback}
       nextTrack={nextTrack}
       followingTrack={followingTrack}
       continuation={continuation}
       autoplay={autoplay}
-      onEnded={() => navigatePlayback(1)}
+      onAdvance={advancePlayback}
     >
       <div className="app-shell">
         <DownloadsToast
@@ -1532,9 +1531,7 @@ function Workspace({
         />
         {mobile ? (
           <SettingsNavigation value={{ open: openSettings, active: settings }}>
-            <ScreenTransition
-              playerDirection={playerNavigation.back ? "back" : "forward"}
-            >
+            <ScreenTransition playerDirection={playerNavigation.direction}>
               <div className="mobile-body" ref={setMobileBody}>
                 {content}
                 <div className="mobile-tabs">

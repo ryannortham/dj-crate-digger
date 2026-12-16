@@ -6,7 +6,7 @@ import { providerLabel } from "@/lib/providers";
 import { useMobile } from "@/hooks/use-mobile";
 import { SidebarDrawer } from "@/components/ui/sidebar-drawer";
 import { openPlayerPage, pageState } from "@/hooks/use-phone-navigation";
-import { Info, ListMusic } from "lucide-react";
+import { ListMusic } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackIdentity, TrackTitle } from "@/components/track-title";
 import type { Track } from "@/lib/types";
@@ -120,24 +120,17 @@ export function QueueList({
   );
 }
 
-export function PhonePlayerNavigation({
-  onDetails,
-}: {
-  onDetails: () => void;
-}) {
+export function PhoneQueueButton() {
   return (
-    <div className="player-navigation">
-      <Button variant="ghost" aria-label="Track details" onClick={onDetails}>
-        <Info /> Details
-      </Button>
-      <Button
-        variant="ghost"
-        aria-label="Play queue"
-        onClick={() => openPlayerPage("queue")}
-      >
-        <ListMusic /> Queue
-      </Button>
-    </div>
+    <Button
+      variant="ghost"
+      size="icon"
+      className="player-queue-action"
+      aria-label="Play queue"
+      onClick={() => openPlayerPage("queue")}
+    >
+      <ListMusic />
+    </Button>
   );
 }
 

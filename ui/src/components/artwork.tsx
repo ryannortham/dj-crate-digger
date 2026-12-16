@@ -7,6 +7,7 @@ import {
   useArtworkPending,
 } from "@/lib/artwork-pending";
 import {
+  ViewTransition,
   createContext,
   useContext,
   memo,
@@ -110,10 +111,22 @@ export function PlayingArtwork({
 }) {
   return (
     <div className="playing-art">
-      <Cover track={track} className="hero-cover" player={player} />
-      <div className="record-sleeve" aria-hidden="true">
-        <BrandMark centered className="playing-art-mark" />
-      </div>
+      <ViewTransition
+        name={`sleeve-${track.track_id}`}
+        share="player-cover"
+        default="none"
+      >
+        <div className="sleeve-face" data-track-motion="sleeve">
+          <Cover
+            track={track}
+            className="hero-cover"
+            player={player ? "full" : undefined}
+          />
+          <div className="record-sleeve" aria-hidden="true">
+            <BrandMark centered className="playing-art-mark" />
+          </div>
+        </div>
+      </ViewTransition>
     </div>
   );
 }
@@ -125,6 +138,7 @@ export const Artwork = memo(function Artwork({
   revealOnMount = false,
   attribution,
   onImage,
+  motion,
   visibilityRef,
   crop,
 }: {
@@ -132,6 +146,7 @@ export const Artwork = memo(function Artwork({
   visibilityRef?: React.Ref<HTMLSpanElement>;
   attribution?: string;
   onImage?: PublishCover;
+  motion?: "cover";
   pending?: boolean;
   revealOnMount?: boolean;
   name?: string;
@@ -191,6 +206,7 @@ export const Artwork = memo(function Artwork({
   return (
     <span
       ref={attachFrame}
+      data-track-motion={motion}
       className={cn("artwork", className)}
       aria-hidden="true"
       data-face-aware={faceAware || undefined}
@@ -286,7 +302,7 @@ export function Cover({
   className,
 }: {
   track: Track;
-  player?: boolean;
+  player?: "compact" | "full";
   className?: string;
 }) {
   const onImage = useContext(PlayerCoverContext);
@@ -299,6 +315,7 @@ export function Cover({
       key={track.track_id}
       pending={pending}
       onImage={player ? onImage : undefined}
+      motion={player === "compact" ? "cover" : undefined}
       name={track.title}
       url={url}
       className={cn("track-artwork", className)}

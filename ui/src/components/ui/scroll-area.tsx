@@ -5,10 +5,15 @@ import { cn } from "@/lib/utils";
 export function ScrollArea({
   className,
   viewportClassName,
+  viewportProps,
   children,
   ...props
 }: React.ComponentProps<typeof ScrollAreaPrimitive.Root> & {
   viewportClassName?: string;
+  viewportProps?: Pick<
+    React.ComponentProps<typeof ScrollAreaPrimitive.Viewport>,
+    "ref" | "onTouchStart" | "onWheel"
+  >;
 }) {
   return (
     <ScrollAreaPrimitive.Root
@@ -18,6 +23,7 @@ export function ScrollArea({
       {...props}
     >
       <ScrollAreaPrimitive.Viewport
+        {...viewportProps}
         data-slot="scroll-area-viewport"
         className={cn(
           "relative z-1 size-full rounded-[inherit]",

@@ -10,6 +10,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Track } from "@/lib/types";
 import type { LibraryState } from "./library";
+import { useTrackSteps } from "@/hooks/use-track-steps";
 import { readPlaybackSession } from "./playback-session";
 import {
   adjacentPlayableTrack,
@@ -167,14 +168,14 @@ function renderPlayer() {
   } as LibraryState;
   const workspaceRender = vi.fn();
   function WorkspaceContent() {
-    workspaceRender();
+    workspaceRender(useTrackSteps());
     return <div>Recommendations</div>;
   }
   const { container } = render(
     <TooltipProvider>
       <PlaybackProvider track={track} autoplay={0}>
         <WorkspaceContent />
-        <PlaybackControls library={library} navigate={() => {}} />
+        <PlaybackControls library={library} />
       </PlaybackProvider>
     </TooltipProvider>,
   );
@@ -192,6 +193,11 @@ it.each(["NaN", "2", "-1"])("resets invalid stored volume %s", (saved) => {
 it("updates the playback clock without rendering workspace siblings or replacing audio", () => {
   const { container, audio, workspaceRender } = renderPlayer();
   const renders = workspaceRender.mock.calls.length;
+  expect(workspaceRender).toHaveBeenLastCalledWith({
+    direction: 1,
+    next: undefined,
+    previous: undefined,
+  });
   expect(screen.queryByText("0:00")).not.toBeInTheDocument();
   Object.defineProperty(audio, "duration", { value: 75, configurable: true });
   fireEvent.loadedMetadata(audio);
@@ -528,7 +534,6 @@ it("walks the actual listening history without adding duplicate entries on resum
           library={
             { playbackTracks: tracks, playbackTrack: selected } as LibraryState
           }
-          navigate={vi.fn()}
         />
       </PlaybackProvider>
     </TooltipProvider>

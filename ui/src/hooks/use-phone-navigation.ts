@@ -163,7 +163,17 @@ export function usePlayerNavigation() {
   });
   const page = current?.page;
   const destination = page === "genre" ? current?.parent : page;
+  const back = !!page && previous?.parent === page;
+  const direction: "collapse" | "expand" | "forward" | "back" =
+    page === "details" && previous?.page === "player"
+      ? "collapse"
+      : page === "player" && previous?.page === "details"
+        ? "expand"
+        : back
+          ? "back"
+          : "forward";
   return {
+    direction,
     page,
     from: previous?.page,
     destination:
@@ -173,7 +183,7 @@ export function usePlayerNavigation() {
     modal: page === "player" || page === "genre",
     detailTrack: destination === "details" ? current?.detailTrack : undefined,
     genreTrack: current?.genreTrack,
-    back: !!page && previous?.parent === page,
+    back,
   };
 }
 

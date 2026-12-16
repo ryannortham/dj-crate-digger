@@ -86,7 +86,7 @@ it("drives a registered external transport through the same controls, progress a
   const open = vi.fn(() => ({ media, destroy }));
   managedPlayers.set(link.provider, { open });
   const { container, rerender } = render(
-    <PlaybackProvider track={track} autoplay={1} onEnded={end}>
+    <PlaybackProvider track={track} autoplay={1} onAdvance={end}>
       <div />
     </PlaybackProvider>,
   );
@@ -110,7 +110,7 @@ it("drives a registered external transport through the same controls, progress a
   });
   expect(end).toHaveBeenCalledTimes(1);
   rerender(
-    <PlaybackProvider track={null} autoplay={1} onEnded={end}>
+    <PlaybackProvider track={null} autoplay={1} onAdvance={end}>
       <div />
     </PlaybackProvider>,
   );

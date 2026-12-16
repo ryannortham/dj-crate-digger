@@ -44,7 +44,7 @@ export function ScreenTransition({
   playerDirection,
 }: {
   children: ReactElement;
-  playerDirection?: "forward" | "back";
+  playerDirection?: "forward" | "back" | "collapse" | "expand";
 }) {
   return (
     <ViewTransition

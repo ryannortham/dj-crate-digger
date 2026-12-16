@@ -25,7 +25,8 @@ import { ScreenTransition } from "@/components/screen-transition";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { Track } from "@/lib/types";
-import { PhonePlayerNavigation } from "./play-queue";
+import { useSwipeDismiss } from "@/hooks/use-swipe";
+import { usePlayerGestures } from "./player-gestures";
 import {
   Inspector,
   ReviewActions,
@@ -51,30 +52,9 @@ const titles = {
 function PlayerHeader({ page }: { page: keyof typeof titles }) {
   const title = titles[page];
   const modal = page === "genre" || page === "player";
-  const start = useRef<number | null>(null);
+  const dismiss = useSwipeDismiss(closePlayerPage);
   return (
-    <div
-      className="inspector-bar"
-      onTouchStart={
-        modal
-          ? undefined
-          : (event) => {
-              start.current = event.changedTouches[0].clientY;
-            }
-      }
-      onTouchEnd={
-        modal
-          ? undefined
-          : (event) => {
-              if (
-                start.current !== null &&
-                event.changedTouches[0].clientY - start.current > 72
-              )
-                closePlayerPage();
-              start.current = null;
-            }
-      }
-    >
+    <div className="inspector-bar" onTouchStart={dismiss}>
       {modal ? <SheetTitle>{title}</SheetTitle> : <h1>{title}</h1>}
       <Button
         id={page === "genre" ? undefined : "close-detail"}
@@ -143,7 +123,7 @@ function PlayerSheet({
         from === "queue"
           ? '[aria-label="Play queue"]'
           : from === "details" && navigation.back
-            ? '[aria-label="Track details"]'
+            ? ".player-skip"
             : from === "genre"
               ? ".genre-action"
               : "#close-detail";
@@ -211,6 +191,7 @@ type ListeningProps = {
   actions: ReturnType<typeof usePlaybackActions>;
   selectPerson: (id: number) => void;
   inspectTrack: (track: Track) => void;
+  openPlayer: () => void;
   openPlayingTrack: (track: Track) => void;
 };
 
@@ -220,17 +201,24 @@ function TrackContent({
   actions,
   selectPerson,
   inspectTrack,
+  openPlayer,
   openPlayingTrack,
 }: ListeningProps) {
   const detailsOpen = navigation.destination === "details";
-  const { playInspected, playRelated, navigatePlayback } = actions;
+  const { playInspected, playRelated } = actions;
   const currentTrack = detailsOpen ? library.selected : library.playbackTrack;
   const currentDetail = detailsOpen ? library.detail : library.playbackDetail;
+  const trackId = currentTrack?.track_id;
+  const showDetails =
+    currentTrack && !detailsOpen ? () => inspectTrack(currentTrack) : undefined;
+  const canExpand = trackId === library.playbackTrack?.track_id;
+  const gestures = usePlayerGestures(
+    trackId,
+    detailsOpen,
+    detailsOpen ? (canExpand ? openPlayer : undefined) : showDetails,
+  );
   const restoreDetails = useCallback(
-    (root: HTMLDivElement | null) => {
-      const viewport = root?.querySelector<HTMLElement>(
-        '[data-slot="scroll-area-viewport"]',
-      );
+    (viewport: HTMLDivElement | null) => {
       if (!viewport) return;
       const top = detailsOpen ? (pageState()?.playerScroll ?? 0) : 0;
       viewport.scrollTop = top;
@@ -253,7 +241,7 @@ function TrackContent({
     <ScrollArea
       id="sheet-detail"
       type="scroll"
-      ref={restoreDetails}
+      viewportProps={{ ...gestures, ref: restoreDetails }}
       className="min-h-0 flex-1"
       viewportClassName="px-5"
     >
@@ -277,14 +265,16 @@ function TrackContent({
             <ReviewActions track={currentTrack} library={library} labelled />
           )
         ) : (
-          <Player library={library} navigate={navigatePlayback} />
+          <Player library={library} />
         )}
       </div>
-      {!detailsOpen && currentTrack && (
-        <PhonePlayerNavigation onDetails={() => inspectTrack(currentTrack)} />
+      {showDetails && (
+        <button type="button" className="player-skip" onClick={showDetails}>
+          Track details
+        </button>
       )}
       {detailsOpen && (
-        <ErrorBoundary scope="track details" resetKey={currentTrack?.track_id}>
+        <ErrorBoundary scope="track details" resetKey={trackId}>
           <Inspector
             library={library}
             onPerson={selectPerson}

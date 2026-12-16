@@ -3,6 +3,7 @@
 from playwright.sync_api import expect
 from test_web_browser import open_app
 from test_web_playback import check_phone_transport, item, local_audio
+from test_web_review_controls import swipe
 from web_helpers import check_phone_brand, check_phone_navigation
 
 
@@ -103,6 +104,86 @@ def test_play_queue_dismissal_and_selection(browser_page):
     expect(drawer).not_to_be_visible()
 
 
+def check_player_transition(page, direction):
+    page.wait_for_function(
+        """direction => {
+        const animations = document.getAnimations();
+        if (!animations.some(a => a.effect.pseudoElement === '::view-transition-group(sleeve-1)'
+            && a.effect.getTiming().duration === 10000) ||
+            !animations.some(a => a.animationName === 'player-rise'
+            && a.effect.getTiming().direction === direction)) return false;
+        document.activeViewTransition.skipTransition();
+        return true;
+    }""",
+        arg=direction,
+    )
+    page.wait_for_function("!document.activeViewTransition")
+
+
+def check_player_gestures(page, player, details):
+    def check_slide(track, direction):
+        expect(player.locator("#playing strong")).to_have_text(f"Discovery {track}")
+        assert player.evaluate(
+            """(root, direction) => {
+            const animations = root.getAnimations({subtree: true});
+            const slide = id => animations.find(a => a.id === id);
+            const offset = (id, index) =>
+                new DOMMatrix(slide(id).effect.getKeyframes()[index].transform).m41;
+            const correct = slide('cover-in').effect.getTiming().duration === 10000 &&
+                direction * offset('cover-in', 0) > 0 &&
+                direction * offset('cover-out', 1) < 0 &&
+                animations.some(a => a.id === 'track-crossfade' &&
+                    a.effect.target === root.querySelector('#playing'));
+            slide('cover-in').finish();
+            return correct;
+        }""",
+            direction,
+        )
+        expect(player.locator(".track-transition-snapshot")).to_have_count(0)
+        page.wait_for_function("document.querySelector('audio').currentTime > 0")
+
+    sleeve = player.locator(".playing-art")
+    sleeve.tap()
+    expect(player).to_be_visible()
+    swipe(page, (290, 230), (130, 230))
+    expect(player.locator("#playing strong")).to_have_text("Discovery 2")
+    assert not player.locator(".track-transition-snapshot").count()
+    page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    page.emulate_media(reduced_motion="no-preference")
+    # Leave time to inspect the actual keyframes even on busy workers. Finish each
+    # transition explicitly so none of that duration is added to the test.
+    page.evaluate("document.documentElement.style.setProperty('--motion-player', '10s')")
+    swipe(page, (120, 230), (285, 230))
+    check_slide(1, -1)
+    player.get_by_role("button", name="Next track").tap()
+    check_slide(2, 1)
+    player.get_by_role("button", name="Previous track").tap()
+    check_slide(1, -1)
+    player.get_by_role("button", name="Pause", exact=True).tap()
+    swipe(page, (210, 300), (210, 145))
+    expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
+    check_player_transition(page, "normal")
+    swipe(page, (200, 135), (200, 295))
+    expect(player).to_be_visible()
+    check_player_transition(page, "reverse")
+    page.evaluate("document.documentElement.style.removeProperty('--motion-player')")
+    page.emulate_media(reduced_motion="reduce")
+    # Scrolling and the existing header dismissal use the same navigation history.
+    sleeve.hover()
+    page.mouse.wheel(0, 100)
+    expect(details).to_be_visible()
+    # Scroll back to the boundary without closing details. Wait for the native
+    # scroll to finish before starting a separate gesture on the header.
+    viewport = details.locator("#sheet-detail [data-slot=scroll-area-viewport]").first
+    details.locator("#detail-content").evaluate("el => el.style.minHeight = '2000px'")
+    assert viewport.evaluate("el => { el.scrollTop = 90; return el.scrollTop }") == 90
+    swipe(page, (200, 275), (200, 425))
+    expect(viewport).to_have_js_property("scrollTop", 0)
+    expect(details).to_be_visible()
+    swipe(page, (210, 30), (210, 170))
+    expect(player).to_be_visible()
+
+
 def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_browser):
     page = web_browser.new_page(
         viewport={"width": 430, "height": 932},
@@ -149,16 +230,17 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
         expect(page.get_by_role("tooltip")).to_have_count(0)
         check_phone_transport(page)
         expect(player.get_by_role("button", name="Enable sound")).to_have_count(0)
-        navigation = []
-        for name in ("Track details", "Play queue"):
-            button = player.get_by_role("button", name=name, exact=True)
-            expect(button).to_be_in_viewport(ratio=1)
-            navigation.append(button.bounding_box())
-        details_box, queue_box = navigation
-        assert details_box["height"] == queue_box["height"] >= 44
-        assert abs(details_box["width"] - queue_box["width"]) < 1
-        assert abs(details_box["y"] - queue_box["y"]) < 1
+        queue = player.get_by_role("button", name="Play queue", exact=True)
+        expect(queue).to_be_in_viewport(ratio=1)
+        expect(queue).to_have_text("")
+        queue_box = queue.bounding_box()
+        assert min(queue_box["width"], queue_box["height"]) >= 44
+        play = player.locator("[data-playback-toggle]").bounding_box()
+        next_box = player.get_by_role("button", name="Next track").bounding_box()
+        assert queue_box["x"] >= next_box["x"] + next_box["width"]
+        assert abs(queue_box["y"] + queue_box["height"] / 2 - play["y"] - play["height"] / 2) < 1
         assert audio.evaluate("node => node === document.querySelector('audio') && node.paused")
+    check_player_gestures(page, player, details)
     page.get_by_role("button", name="Play queue", exact=True).tap()
     drawer = page.get_by_role("main", name="Play queue", exact=True)
     expect(drawer).to_be_visible()
@@ -231,7 +313,7 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
         window.viewport === document.querySelector('main')""")
     page.evaluate("document.documentElement.style.removeProperty('--motion-content')")
     page.emulate_media(reduced_motion="reduce")
-    player.get_by_role("button", name="Track details", exact=True).tap()
+    player.get_by_role("button", name="Track details", exact=True).press("Enter")
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
     expect(page.get_by_role("navigation", name="Library")).to_be_in_viewport(ratio=1)
     assert page.evaluate("""() => !document.activeViewTransition &&

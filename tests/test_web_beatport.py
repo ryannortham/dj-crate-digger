@@ -113,7 +113,7 @@ def test_prepared_fallback_updates_brand_without_a_source_selector(browser_page)
     expect(
         page.locator("#player-link").get_by_role("link", name="Open in Tidal", exact=True)
     ).to_have_count(0)
-    player.get_by_role("button", name="Track details", exact=True).click()
+    player.get_by_role("button", name="Track details", exact=True).press("Enter")
     details = page.get_by_role("main", name="Track details", exact=True)
     expect(details.get_by_text("Preview", exact=True)).to_have_count(0)
     expect(

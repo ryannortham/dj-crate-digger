@@ -235,18 +235,21 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
 
 
 def swipe(page, start, end):
-    page.locator("#sheet-detail").evaluate(
-        """(element, points) => {
-            for (const [type, point] of [['touchstart', points[0]], ['touchend', points[1]]]) {
-                const event = new Event(type, {bubbles: true});
-                Object.defineProperty(event, 'changedTouches', {
-                    value: [{clientX: point[0], clientY: point[1]}]
-                });
-                element.dispatchEvent(event);
-            }
-        }""",
-        [start, end],
-    )
+    """Dispatch real touch input, including the moves used to distinguish scrolling."""
+    session = page.context.new_cdp_session(page)
+    try:
+        for step in range(3):
+            x, y = (a + (b - a) * step / 2 for a, b in zip(start, end, strict=True))
+            session.send(
+                "Input.dispatchTouchEvent",
+                {
+                    "type": "touchStart" if step == 0 else "touchMove",
+                    "touchPoints": [{"x": x, "y": y}],
+                },
+            )
+        session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    finally:
+        session.detach()
 
 
 def test_phone_reviews_are_explicit_and_can_be_cleared(web_browser):

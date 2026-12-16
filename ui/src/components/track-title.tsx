@@ -39,13 +39,15 @@ function TruncatedText({
 export function TrackTitle({
   track,
   id,
+  motion,
 }: {
+  motion?: "metadata";
   id?: string;
   track: Pick<Track, "title" | "artist" | "track_id" | "primary_genre">;
 }) {
   const ref = useVisibleGenre<HTMLSpanElement>(track);
   return (
-    <span ref={ref} id={id} className="track-title">
+    <span ref={ref} id={id} className="track-title" data-track-motion={motion}>
       <TruncatedText as="strong" text={track.title} />
       <TruncatedText as="span" text={track.artist} />
     </span>
@@ -65,8 +67,16 @@ export function TrackIdentity({
 }) {
   return (
     <>
-      <Cover track={track} className={artworkClassName} player={player} />
-      <TrackTitle track={track} id={id} />
+      <Cover
+        track={track}
+        className={artworkClassName}
+        player={player ? "compact" : undefined}
+      />
+      <TrackTitle
+        track={track}
+        id={id}
+        motion={player ? "metadata" : undefined}
+      />
     </>
   );
 }

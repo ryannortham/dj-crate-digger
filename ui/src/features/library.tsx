@@ -54,7 +54,10 @@ import { Hint } from "@/components/ui/tooltip";
 import { Accordion } from "@/components/ui/accordion";
 import { InspectorSection } from "@/components/inspector-section";
 import { Cover, Portrait } from "@/components/artwork";
-import { TrackTransition } from "@/components/track-transition";
+import {
+  PlayerTrackTransition,
+  TrackTransition,
+} from "@/components/track-transition";
 import {
   ExternalLink,
   Failure,
@@ -1215,7 +1218,7 @@ export function TrackHeading({
       />
     );
   }
-  return (
+  const heading = (
     <div id="detail-heading" className="detail-heading">
       {onPlayingTrack ? (
         <PlayingArtwork track={track} player />
@@ -1225,12 +1228,20 @@ export function TrackHeading({
       <div
         className="detail-identity"
         id={onPlayingTrack ? "playing" : undefined}
+        data-track-motion={onPlayingTrack ? "metadata" : undefined}
       >
         {renderProviderLinks()}
         {identity}
         {genre}
       </div>
     </div>
+  );
+  return onPlayingTrack ? (
+    <PlayerTrackTransition trackId={track.track_id}>
+      {heading}
+    </PlayerTrackTransition>
+  ) : (
+    heading
   );
 }
 

@@ -2,6 +2,7 @@ import { MobilePanel } from "@/components/screen";
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PlayerTrackTransition } from "./track-transition";
 import { TrackIdentity } from "@/components/track-title";
 import type { Track } from "@/lib/types";
 
@@ -35,12 +36,14 @@ export function MiniPlayer({
         // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- ARIA 1.3 global description.
         aria-description={preview ? "Preview" : undefined}
       >
-        <TrackIdentity
-          track={track}
-          artworkClassName="player-cover"
-          player
-          id="playing"
-        />
+        <PlayerTrackTransition trackId={track.track_id}>
+          <TrackIdentity
+            track={track}
+            artworkClassName="player-cover"
+            player
+            id="playing"
+          />
+        </PlayerTrackTransition>
       </Button>
       {onDismiss && !state?.playing && !state?.loading && (
         <Button

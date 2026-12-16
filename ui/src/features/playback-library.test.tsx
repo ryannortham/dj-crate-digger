@@ -107,13 +107,13 @@ it("keeps an inspection through transport changes and resumes following on list 
   expect(result.current.playbackTrack?.track_id).toBe(1);
   act(() => result.current.actions.playInspected(tracks[1]));
   expect(result.current.actions.nextTrack?.track_id).toBe(3);
-  act(() => result.current.actions.navigatePlayback(1));
+  act(() => result.current.actions.advancePlayback());
   expect(result.current.playbackTrack?.track_id).toBe(3);
   expect(result.current.selected?.track_id).toBe(2);
   act(() => result.current.actions.selectPlaybackTrack(tracks[0]));
   expect(result.current.selected?.track_id).toBe(2);
   act(() => result.current.actions.playTrack(2));
-  act(() => result.current.actions.navigatePlayback(1));
+  act(() => result.current.actions.advancePlayback());
   expect(result.current.selected?.track_id).toBe(3);
   expect(result.current.actions.autoplay).toBe(6);
 });

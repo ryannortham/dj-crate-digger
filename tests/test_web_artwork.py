@@ -162,7 +162,7 @@ def _check_artwork_bounds(page, width, url, sets):
         assert abs(bounds["width"] - bounds["height"]) < 1
         page.set_viewport_size({"width": 375, "height": 667})
         toggle = page.get_by_role("button", name="Track details", exact=True)
-        expect(toggle).to_be_in_viewport(ratio=1)
+        expect(page.get_by_role("button", name="Play queue", exact=True)).to_be_in_viewport(ratio=1)
         expect(page.locator("#detail-actions")).to_be_in_viewport(ratio=1)
         check_phone_transport(page)
         page.wait_for_function("""() => {
@@ -172,7 +172,7 @@ def _check_artwork_bounds(page, width, url, sets):
             const gap = title.getBoundingClientRect().top - layer.getBoundingClientRect().top - fade;
             return gap > 0 && gap < 40;
         }""")
-        toggle.click()
+        toggle.press("Enter")
         expect(backdrop).to_have_count(0)
         expect(page.locator('.mobile-mini .player-backdrop[data-layout="bar"]')).to_be_visible()
         expect(page.get_by_role("main", name="Track details", exact=True)).to_be_visible()
@@ -212,7 +212,7 @@ def _check_artwork_bounds(page, width, url, sets):
         page.locator(".mini-identity").click()
         expect(cover).to_be_hidden()
         expect(mark).to_be_visible()
-        page.get_by_role("button", name="Track details", exact=True).click()
+        page.get_by_role("button", name="Track details", exact=True).press("Enter")
         expect(page.locator("#sheet-detail .hero-cover")).to_have_count(1)
         page.go_back()
         expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()

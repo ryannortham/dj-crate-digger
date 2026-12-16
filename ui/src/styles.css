@@ -52,6 +52,7 @@
   --motion-card: 200ms;
   --motion-card-step: 16ms;
   --motion-panel: 200ms;
+  --motion-player: 320ms;
   --motion-progress: 600ms;
   --motion-palette: 480ms;
   --motion-watermark: 2400ms;
@@ -2237,6 +2238,21 @@ main:has(#workspace[data-view="dig"]) {
   align-items: center;
   gap: 18px;
 }
+/* Reserve matching space at both ends so an optional action never shifts Play. */
+.transport-row {
+  display: grid;
+  grid-template-columns:
+    minmax(var(--touch-target), 1fr) minmax(0, 15rem)
+    minmax(var(--touch-target), 1fr);
+  align-items: center;
+  column-gap: 4px;
+}
+.transport-row > .transport {
+  grid-column: 2;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 0;
+}
 .player-identity {
   display: flex;
   align-items: center;
@@ -2445,6 +2461,37 @@ main:has(#workspace[data-view="dig"]) {
 ::view-transition-new(.player-back),
 ::view-transition-old(.player-back) {
   --player-offset: -24px;
+}
+::view-transition-group(.player-cover) {
+  z-index: 2;
+  animation-duration: var(--motion-player);
+  animation-timing-function: var(--ease-standard);
+}
+::view-transition-old(.player-collapse),
+::view-transition-new(.player-expand) {
+  animation-name: player-rise;
+  animation-duration: var(--motion-player);
+}
+::view-transition-new(.player-collapse),
+::view-transition-old(.player-expand) {
+  animation-name: details-rise;
+  animation-duration: var(--motion-player);
+}
+::view-transition-new(.player-expand),
+::view-transition-old(.player-expand) {
+  animation-direction: reverse;
+}
+@keyframes player-rise {
+  to {
+    opacity: 0;
+    transform: translateY(-12%);
+  }
+}
+@keyframes details-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18%);
+  }
 }
 @keyframes player-in {
   from {
@@ -2687,7 +2734,9 @@ main:has(#workspace[data-view="dig"]) {
     background: transparent;
   }
   /* The transparent incoming identity no longer covers the outgoing one. */
-  .player .track-transition > .track-transition-snapshot {
+  .player
+    .track-transition:not([data-player-transition])
+    > .track-transition-snapshot {
     animation: identity-out var(--motion-content) var(--ease-standard) both;
   }
   @keyframes identity-out {
@@ -4522,20 +4571,30 @@ button.profile-track-select::after {
     text-align: left;
     justify-content: flex-start;
   }
+  .mini-identity [data-player-transition] {
+    flex: 1;
+    overflow: hidden;
+  }
+  .mini-identity .track-transition-content {
+    display: flex;
+    align-items: center;
+    gap: var(--item-gap);
+    background: transparent;
+  }
   .mini-identity .track-title {
     flex: 1;
   }
-  .mini-identity #playing > * {
+  .mini-identity .track-title > * {
     display: block;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .mini-identity #playing strong {
+  .mini-identity .track-title strong {
     font-size: var(--text-sm);
     line-height: 1.25;
   }
-  .mini-identity #playing > span {
+  .mini-identity .track-title > span {
     margin-top: 2px;
     font-weight: 400;
   }

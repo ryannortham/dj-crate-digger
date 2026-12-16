@@ -5,7 +5,7 @@ import {
 } from "./playback-engine";
 import { flushSync } from "react-dom";
 import { canPlay, providerLabel } from "@/lib/providers";
-import { PlayQueue, QueueList } from "./play-queue";
+import { PlayQueue, QueueList, PhoneQueueButton } from "./play-queue";
 import { useErrorToast } from "@/components/error-toast";
 import { useVisibleGenre } from "@/lib/visible-genres";
 import { ArtistLinks } from "@/components/artist-links";
@@ -28,7 +28,8 @@ import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { ExternalLink } from "@/components/shared";
-import { TrackTransition } from "@/components/track-transition";
+import { PlayerTrackTransition } from "@/components/track-transition";
+import { TrackSteps, useTrackSteps } from "@/hooks/use-track-steps";
 import { ReviewActions, type LibraryState } from "./library";
 import { ProviderIcon } from "@/components/provider-icon";
 import { PlaybackIcon, Transport } from "@/components/transport";
@@ -97,13 +98,14 @@ function usePlayback(
 ) {
   const [history, setHistory] = useState<Track[]>([]);
   const backTarget = useRef<number | null>(null);
-  const previousIndex =
-    backTarget.current !== null &&
-    history[backTarget.current]?.track_id === track?.track_id
-      ? backTarget.current - 1
-      : history.at(-1)?.track_id === track?.track_id
-        ? history.length - 2
-        : history.length - 1;
+  const backIndex = backTarget.current;
+  const backwards =
+    backIndex !== null && history[backIndex]?.track_id === track?.track_id;
+  const previousIndex = backwards
+    ? backIndex - 1
+    : history.at(-1)?.track_id === track?.track_id
+      ? history.length - 2
+      : history.length - 1;
   const previousPlayed = history[previousIndex];
   const played = () => {
     if (!track) return;
@@ -117,9 +119,9 @@ function usePlayback(
         : [...history, track];
     });
   };
-  const preparePrevious = () => {
+  const preparePrevious = useCallback(() => {
     backTarget.current = previousIndex;
-  };
+  }, [previousIndex]);
   const [savedPlayback] = useState(readPlaybackSession);
   const restore = useRef(savedPlayback);
   const restoreStarted = useRef(false);
@@ -648,6 +650,7 @@ function usePlayback(
     played,
     previousPlayed,
     preparePrevious,
+    backwards,
     audio,
     animating: state.playing || state.loading === "play",
     state: { ...state, loading: !!state.loading },
@@ -669,7 +672,7 @@ function usePlayback(
 }
 type PlaybackState = ReturnType<typeof usePlayback>;
 const PlaybackContext = createContext<
-  (PlaybackState & { previous?: () => void; cover: PlayerCover | null }) | null
+  (PlaybackState & { cover: PlayerCover | null }) | null
 >(null);
 // The optional visual layer must never prevent playback controls from opening.
 const Mesh = lazy(() =>
@@ -821,12 +824,11 @@ export function PlaybackProvider({
   showCurrent = false,
   track,
   autoplay,
-  onEnded,
+  onAdvance,
   continuation,
   nextTrack,
   followingTrack,
   onPrevious,
-  navigate,
   children,
 }: {
   track: Track | null;
@@ -835,12 +837,11 @@ export function PlaybackProvider({
   onStarted?: () => void;
   onArtworkPlay?: () => void;
   showCurrent?: boolean;
-  onEnded?: () => void;
+  onAdvance?: () => void;
   continuation?: ReturnType<typeof usePlaybackActions>["continuation"];
   nextTrack?: Track;
   followingTrack?: Track;
   onPrevious?: (track: Track) => void;
-  navigate?: (direction: -1 | 1) => void;
   children: ReactNode;
 }) {
   const [cover, setCover] = useState<PlayerCover | null>(null);
@@ -854,7 +855,7 @@ export function PlaybackProvider({
     if (waiting) {
       if (waiting !== cursor || nextTrack || !continuation?.more) {
         setWaiting(undefined);
-        if (waiting === cursor && nextTrack) onEnded?.();
+        if (waiting === cursor && nextTrack) onAdvance?.();
         return;
       }
     }
@@ -865,15 +866,30 @@ export function PlaybackProvider({
     nextTrack,
     continuation,
     playback.state.playing,
-    onEnded,
+    onAdvance,
   ]);
-  const previous =
-    playback.previousPlayed && onPrevious
-      ? () => {
-          playback.preparePrevious();
-          onPrevious(playback.previousPlayed);
-        }
-      : undefined;
+  const { previousPlayed, preparePrevious, backwards } = playback;
+  const steps = useMemo<React.ContextType<typeof TrackSteps>>(
+    () => ({
+      direction: backwards ? -1 : 1,
+      previous:
+        previousPlayed && onPrevious
+          ? () => {
+              preparePrevious();
+              onPrevious(previousPlayed);
+            }
+          : undefined,
+      next: nextTrack ? onAdvance : undefined,
+    }),
+    [
+      backwards,
+      previousPlayed,
+      preparePrevious,
+      onPrevious,
+      nextTrack,
+      onAdvance,
+    ],
+  );
   useScreenWakeLock(keepAwake && playback.available && playback.state.playing);
   useMediaSession({
     track,
@@ -888,8 +904,8 @@ export function PlaybackProvider({
       playback.pause();
     },
     seek: playback.seek,
-    previous,
-    next: nextTrack && navigate ? () => navigate(1) : undefined,
+    previous: steps.previous,
+    next: steps.next,
   });
   const rowPlayback = useMemo(
     () => ({
@@ -912,13 +928,13 @@ export function PlaybackProvider({
     ],
   );
   return (
-    <PlaybackContext value={{ ...playback, previous, cover }}>
+    <PlaybackContext value={{ ...playback, cover }}>
       {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- Provider music streams do not supply caption tracks. */}
       <audio
         ref={playback.audio}
         preload="none"
         onTimeUpdate={() => {
-          if (onEnded && playback.advanceBuffered()) flushSync(onEnded);
+          if (onAdvance && playback.advanceBuffered()) flushSync(onAdvance);
           else playback.sync();
         }}
         onDurationChange={playback.sync}
@@ -935,13 +951,15 @@ export function PlaybackProvider({
         onEnded={() => {
           playback.sync();
           if (!nextTrack && continuation?.more) setWaiting(cursor);
-          else flushSync(() => onEnded?.());
+          else flushSync(() => onAdvance?.());
         }}
         onError={playback.failed}
       />
       <PlayingProviderContext value={playback.source}>
         <RowPlaybackContext value={rowPlayback}>
-          <PlayerCoverContext value={setCover}>{children}</PlayerCoverContext>
+          <PlayerCoverContext value={setCover}>
+            <TrackSteps value={steps}>{children}</TrackSteps>
+          </PlayerCoverContext>
         </RowPlaybackContext>
       </PlayingProviderContext>
     </PlaybackContext>
@@ -1056,12 +1074,13 @@ function VolumeControl({
 }
 export function PlaybackControls({
   library,
-  navigate,
+  trailing,
 }: {
   library: LibraryState;
-  navigate: (direction: -1 | 1) => void;
+  trailing?: ReactNode;
 }) {
   const playback = useContext(PlaybackContext);
+  const steps = useTrackSteps();
   const { preview } = usePlayerLink(library.playbackTrack);
   if (!playback) throw new Error("Playback controls require PlaybackProvider");
   const state = playback.state;
@@ -1081,18 +1100,10 @@ export function PlaybackControls({
         preview={preview}
         loading={state.loading}
         playing={state.playing}
-        previous={playback.previous}
+        previous={steps.previous}
+        next={steps.next}
         play={playback.available ? () => void playback.play() : undefined}
-        next={
-          adjacentPlayableTrack(
-            library.playbackTracks,
-            library.playbackTrack?.track_id,
-            1,
-            library.playbackIncludesReviewed,
-          )
-            ? () => navigate(1)
-            : undefined
-        }
+        trailing={trailing}
       />
       <div className="playback-progress flex items-center gap-3">
         <span className="elapsed text-xs tabular-nums text-muted-foreground">
@@ -1190,14 +1201,6 @@ export function usePlaybackActions(library: LibraryState) {
     setAutoplay((value) => value + 1);
   }
   const { playbackTracks, playbackTrack, playbackIncludesReviewed } = library;
-  function adjacent(direction: -1 | 1) {
-    return adjacentPlayableTrack(
-      playbackTracks,
-      playbackTrack?.track_id,
-      direction,
-      playbackIncludesReviewed,
-    );
-  }
   function selectPlaybackTrack(track: Track) {
     const present = playbackTracks.some(
       (item) => item.track_id === track.track_id,
@@ -1226,7 +1229,12 @@ export function usePlaybackActions(library: LibraryState) {
     else library.playRelated(track, [track]);
     start();
   }
-  const nextTrack = adjacent(1);
+  const nextTrack = adjacentPlayableTrack(
+    playbackTracks,
+    playbackTrack?.track_id,
+    1,
+    playbackIncludesReviewed,
+  );
   const followingTrack =
     nextTrack &&
     adjacentPlayableTrack(
@@ -1253,9 +1261,8 @@ export function usePlaybackActions(library: LibraryState) {
     continuation,
     selectPlaybackTrack,
     playInspected,
-    navigatePlayback: (direction: -1 | 1) => {
-      const track = adjacent(direction);
-      if (track) selectPlaybackTrack(track);
+    advancePlayback: () => {
+      if (nextTrack) selectPlaybackTrack(nextTrack);
     },
     playTrack: (id: number) => {
       library.playTrack(id);
@@ -1272,23 +1279,26 @@ export function usePlaybackActions(library: LibraryState) {
   };
 }
 
-type PlayerProps = {
+function TransportControls({
+  library,
+  trailing,
+}: {
   library: LibraryState;
-  navigate: (direction: -1 | 1) => void;
-};
-
-function TransportControls({ library, navigate }: PlayerProps) {
+  trailing?: ReactNode;
+}) {
   return library.playbackTrack && isPlayable(library.playbackTrack) ? (
-    <PlaybackControls library={library} navigate={navigate} />
-  ) : null;
+    <PlaybackControls library={library} trailing={trailing} />
+  ) : (
+    trailing
+  );
 }
 
 export function MiniPlayback({
   library,
-  navigate,
   onTrack,
   onDismiss,
-}: PlayerProps & {
+}: {
+  library: LibraryState;
   onTrack: () => void;
   onDismiss?: () => void;
 }) {
@@ -1305,7 +1315,7 @@ export function MiniPlayback({
         state={playback?.state}
       >
         <PlayerBackdrop track={track} layout="bar" />
-        <TransportControls library={library} navigate={navigate} />
+        <TransportControls library={library} />
       </MiniPlayer>
     )
   );
@@ -1313,9 +1323,9 @@ export function MiniPlayback({
 
 export function Player({
   library,
-  navigate,
   desktop,
-}: PlayerProps & {
+}: {
+  library: LibraryState;
   desktop?: {
     onQueueSelect: (track: Track) => void;
     onTrack: (track: Track) => void;
@@ -1384,7 +1394,10 @@ export function Player({
   );
   const renderPlayback = () => (
     <div className="player-centre" id="compact-playback">
-      <TransportControls library={library} navigate={navigate} />
+      <TransportControls
+        library={library}
+        trailing={!desktop && <PhoneQueueButton />}
+      />
       {!track.links?.length && (
         <span
           id="player-link"
@@ -1397,11 +1410,18 @@ export function Player({
   );
   const renderIdentity = () =>
     desktop && (
-      <TrackTransition trackId={track.track_id}>
+      <PlayerTrackTransition trackId={track.track_id}>
         <div className="player-identity">
-          <PlayerProviderLink link={preferred} preview={preview} />
-          <Cover track={track} className="player-cover" player />
-          <div ref={genreRef} id="playing" className="playing">
+          <div data-track-motion="metadata">
+            <PlayerProviderLink link={preferred} preview={preview} />
+          </div>
+          <Cover track={track} className="player-cover" player="compact" />
+          <div
+            ref={genreRef}
+            id="playing"
+            className="playing"
+            data-track-motion="metadata"
+          >
             <button
               type="button"
               className="block w-full min-w-0 text-left hover:underline focus-visible:underline"
@@ -1418,7 +1438,7 @@ export function Player({
             </div>
           </div>
         </div>
-      </TrackTransition>
+      </PlayerTrackTransition>
     );
   return (
     <div className={`player-content ${desktop ? "" : "player-sheet"}`}>

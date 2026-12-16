@@ -2,6 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import * as React from "react";
+import { useSwipeDismiss } from "@/hooks/use-swipe";
 import { cn } from "@/lib/utils";
 import { ChevronDown, XIcon } from "lucide-react";
 import { Dialog as SheetPrimitive } from "radix-ui";
@@ -58,36 +59,21 @@ function SheetContent({
   showCloseButton?: boolean;
   mobileHeader?: boolean;
 }) {
-  const start = React.useRef<number | null>(null);
+  const close = React.useRef<HTMLButtonElement>(null);
+  const dismiss = useSwipeDismiss(
+    () => close.current?.click(),
+    (target) =>
+      !!target.closest("[data-slot=sheet-title], [data-slot=sheet-header]"),
+  );
   return (
     <SheetPortal container={container}>
       <SheetOverlay />
       <SheetPrimitive.Content
         data-slot="sheet-content"
         data-mobile-header={mobileHeader || undefined}
-        onTouchStart={(event) => {
-          const el = event.target as HTMLElement;
-          start.current =
-            side === "bottom" &&
-            el.closest(
-              "[data-slot=sheet-title], [data-slot=sheet-header], .phone-sheet-heading, .inspector-bar",
-            )
-              ? event.changedTouches[0].clientY
-              : null;
-        }}
-        onTouchEnd={(event) => {
-          if (
-            start.current !== null &&
-            event.changedTouches[0].clientY - start.current > 72
-          ) {
-            event.currentTarget
-              .querySelector<HTMLButtonElement>(
-                ":scope > [data-slot=sheet-close], :scope > .phone-sheet-heading button, :scope > .inspector-bar button",
-              )
-              ?.click();
-          }
-          start.current = null;
-        }}
+        onTouchStart={
+          side === "bottom" && showCloseButton ? dismiss : undefined
+        }
         className={cn(
           "fixed z-50 flex flex-col gap-4 bg-background shadow-lg transition data-[state=closed]:animate-out data-[state=open]:animate-in",
           side === "right" &&
@@ -106,6 +92,7 @@ function SheetContent({
         {showCloseButton && (
           <SheetPrimitive.Close asChild>
             <Button
+              ref={close}
               data-slot="sheet-close"
               variant="ghost"
               size="icon-sm"
