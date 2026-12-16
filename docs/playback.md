@@ -6,6 +6,36 @@ transport controls, saved position and browser media session. A buffered handoff
 a native end both advance through the same queue action. A provider must never
 advance a separate playlist.
 
+## Startup and timing
+
+On Play, the server checks the enabled provider and saved match. For Tidal and Beatport
+it resolves the media location once and waits for the browser's GET to open the audio.
+The server keeps up to three file openers in memory for 60 seconds, keyed by provider,
+account credentials and recording. The initial GET and later byte ranges still check
+authorisation and the saved match. A failed open evicts that location. SoundCloud reuses
+the prepared playlist through the existing HLS cache.
+
+For a progressive AAC file with its index at the end, the browser can request the index
+while the original stream continues. The range must match the requested position and
+file length. If the index exceeds 2 MiB or the range fails or takes over three seconds,
+the player continues reading sequentially. Standalone native
+playback uses the browser's own buffering and range handling.
+
+To inspect the last successful start, run this in the browser console after pressing Play.
+
+```js
+performance.getEntriesByName("crate-digger:playback-start").at(-1)
+```
+
+`duration` measures milliseconds from the Play action to the browser's first `playing`
+event. This includes waiting for audio to become playable. Hardware output latency,
+mute and silence in the recording are outside this measurement. The entry's `detail`
+includes the provider and whether the player started cold, reused preparation, used
+preloaded media or resumed an open session. The three intervals are `prepareMs` through
+source selection, `openMs` through player setup, and `bufferMs` from setup to playback.
+They include any retries. A continuous handoff or rebuffer does not start a new timer.
+The entry stays in the current page, without track names, media URLs or server telemetry.
+
 ## Adding a source
 
 Register the provider through the existing integration registry. Return a stored
@@ -13,7 +43,9 @@ match and declare `playback_mode` as `full` or `preview`. A disabled match has a
 mode. Selection, exclusions, matching equivalent recordings and fallback stay in
 `Services.tracks_playback`. Preparation requires the same authentication as playback.
 
-- For a relayed file, implement `PlaybackSource`. Report the verified codec on
+- For a relayed file, implement `FilePlaybackSource` to separate resolution from opening.
+  Return a server-only `PreparedFile` and a credential fingerprint for reuse.
+  A simple `PlaybackSource` still supports a one-byte probe. Report the verified codec on
   `PlaybackResponse`. The file engine recognises MP3 and progressive AAC-LC in MP4.
 - For segmented audio, implement `HLSPlaybackSource`. Pin every resource to its
   recording and provider. Declare `format="hls"` and `codec="aac"` for AAC playlists.

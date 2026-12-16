@@ -44,6 +44,27 @@ class PlaybackSource:
         raise NotImplementedError
 
 
+@dataclass(frozen=True)
+class PreparedFile:
+    """Server-only opener for a validated media location. Never holds an open connection."""
+
+    codec: str
+    open: Callable[[str | None], PlaybackResponse] = field(repr=False)
+
+
+class FilePlaybackSource(PlaybackSource):
+    def playback_cache_identity(self) -> str | None:
+        """Fingerprint the credentials authorising this file, or disable reuse."""
+        return None
+
+    def prepare_file(self, external_id: str) -> PreparedFile:
+        raise NotImplementedError
+
+    def playback(self, external_id: str, byte_range: str | None = None) -> PlaybackResponse:
+        validate_range(byte_range)
+        return self.prepare_file(external_id).open(byte_range)
+
+
 class HLSPlaybackSource(PlaybackSource):
     """Relays opaque resources discovered in a provider's prepared HLS playlists."""
 

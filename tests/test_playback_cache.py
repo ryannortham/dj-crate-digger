@@ -3,7 +3,12 @@
 import pytest
 
 from crate_digger.providers import playback_cache as cache_module
-from crate_digger.providers.playback import PlaybackResponse
+from crate_digger.providers.playback import (
+    FilePlaybackSource,
+    PlaybackResponse,
+    PlaybackUnavailable,
+    PreparedFile,
+)
 from crate_digger.providers.playback_cache import PlaybackCache
 
 
@@ -111,3 +116,45 @@ def test_active_audio_keeps_manifest_references_for_long_tracks(monkeypatch):
     assert cache.get("one", None, None) is not None
     now[0] = 591
     assert cache.get("one", None, None) is None
+
+
+def test_file_openers_expire_and_failures_invalidate_only_the_matching_recording(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(cache_module, "monotonic", lambda: now[0])
+    cache = PlaybackCache(tracks=2)
+    lookups = []
+    opened = []
+
+    class Files(FilePlaybackSource):
+        def playback_cache_identity(self):
+            return "account"
+
+        def prepare_file(self, external_id):
+            lookups.append(external_id)
+
+            def open_file(byte_range):
+                opened.append(byte_range)
+                if byte_range == "bytes=4-":
+                    raise PlaybackUnavailable("Expired")
+                return stream()
+
+            return PreparedFile("mp3", open_file)
+
+    def relay(track, byte_range=None, *, prepare=False):
+        return cache.relay(Files(), "files", track, byte_range, None, prepare=prepare)
+
+    for track in ("a", "b", "c"):
+        assert relay(track, "bytes=0-0", prepare=True).codec == "mp3"
+    assert not opened
+    relay("b")
+    with pytest.raises(PlaybackUnavailable):
+        relay("b", "bytes=4-")
+    relay("c")
+    relay("b")
+    assert lookups == ["a", "b", "c", "b"]
+    relay("a")
+    assert lookups[-1] == "a"
+    now[0] = 61
+    relay("a")
+    assert lookups == ["a", "b", "c", "b", "a", "a"]
+    assert opened == [None, "bytes=4-", None, None, None, None]

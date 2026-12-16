@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from crate_digger.integrations.media import stream_response
-from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable, validate_range
+from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable, PreparedFile
 
 
 def preview_url(value: object) -> str | None:
@@ -27,9 +27,7 @@ def preview_url(value: object) -> str | None:
     return None
 
 
-def playback(provider, external_id: str, byte_range: str | None) -> PlaybackResponse:
-    validate_range(byte_range)
-    upstream = client = None
+def prepare_file(provider, external_id: str) -> PreparedFile:
     try:
         track = provider.track(external_id)
         url = preview_url(track.get("sample_url"))
@@ -37,6 +35,18 @@ def playback(provider, external_id: str, byte_range: str | None) -> PlaybackResp
             raise PlaybackUnavailable(
                 "Beatport did not provide a supported preview for this track."
             )
+        return PreparedFile("mp3", lambda value: _open(provider, url, value))
+    except PlaybackUnavailable:
+        raise
+    except Exception:
+        raise PlaybackUnavailable(
+            "Beatport preview is unavailable. Check the Beatport connection in Settings."
+        ) from None
+
+
+def _open(provider, url: str, byte_range: str | None) -> PlaybackResponse:
+    upstream = client = None
+    try:
         client = httpx.Client(
             timeout=provider.config.timeout_seconds,
             follow_redirects=False,

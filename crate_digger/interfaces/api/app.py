@@ -488,7 +488,7 @@ def _register_playback(app: FastAPI, services: Services) -> None:
     def tracks_playback_prepare(
         track_id: int, provider: str | None = None, exclude: str = ""
     ) -> dict:
-        # Relays validate the first byte. Managed players only resolve a catalogue ID.
+        # File providers resolve the stream without opening it. Legacy relays probe one byte.
         stream = services.tracks_playback(
             track_id, "bytes=0-0", provider, tuple(exclude.split(",")), prepare=True
         )

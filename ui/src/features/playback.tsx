@@ -46,6 +46,7 @@ import {
 } from "./playback-session";
 import {
   describePlayback,
+  PlaybackTiming,
   prepareRecording,
   useNextPlayback,
   type PreloadedPlayback,
@@ -149,13 +150,41 @@ function usePlayback(
     () => session.current?.media ?? audio.current,
     [],
   );
+  const timing = useRef<PlaybackTiming | null>(null);
+  const selection = useRef<{ id: number; start: number } | null>(null);
+  const selectForPlay = useCallback((id: number) => {
+    selection.current = { id, start: performance.now() };
+  }, []);
+  const beginTiming = useCallback(
+    (id: number, retry?: boolean, prepareOnly?: boolean) => {
+      if (retry || prepareOnly) return;
+      const click = selection.current;
+      timing.current = new PlaybackTiming(
+        click?.id === id ? click.start : performance.now(),
+      );
+      selection.current = null;
+    },
+    [],
+  );
+  const playing = () => {
+    if (
+      !preparedSource.current ||
+      !session.current ||
+      session.current.media.paused
+    )
+      return;
+    const attempt = timing.current;
+    timing.current = null;
+    attempt?.playing(preparedSource.current);
+  };
   const handoff = useRef<PreloadedPlayback | null>(null);
   const fallback = useRef<{
     id: number;
     result: PlaybackPreparation;
     version: number;
   } | null>(null);
-  const invalidate = useCallback(() => {
+  const invalidate = useCallback((retry = false) => {
+    if (!retry) timing.current = null;
     session.current?.destroy();
     session.current = null;
     fallback.current = null;
@@ -302,6 +331,7 @@ function usePlayback(
         return;
       }
       const version = ++generation.current;
+      beginTiming(id, automaticFallback, prepareOnly);
       async function prepareSource(element: HTMLAudioElement, id: number) {
         element.preload = restore.current?.trackId === id ? "metadata" : "none";
         setState((state) => ({
@@ -322,6 +352,9 @@ function usePlayback(
           controller.signal,
         );
         if (version !== generation.current) return;
+        timing.current?.resolved(
+          warm ? "preloaded" : preload?.result ? "prepared" : "cold",
+        );
         const description = describePlayback(result, sources, id);
         setSource(description);
         preparedSource.current = description.provider;
@@ -340,6 +373,7 @@ function usePlayback(
           return;
         }
         session.current = opened;
+        timing.current?.attached();
         if (opened.timeline) fallback.current = { id, result, version };
       }
       try {
@@ -352,6 +386,7 @@ function usePlayback(
         if (version === generation.current)
           setState((state) => ({ ...state, message: "" }));
       } catch (error) {
+        if (version === generation.current) timing.current = null;
         function reportPlaybackError(error: unknown) {
           if (
             version === generation.current &&
@@ -373,7 +408,16 @@ function usePlayback(
           setState((state) => ({ ...state, loading: false }));
       }
     },
-    [id, available, sources, sourceKey, cached, retryEngine, transport],
+    [
+      id,
+      available,
+      sources,
+      sourceKey,
+      cached,
+      retryEngine,
+      transport,
+      beginTiming,
+    ],
   );
   useErrorToast(state.message, {
     title: "Playback stopped",
@@ -522,6 +566,7 @@ function usePlayback(
     sync();
   };
   const pause = () => {
+    timing.current = null;
     generation.current++;
     if (!session.current) preparing.current?.abort();
     transport()?.pause();
@@ -559,7 +604,7 @@ function usePlayback(
         if (
           sources.some((link) => !failedSources.current.includes(link.provider))
         ) {
-          invalidate();
+          invalidate(true);
           audio.current.pause();
           audio.current.removeAttribute("src");
           audio.current.load();
@@ -598,6 +643,8 @@ function usePlayback(
   return {
     transport,
     advanceBuffered,
+    selectForPlay,
+    playing,
     played,
     previousPlayed,
     preparePrevious,
@@ -659,6 +706,7 @@ const RowPlaybackContext = createContext<{
   playing: boolean;
   loading: boolean;
   play: PlaybackState["play"];
+  selectForPlay: PlaybackState["selectForPlay"];
 } | null>(null);
 
 function useTrackPlayback(track: Track, onPlay: (id: number) => void) {
@@ -679,7 +727,10 @@ function useTrackPlayback(track: Track, onPlay: (id: number) => void) {
     action: loading ? "Loading" : playing ? "Pause" : "Play",
     toggle: () => {
       if (playing || (current && playback.showCurrent)) void playback.play();
-      else onPlay(track.track_id);
+      else {
+        playback.selectForPlay(track.track_id);
+        onPlay(track.track_id);
+      }
       if (!playing) playback.onArtworkPlay?.();
     },
   };
@@ -848,6 +899,7 @@ export function PlaybackProvider({
       playing: playback.state.playing,
       loading: playback.state.loading,
       play: playback.play,
+      selectForPlay: playback.selectForPlay,
     }),
     [
       showCurrent,
@@ -856,6 +908,7 @@ export function PlaybackProvider({
       playback.state.playing,
       playback.state.loading,
       playback.play,
+      playback.selectForPlay,
     ],
   );
   return (
@@ -876,6 +929,7 @@ export function PlaybackProvider({
           playback.played();
           playback.sync();
         }}
+        onPlaying={playback.playing}
         onPause={playback.sync}
         onVolumeChange={playback.syncVolume}
         onEnded={() => {

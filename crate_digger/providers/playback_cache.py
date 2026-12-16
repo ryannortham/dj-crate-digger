@@ -1,4 +1,4 @@
-"""Bounded, short-lived HLS relay buffers; never persisted to disk."""
+"""Short-lived file openers and bounded HLS relay buffers, held only in memory."""
 
 import re
 from collections import OrderedDict
@@ -8,10 +8,12 @@ from threading import Lock
 from time import monotonic
 
 from crate_digger.providers.playback import (
+    FilePlaybackSource,
     HLSPlaybackSource,
     PlaybackResponse,
     PlaybackSource,
     PlaybackUnavailable,
+    PreparedFile,
 )
 
 
@@ -38,7 +40,47 @@ class PlaybackCache:
         self.seconds = seconds
         self.tracks = tracks
         self.entries: OrderedDict[tuple[Hashable, str | None], BufferedPlayback] = OrderedDict()
+        self.files: OrderedDict[Hashable, tuple[float, PreparedFile]] = OrderedDict()
         self.lock = Lock()
+
+    def _file(
+        self,
+        provider: FilePlaybackSource,
+        name: str,
+        external_id: str,
+        byte_range: str | None,
+        prepare: bool,
+    ) -> PlaybackResponse:
+        identity = provider.playback_cache_identity()
+        key = (name, identity, external_id)
+        with self.lock:
+            now = monotonic()
+            for old, (expiry, _) in list(self.files.items()):
+                if expiry <= now:
+                    del self.files[old]
+            saved = self.files.get(key)
+        if saved:
+            _, file = saved
+        else:
+            file = provider.prepare_file(external_id)
+            # Do not associate an in-flight resolution with a replacement account.
+            if identity is not None and identity == provider.playback_cache_identity():
+                with self.lock:
+                    self.files[key] = (monotonic() + min(60, self.seconds), file)
+                    self.files.move_to_end(key)
+                    while len(self.files) > self.tracks:
+                        self.files.popitem(last=False)
+        if prepare:
+            return PlaybackResponse(200, {}, iter(()), lambda: None, codec=file.codec)
+        try:
+            return file.open(byte_range)
+        except PlaybackUnavailable:
+            # A rejected signed location must not poison the next attempt.
+            with self.lock:
+                current = self.files.get(key)
+                if current and current[1] is file:
+                    del self.files[key]
+            raise
 
     def relay(
         self,
@@ -47,8 +89,12 @@ class PlaybackCache:
         external_id: str,
         byte_range: str | None,
         resource: str | None,
+        *,
+        prepare: bool = False,
     ) -> PlaybackResponse:
         """Buffer opted-in providers after callers validate current enabled recording links."""
+        if resource is None and isinstance(provider, FilePlaybackSource):
+            return self._file(provider, name, external_id, byte_range, prepare)
         identity = (
             provider.playback_cache_identity() if isinstance(provider, HLSPlaybackSource) else None
         )
@@ -63,7 +109,18 @@ class PlaybackCache:
             stream = provider.playback_resource(external_id, resource, byte_range)
         else:
             stream = provider.playback(external_id, byte_range)
-        return self.wrap(recording, resource, stream) if identity is not None else stream
+        if identity is None:
+            return stream
+        wrapped = self.wrap(recording, resource, stream)
+        if prepare and stream.format == "hls":
+            # Commit the already fetched playlist to the VOD cache before POST closes it.
+            try:
+                for _ in wrapped.chunks:
+                    pass
+            except Exception:
+                wrapped.close()
+                raise
+        return wrapped
 
     def get(
         self, recording: Hashable, resource: str | None, byte_range: str | None

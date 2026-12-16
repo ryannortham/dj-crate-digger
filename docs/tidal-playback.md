@@ -1,6 +1,6 @@
 # Tidal playback
 
-## Current implementation — 19 October 2026
+## Initial playback verification — 19 October 2026
 
 Crate Digger now uses the existing `tidalapi` device session and a server-side audio relay.
 The hosted embed has been replaced by one persistent native audio element with previous/next,
@@ -21,9 +21,12 @@ to PREVIEW with `FULL_REQUIRES_HIGHER_ACCESS_TIER`; that result is separate from
 
 ### Relay behaviour
 
-An explicit Play first POSTs `/api/tracks/{id}/playback` to validate availability and format.
-The audio element then GETs the same path, with single byte ranges for seeking. Each request
-resolves the saved provider match and obtains a fresh manifest. The server accepts only an
+For an uncached track the player POSTs `/api/tracks/{id}/playback` to check the manifest.
+The browser then GETs the provider-pinned path, using single byte ranges for a trailing
+MP4 index or seeking. Each request checks the saved provider match. The server can
+reuse the validated media location for 60 seconds with the same credentials.
+See [startup and timing](playback.md#startup-and-timing) for limits and measurements.
+The server accepts only an
 explicit FULL response with a single unencrypted AAC URL on an HTTPS Tidal CDN host, and
 does not follow redirects. Unsupported formats, DRM, missing login and previews fail visibly.
 

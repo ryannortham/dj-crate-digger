@@ -6,14 +6,22 @@ from urllib.parse import urlsplit
 
 import requests
 
-from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable, validate_range
+from crate_digger.providers.playback import (
+    PlaybackResponse,
+    PlaybackUnavailable,
+    PreparedFile,
+    validate_range,
+)
 
 
 def playback(session, external_id: str, byte_range: str | None) -> PlaybackResponse:
     validate_range(byte_range)
+    return prepare_file(session, external_id).open(byte_range)
+
+
+def prepare_file(session, external_id: str) -> PreparedFile:
     if not external_id.isascii() or not external_id.isdigit():
         raise PlaybackUnavailable("The saved Tidal link has no valid track ID.")
-    upstream = None
     try:
         response = session.request.request(
             "GET",
@@ -54,9 +62,22 @@ def playback(session, external_id: str, byte_range: str | None) -> PlaybackRespo
             or not (host.endswith(".tidal.com") or host.endswith(".tidalcdn.com"))
         ):
             raise PlaybackUnavailable("Tidal returned an unsupported audio host.")
+        location = urls[0]
+        return PreparedFile(manifest["codecs"], lambda value: _open(location, value))
+    except PlaybackUnavailable:
+        raise
+    except Exception:
+        raise PlaybackUnavailable(
+            "Tidal playback is unavailable. Check the Tidal login in Sync status and try again."
+        ) from None
+
+
+def _open(location: str, byte_range: str | None) -> PlaybackResponse:
+    upstream = None
+    try:
         # Never forward the account token, cookies, incoming headers or redirects to the CDN.
         upstream = requests.get(
-            urls[0],
+            location,
             headers={"Range": byte_range} if byte_range else {},
             stream=True,
             timeout=(10, 20),
@@ -85,7 +106,7 @@ def playback(session, external_id: str, byte_range: str | None) -> PlaybackRespo
                 upstream.close()
 
         return PlaybackResponse(
-            upstream.status_code, headers, chunks(), upstream.close, codec=manifest["codecs"]
+            upstream.status_code, headers, chunks(), upstream.close, codec="mp4a.40.2"
         )
     except PlaybackUnavailable:
         if upstream is not None:

@@ -213,6 +213,7 @@ export async function openPlayback(
   const events = new AbortController();
   for (const type of [
     "play",
+    "playing",
     "pause",
     "timeupdate",
     "durationchange",

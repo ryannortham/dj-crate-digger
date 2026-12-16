@@ -11,14 +11,15 @@ export function fileInput(
     return {
       mime: aac,
       async *parts(signal, recording) {
-        yield* fragments(await readStream(source, signal), signal, recording);
+        yield* fragments(source, signal, recording);
       },
     };
   if (codec === "mp3")
     return {
       mime: "audio/mpeg",
       async *parts(signal) {
-        const reader = (await readStream(source, signal)).getReader();
+        const { stream } = await readStream(source, signal);
+        const reader = stream.getReader();
         try {
           for (;;) {
             const { done, value } = await reader.read();
@@ -59,11 +60,14 @@ export function hlsInput(media?: HlsMedia): TimelineInput | undefined {
 // Convert progressive MP4 to fragments without decoding or re-encoding AAC.
 // Deliver the first seconds while the rest of the recording downloads.
 async function* fragments(
-  stream: ReadableStream<Uint8Array>,
+  source: string | Blob,
   signal: AbortSignal,
   recording: Recording,
 ) {
-  const { createFile, MP4BoxBuffer } = await import("mp4box");
+  const [{ createFile, MP4BoxBuffer }, { stream, size }] = await Promise.all([
+    import("mp4box"),
+    readStream(source, signal),
+  ]);
   const file = createFile(true);
   const output: ArrayBuffer[] = [];
   let samples = 0,
@@ -87,22 +91,39 @@ async function* fragments(
     output.push(buffer);
     file.releaseUsedSamples(id, count);
   };
+  let attempted = false;
+  let end = Infinity;
   const reader = stream.getReader();
   try {
-    for (;;) {
+    while (offset < end) {
       signal.throwIfAborted();
       const { done, value } = await reader.read();
-      if (done) file.flush();
-      else {
-        file.appendBuffer(
-          MP4BoxBuffer.fromArrayBuffer(value.slice().buffer, offset),
-        );
-        offset += value.byteLength;
+      if (done) break;
+      const data = value.slice(0, end - offset);
+      const next = file.appendBuffer(
+        MP4BoxBuffer.fromArrayBuffer(data.buffer, offset),
+      );
+      offset += data.byteLength;
+      // Before moov, MP4Box skips the media box and requests its exact end.
+      // Keep the original download running while fetching the index out of order.
+      if (
+        !attempted &&
+        !file.moovStartFound &&
+        next > offset &&
+        typeof source === "string"
+      ) {
+        attempted = true;
+        const tail = await readIndex(source, next, size, signal);
+        if (tail) {
+          file.appendBuffer(MP4BoxBuffer.fromArrayBuffer(tail, next));
+          end = next;
+        }
       }
       yield* output;
       output.length = 0;
-      if (done) break;
     }
+    file.flush();
+    yield* output;
     if (!samples || samples !== expected)
       throw new Error("Incomplete audio track.");
   } finally {
@@ -112,12 +133,94 @@ async function* fragments(
 }
 
 async function readStream(input: string | Blob, signal: AbortSignal) {
-  if (input instanceof Blob) return input.stream();
+  if (input instanceof Blob)
+    return { stream: input.stream(), size: input.size };
   const response = await fetch(input, {
     signal,
     headers: { "X-Crate-Digger-Web": "1" },
   });
   if (!response.ok || !response.body)
     throw new Error("Audio stream unavailable.");
-  return response.body;
+  return {
+    stream: response.body,
+    size: Number(response.headers.get("Content-Length")),
+  };
+}
+
+// Ignore unsupported or inconsistent ranges and let the sequential parser finish.
+// Limit the body even when the server omits or misreports Content-Length.
+const maxIndexBytes = 2 * 1024 * 1024;
+
+async function readIndex(
+  url: string,
+  start: number,
+  size: number,
+  signal: AbortSignal,
+) {
+  // A chunked response may omit the total. In that case ask for a bounded
+  // range and require the reply to end at the actual end of the file.
+  const limit = size || start + maxIndexBytes;
+  if (
+    !Number.isSafeInteger(limit) ||
+    limit - start < 8 ||
+    limit - start > maxIndexBytes
+  )
+    return;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timeout = setTimeout(abort, 3000);
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      redirect: "error",
+      headers: {
+        "X-Crate-Digger-Web": "1",
+        Range: `bytes=${start}-${limit - 1}`,
+      },
+    });
+    if (response.status !== 206 || !response.body) return;
+    const range = response.headers.get("Content-Range");
+    const total = size || Number(range?.split("/")[1]);
+    const length = total - start;
+    if (
+      !Number.isSafeInteger(total) ||
+      length < 8 ||
+      total > limit ||
+      range !== `bytes ${start}-${total - 1}/${total}`
+    )
+      return;
+    return await readMovieBox(response.body, length);
+  } catch {
+    signal.throwIfAborted();
+  } finally {
+    abort();
+    clearTimeout(timeout);
+    signal.removeEventListener("abort", abort);
+  }
+}
+
+async function readMovieBox(body: ReadableStream<Uint8Array>, length: number) {
+  const reader = body.getReader();
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (offset + value.length > length) return;
+      bytes.set(value, offset);
+      offset += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (offset !== length) return;
+  const boxSize = new DataView(bytes.buffer).getUint32(0);
+  if (
+    boxSize >= 8 &&
+    boxSize <= length &&
+    new TextDecoder().decode(bytes.subarray(4, 8)) === "moov"
+  )
+    return bytes.buffer;
 }

@@ -195,3 +195,41 @@ export async function prepareRecording(
   );
   return { result, warm: undefined };
 }
+
+// Keep only the last successful start in the browser's User Timing timeline.
+// "play" fires while waiting for bytes. "playing" is the first ready-to-render event.
+export class PlaybackTiming {
+  private prepared: number;
+  private opened: number;
+  private source = "resume";
+
+  constructor(private start: number) {
+    this.prepared = this.opened = start;
+  }
+
+  resolved(source: "cold" | "prepared" | "preloaded") {
+    this.source = source;
+    this.prepared = this.opened = performance.now();
+  }
+
+  attached() {
+    this.opened = performance.now();
+  }
+
+  playing(provider: string) {
+    const name = "crate-digger:playback-start";
+    const end = performance.now();
+    performance.clearMeasures?.(name);
+    performance.measure?.(name, {
+      start: this.start,
+      end,
+      detail: {
+        provider,
+        source: this.source,
+        prepareMs: this.prepared - this.start,
+        openMs: this.opened - this.prepared,
+        bufferMs: end - this.opened,
+      },
+    });
+  }
+}

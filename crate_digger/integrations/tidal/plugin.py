@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import warnings
@@ -17,7 +18,7 @@ from crate_digger.genres.models import GenreTerm
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import LOCAL
 from crate_digger.providers.matching import complete_catalogue_match, search_queries
-from crate_digger.providers.playback import PlaybackResponse, PlaybackSource, PlaybackUnavailable
+from crate_digger.providers.playback import FilePlaybackSource, PlaybackUnavailable, PreparedFile
 from crate_digger.providers.provider import (
     ArtworkProvider,
     BiographyProvider,
@@ -116,7 +117,7 @@ def artwork_url(item: Any) -> str | None:
 class Tidal(
     Provider[TidalConfig],
     ArtworkProvider,
-    PlaybackSource,
+    FilePlaybackSource,
     PersonSearch,
     BiographyProvider,
     GenreProvider,
@@ -273,8 +274,14 @@ class Tidal(
 
         return track_genres(self, external_id, budget)
 
-    def playback(self, external_id: str, byte_range: str | None = None) -> PlaybackResponse:
-        from crate_digger.integrations.tidal.playback import playback
+    def playback_cache_identity(self) -> str | None:
+        try:
+            return hashlib.sha256(self.config.session_path.read_bytes()).hexdigest()
+        except OSError:
+            return None
+
+    def prepare_file(self, external_id: str) -> PreparedFile:
+        from crate_digger.integrations.tidal.playback import prepare_file
 
         try:
             session = self.session()
@@ -282,7 +289,7 @@ class Tidal(
             raise PlaybackUnavailable(
                 "Tidal login is unavailable. Reconnect Tidal in integrations login."
             ) from None
-        return playback(session, external_id, byte_range)
+        return prepare_file(session, external_id)
 
     def search_artwork(self, track: TrackRef, budget: LookupBudget) -> list[Candidate]:
         return self._search(track, budget)

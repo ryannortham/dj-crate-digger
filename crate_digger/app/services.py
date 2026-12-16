@@ -627,7 +627,7 @@ class Services:
                             provider.playback_id(external_id),
                         )
                     stream = self.playback_cache.relay(
-                        provider, provider.name, external_id, byte_range, resource
+                        provider, provider.name, external_id, byte_range, resource, prepare=prepare
                     )
                     if byte_range == "bytes=0-0" and stream.status == 416:
                         stream.close()

@@ -160,11 +160,17 @@ def test_media_redirects_are_validated_before_following_and_errors_are_redacted(
 def test_soundcloud_playback_uses_existing_authenticated_player_and_disabling_stops_resources(
     config, tmp_path, monkeypatch
 ):
+    requests = []
+
+    def relay(request):
+        requests.append(request)
+        return upstream(request)
+
     initialise = SoundCloud.__init__
     monkeypatch.setattr(
         SoundCloud,
         "__init__",
-        lambda self, settings: initialise(self, settings, httpx.MockTransport(upstream)),
+        lambda self, settings: initialise(self, settings, httpx.MockTransport(relay)),
     )
     services = Services(
         AppConfig.model_validate(
@@ -202,6 +208,7 @@ def test_soundcloud_playback_uses_existing_authenticated_player_and_disabling_st
         media_headers = {"Sec-Fetch-Dest": "empty", "Sec-Fetch-Site": "same-origin"}
         response = client.get(prepared["url"], headers=media_headers)
         assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+        assert len(requests) == 1
         reference = re.findall(r"resource=([A-Za-z0-9_-]+)", response.text)[0]
         segment_url = path + f"?provider=soundcloud&resource={reference}"
         assert client.get(segment_url).status_code == 206

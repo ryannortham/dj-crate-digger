@@ -804,14 +804,17 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
             "sine=duration=8",
             "-c:a",
             "aac",
-            "-movflags",
-            "+faststart",
+            "-b:a",
+            "128k",
             str(audio_file),
             str(sample),
         ],
         check=True,
     )
     calls = []
+    data = audio_file.read_bytes()
+    index = data.index(b"moov") - 4
+    assert index > 65536
 
     def relay(route):
         req = route.request
@@ -838,7 +841,16 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
                 }
             )
         else:
-            route.fulfill(body=audio_file.read_bytes(), content_type="audio/mp4")
+            if "range" in req.headers:
+                assert req.headers["range"] == f"bytes={index}-{len(data) - 1}"
+                route.fulfill(
+                    status=206,
+                    headers={"Content-Range": f"bytes {index}-{len(data) - 1}/{len(data)}"},
+                    body=data[index:],
+                    content_type="audio/mp4",
+                )
+            else:
+                route.fulfill(body=data, content_type="audio/mp4")
 
     page.route("**/api/tracks/*/playback*", relay)
     hls_calls = local_hls(page, track_id=3, codec="aac")
@@ -855,6 +867,23 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
         )
     page.add_init_script("""
         sessionStorage.clear();
+        // Withhold the rest of the sequential response until playback actually advances.
+        const request = window.fetch;
+        window.fetch = async (url, options) => {
+            const response = await request(url, options);
+            if (!String(url).endsWith('/1/playback?provider=tidal') || options.headers.Range)
+                return response;
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            return new Response(new ReadableStream({
+                start(controller) {
+                    controller.enqueue(bytes.slice(0, 65536));
+                    window.releaseAudio = () => {
+                        controller.enqueue(bytes.slice(65536));
+                        controller.close();
+                    };
+                }
+            }), {headers:response.headers});
+        };
         const append = SourceBuffer.prototype.appendBuffer;
         SourceBuffer.prototype.appendBuffer = function(bytes) {
             if (this.timestampOffset > 0 && !window.full) {
@@ -866,6 +895,15 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     """)
     page.reload()
     page.get_by_role("button", name="Play Discovery 1", exact=True).click()
+    page.wait_for_function("window.releaseAudio && document.querySelector('audio').currentTime > 0")
+    timing = page.evaluate("""() => {
+        const [entry] = performance.getEntriesByName('crate-digger:playback-start');
+        return {duration: entry.duration, ...entry.detail};
+    }""")
+    assert timing["source"] == "cold" and timing["provider"] == "tidal"
+    assert timing["duration"] > 0
+    assert abs(sum(timing[k] for k in ("prepareMs", "openMs", "bufferMs")) - timing["duration"]) < 1
+    page.evaluate("window.releaseAudio()")
     page.wait_for_function("window.full && document.querySelector('audio').currentTime > 0")
     page.evaluate("document.querySelector('audio').currentTime = 4")
     page.wait_for_function(
@@ -896,7 +934,7 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     assert page.evaluate("audio.src === source && !audio.paused && !stops.length")
     page.evaluate("mediaActions.seekto({action:'seekto',seekTime:29.9})")
     page.wait_for_function("audio.ended && audio.paused")
-    assert calls.count("POST") == calls.count("GET") == 2
+    assert calls.count("POST") == 2 and calls.count("GET") == 3
     assert len(hls_calls) == 7
 
 

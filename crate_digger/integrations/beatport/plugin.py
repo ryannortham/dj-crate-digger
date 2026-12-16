@@ -16,11 +16,11 @@ from crate_digger.integrations.beatport.auth import (
     BeatportError,
     read_session,
 )
-from crate_digger.integrations.beatport.playback import playback, preview_url
+from crate_digger.integrations.beatport.playback import prepare_file, preview_url
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import LOCAL, SecretRef, secret
 from crate_digger.providers.matching import complete_catalogue_match, search_queries
-from crate_digger.providers.playback import PlaybackResponse, PlaybackSource
+from crate_digger.providers.playback import FilePlaybackSource, PreparedFile
 from crate_digger.providers.provider import (
     ArtworkProvider,
     BiographyProvider,
@@ -205,7 +205,7 @@ class Beatport(
     Provider[BeatportConfig],
     ArtworkProvider,
     PersonSearch,
-    PlaybackSource,
+    FilePlaybackSource,
     BiographyProvider,
     GenreProvider,
 ):
@@ -450,8 +450,14 @@ class Beatport(
         )
         return self._portrait(name, [row]) if row else result
 
-    def playback(self, external_id: str, byte_range: str | None = None) -> PlaybackResponse:
-        return playback(self, external_id, byte_range)
+    def playback_cache_identity(self) -> str | None:
+        try:
+            return self.auth.identity()
+        except BeatportError:
+            return None
+
+    def prepare_file(self, external_id: str) -> PreparedFile:
+        return prepare_file(self, external_id)
 
     def check(self) -> str:
         verified = {}

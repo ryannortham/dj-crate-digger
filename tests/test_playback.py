@@ -121,19 +121,24 @@ def test_playback_api_authentication_ranges_and_no_writes(tmp_path, monkeypatch)
     tid = track_id(services.db, "A - Track")
     with services.db.connect() as conn:
         services.db.links.set(conn, tid, "tidal", "7", "https://tidal.com/track/7", 100)
-    calls, closed = [], []
+    calls, streams = [], []
+    credentials = tmp_path / "session"
+    credentials.write_text("account")
+    services.config.providers["tidal"].session_path = credentials
 
-    def relay(self, external_id, byte_range):
-        calls.append((external_id, byte_range))
-        return PlaybackResponse(
-            206,
-            {"Content-Type": "audio/mp4", "Content-Range": "bytes 0-2/10"},
-            iter([b"abc"]),
-            lambda: closed.append(True),
-            codec="mp4a.40.2",
-        )
+    def resolve(*args):
+        calls.append("manifest")
+        return Reply(manifest())
 
-    monkeypatch.setattr(Tidal, "playback", relay)
+    def open_media(url, **kwargs):
+        calls.append(kwargs["headers"].get("Range"))
+        streams.append(Reply())
+        return streams[-1]
+
+    monkeypatch.setattr(
+        Tidal, "session", lambda self: SimpleNamespace(request=SimpleNamespace(request=resolve))
+    )
+    monkeypatch.setattr("crate_digger.integrations.tidal.playback.requests.get", open_media)
     path = f"/api/tracks/{tid}/playback"
     media = {"Sec-Fetch-Dest": "audio", "Sec-Fetch-Site": "same-origin"}
     with TestClient(create_app(services, token="secret")) as client:
@@ -152,15 +157,20 @@ def test_playback_api_authentication_ranges_and_no_writes(tmp_path, monkeypatch)
             "mode": "full",
             "codec": "mp4a.40.2",
         }
-        response = client.get(path, headers=media | {"Range": "bytes=0-2"})
+        assert calls == ["manifest"]
+        response = client.get(path + "?provider=tidal", headers=media | {"Range": "bytes=0-2"})
         assert response.content == b"abc" and response.status_code == 206
         assert response.headers["cache-control"] == "no-store"
-        assert len(closed) >= 2 and calls == [("7", "bytes=0-0"), ("7", "bytes=0-2")]
+        assert streams[0].closed and calls == ["manifest", "bytes=0-2"]
         assert client.get("/api/queue", headers=media).status_code == 200
         assert client.post(path, headers=media).status_code == 403
         assert client.get(path, headers=media | {"Range": "bytes=0-1,4-6"}).status_code == 422
         assert len(calls) == 2
         assert client.head(path, headers={"Authorization": "Bearer secret"}).content == b""
+        assert calls == ["manifest", "bytes=0-2", None]
+        credentials.write_text("new account")
+        assert client.post(path, headers=web).status_code == 200
+        assert calls == ["manifest", "bytes=0-2", None, "manifest"]
         services.config.providers["tidal"].enabled = False
         assert client.get(path, headers=media).status_code == 502
         with services.db.connect() as conn:

@@ -19,7 +19,7 @@ from crate_digger.integrations.tidal.plugin import Tidal
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.providers import artwork, links
 from crate_digger.providers.matching import best_match
-from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable
+from crate_digger.providers.playback import PlaybackUnavailable
 from crate_digger.providers.provider import LookupBudget, LookupDeferred, PersonBiography
 from crate_digger.ranking.corpus import Corpus
 
@@ -545,16 +545,16 @@ def test_fallback_playback_is_pinned_and_labelled_without_writes(config, db, mon
             db.links.set(conn, tid, name, "7", f"https://example.test/{name}", 100)
     monkeypatch.setattr(
         Tidal,
-        "playback",
+        "prepare_file",
         lambda *args: (_ for _ in ()).throw(PlaybackUnavailable("Tidal unavailable.")),
     )
-    calls = []
-
-    def relay(self, external_id, byte_range):
-        calls.append(byte_range)
-        return PlaybackResponse(206, {"Content-Type": "audio/mpeg"}, iter([b"mp3"]), lambda: None)
-
-    monkeypatch.setattr(Beatport, "playback", relay)
+    api = Catalogue()
+    initialise = Beatport.__init__
+    monkeypatch.setattr(
+        Beatport,
+        "__init__",
+        lambda self, settings: initialise(self, settings, transport=httpx.MockTransport(api)),
+    )
     with TestClient(create_app(services, token="fixture")) as client:
         path = f"/api/tracks/{tid}/playback"
         auth = {"Authorization": "Bearer fixture"}
@@ -569,7 +569,9 @@ def test_fallback_playback_is_pinned_and_labelled_without_writes(config, db, mon
         assert conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 0
         assert len(db.links.for_provider(conn, "beatport")) == 1
-    assert calls == ["bytes=0-0", None]
+    assert sum(r.url.path.endswith("/tracks/7/") for r in api.requests) == 1
+    media = [r for r in api.requests if r.url.host == "geo-samples.beatport.com"]
+    assert len(media) == 1 and "range" not in media[0].headers
 
 
 def test_beatport_matches_alongside_primary_and_reads_remain_cache_only(config, db, monkeypatch):
