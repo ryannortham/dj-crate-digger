@@ -463,25 +463,27 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    #sheet-embed
-      .playback-slider:not([data-disabled])
-      [data-slot="slider-range"] {
-      container-type: inline-size;
-      /* Radix moves the thumb within the rail, so its leading edge travels
-         one thumb width less than the range over the course of a track. */
-      --thumb-offset: calc(var(--seek-position) * var(--thumb-size));
+    #sheet-embed .playback-slider:not([data-disabled]) {
+      [data-slot="slider-track"] {
+        container-type: inline-size;
+      }
       /* The app image policy allows same-origin files and blocks data URLs. */
       --crest: url("../assets/sleeve-wave.svg?no-inline");
-      &::before,
-      &::after {
+      [data-slot="slider-range"]::before,
+      [data-slot="slider-range"]::after,
+      [data-slot="slider-track"]::after {
         content: "";
         position: absolute;
         pointer-events: none;
         bottom: calc(100% - 0.5px);
-        inset-inline: 0 var(--thumb-offset);
+        inset-inline-start: 0;
+        /* Radix keeps the entire thumb within the track. All three waves
+           stop at its near edge, including the one drawn over the track. */
+        --played: calc((100cqi - var(--thumb-size)) * var(--seek-position));
+        width: var(--played);
         --period: 104px;
         /* Grow with the exposed length, including when seeking backwards. */
-        --span: max(0px, 100cqi - var(--thumb-offset) - 4px);
+        --span: max(0px, var(--played) - 4px);
         height: min(11px, var(--span) / 7);
         background-color: var(--record-colour);
         /* Pin the ends even at fractional pixel widths. The diagonal masks
@@ -506,19 +508,28 @@
         animation: sleeve-wave calc(4 * var(--motion-progress)) linear infinite
           paused;
       }
-      &::after {
+      [data-slot="slider-range"]::after {
         --period: 76px;
         height: min(8px, var(--span) / 10);
         background-color: var(--sleeve-primary, var(--record-colour));
         animation-duration: calc(5 * var(--motion-progress));
       }
+      [data-slot="slider-track"]::after {
+        --period: 128px;
+        height: min(6px, var(--span) / 13);
+        background-color: color-mix(
+          in srgb,
+          var(--record-colour) 30%,
+          var(--foreground)
+        );
+        animation-duration: calc(6 * var(--motion-progress));
+        opacity: 0.55;
+      }
     }
-    #sheet-embed
-      [data-playing="true"]
-      .playback-slider:not([data-disabled])
-      [data-slot="slider-range"] {
-      &::before,
-      &::after {
+    #sheet-embed [data-playing="true"] .playback-slider:not([data-disabled]) {
+      [data-slot="slider-range"]::before,
+      [data-slot="slider-range"]::after,
+      [data-slot="slider-track"]::after {
         transform: scaleY(1);
         animation-play-state: running;
       }
