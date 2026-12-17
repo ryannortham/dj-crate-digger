@@ -129,17 +129,15 @@ export function coverPalette(
     main,
     neutral ? brightness / neutral : 0.5,
   );
-  // Points 0 and 2 move through different exposed margins of the sleeve.
-  // Give the second a quieter shade of the same accent, never a third hue.
+  // With the mesh anchored at the sleeve, the last point leads about 15%
+  // of the exposed background over a minute at typical phone sizes.
   return [
+    tone(main, shadow + (highlight - shadow) * 0.48, 0.21),
+    tone(main, shadow, 0.21),
+    tone(main, highlight, 0.2),
     accent
       ? tone(accent, dark ? 0.66 : 0.59, 0.23)
-      : tone(main, shadow + (highlight - shadow) * 0.67, 0.21),
-    tone(main, shadow, 0.21),
-    accent
-      ? tone(accent, dark ? 0.46 : 0.79, 0.13)
-      : tone(main, shadow + (highlight - shadow) * 0.33, 0.19),
-    tone(main, highlight, 0.2),
+      : tone(main, shadow + (highlight - shadow) * 0.75, 0.19),
   ];
 }
 

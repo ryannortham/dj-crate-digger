@@ -40,18 +40,15 @@ it("uses four shades of one hue when there is no distinct accent", () => {
   }
 });
 
-it("uses two stops for one contrasting artwork hue and ignores a third", () => {
+it("keeps three base shades and reserves one stop for a real accent", () => {
   for (const dark of [true, false]) {
     const base = coverPalette(cover([100, red]), dark);
 
     const pixels = cover([73, red], [22, blue], [5, [255, 210, 0, 255]]);
     const palette = coverPalette(pixels, dark);
-    expect(palette[1]).toEqual(base[1]);
-    expect(palette[3]).toEqual(base[3]);
-    expect(palette[0]).not.toEqual(palette[2]);
-    for (const [r, g, b] of [palette[0], palette[2]]) {
-      expect(b).toBeGreaterThan(Math.max(r, g));
-    }
+    expect(palette.slice(0, 3)).toEqual(base.slice(0, 3));
+    const [r, g, b] = palette[3];
+    expect(b).toBeGreaterThan(Math.max(r, g));
   }
 });
 
@@ -60,10 +57,9 @@ it("groups related hues across 0° so a single swatch cannot outweigh the main c
   const rose = [206, 28, 88, 255];
   const pixels = cover([32, pink], [30, rose], [38, blue]);
   const palette = coverPalette(pixels, true);
-  for (const [r, g, b] of [palette[0], palette[2]]) {
-    expect(b).toBeGreaterThan(Math.max(r, g));
-  }
-  for (const [r, g, b] of [palette[1], palette[3]]) {
+  const [redChannel, greenChannel, blueChannel] = palette[3];
+  expect(blueChannel).toBeGreaterThan(Math.max(redChannel, greenChannel));
+  for (const [r, g, b] of palette.slice(0, 3)) {
     expect(r).toBeGreaterThan(b);
     expect(b).toBeGreaterThan(g);
   }
@@ -78,11 +74,9 @@ it("retains neutral backgrounds and only the strongest coloured detail in either
         cover([88, paper], [9, red], [3, blue]),
         dark,
       );
-      expect(detail[1]).toEqual(plain[1]);
-      expect(detail[3]).toEqual(plain[3]);
-      for (const [r, g, b] of [detail[0], detail[2]]) {
-        expect(r).toBeGreaterThan(Math.max(g, b));
-      }
+      expect(detail.slice(0, 3)).toEqual(plain.slice(0, 3));
+      const [r, g, b] = detail[3];
+      expect(r).toBeGreaterThan(Math.max(g, b));
       const lettering = coverPalette(cover([98, paper], [2, red]), dark);
       expect(lettering).toEqual(detail);
     }
@@ -101,7 +95,7 @@ it("keeps monochrome gradients distinct for black and white and adapts to the th
       expect(r).toBeGreaterThan(night[i][0]);
     }
     for (const palette of [day, night]) {
-      expect(palette[3][0] - palette[1][0]).toBeGreaterThan(0.25);
+      expect(palette[2][0] - palette[1][0]).toBeGreaterThan(0.25);
     }
   }
   for (const dark of [true, false]) {

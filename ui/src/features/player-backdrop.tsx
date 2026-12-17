@@ -194,7 +194,9 @@ export default function PlayerMesh({
       colours.current = t === 1 ? target : blendPalette(from, target, t);
       if (mesh.current) mesh.current.setUniforms({ u_colors: colours.current });
       else {
-        const stops = colours.current.map(
+        // The transport fade hides the end of a static gradient.
+        const [mid, shadow, highlight, accent] = colours.current;
+        const stops = [accent, mid, shadow, highlight].map(
           ([r, g, b]) => `rgb(${r * 255} ${g * 255} ${b * 255})`,
         );
         host.style.backgroundImage = `linear-gradient(152deg,${stops.join(",")})`;
