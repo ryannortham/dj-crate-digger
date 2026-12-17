@@ -2467,30 +2467,122 @@ main:has(#workspace[data-view="dig"]) {
   animation-duration: var(--motion-player);
   animation-timing-function: var(--ease-standard);
 }
+/* Keep the chrome and backdrop in place. The two scroll areas travel
+   independently below the sleeve, with the compact title entering beside it. */
 ::view-transition-old(.player-collapse),
-::view-transition-new(.player-expand) {
-  animation-name: player-rise;
+::view-transition-new(.player-expand),
+::view-transition-new(.player-collapse),
+::view-transition-old(.player-expand) {
+  animation-name: player-fade;
   animation-duration: var(--motion-player);
 }
 ::view-transition-new(.player-collapse),
 ::view-transition-old(.player-expand) {
-  animation-name: details-rise;
-  animation-duration: var(--motion-player);
+  animation-name: details-fade;
 }
+::view-transition-group(.player-expand),
+::view-transition-group(.player-collapse) {
+  background: var(--background);
+}
+@keyframes player-fade {
+  0%,
+  40% {
+    opacity: 1;
+  }
+  52%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes details-fade {
+  0%,
+  50% {
+    opacity: 0;
+  }
+  64%,
+  100% {
+    opacity: 1;
+  }
+}
+::view-transition-group(player-body),
+::view-transition-group(player-card) {
+  z-index: 1;
+  animation-duration: var(--motion-player);
+  animation-timing-function: var(--ease-standard);
+}
+::view-transition-group(player-body) {
+  overflow: clip;
+}
+::view-transition-old(.card-collapse),
+::view-transition-new(.card-expand),
+::view-transition-old(.body-collapse),
+::view-transition-new(.body-expand) {
+  animation: player-rise var(--motion-player) var(--ease-standard) both;
+}
+::view-transition-new(.body-collapse),
+::view-transition-old(.body-expand) {
+  animation: details-rise var(--motion-player) var(--ease-standard) both;
+}
+::view-transition-new(.card-collapse),
+::view-transition-old(.card-expand) {
+  transform-origin: top right;
+  animation: card-reveal var(--motion-player) var(--ease-standard) both;
+}
+::view-transition-new(.body-expand),
+::view-transition-old(.body-expand),
+::view-transition-old(.card-expand),
+::view-transition-new(.card-expand),
 ::view-transition-new(.player-expand),
 ::view-transition-old(.player-expand) {
   animation-direction: reverse;
 }
 @keyframes player-rise {
-  to {
+  0%,
+  30% {
+    opacity: 1;
+  }
+  54%,
+  100% {
     opacity: 0;
-    transform: translateY(-12%);
+  }
+  to {
+    transform: translateY(calc(-1 * var(--player-travel, 32dvh)));
   }
 }
 @keyframes details-rise {
   from {
+    transform: translateY(var(--player-travel, 32dvh));
+  }
+  0%,
+  54% {
     opacity: 0;
-    transform: translateY(18%);
+  }
+  75%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes card-reveal {
+  from {
+    transform: scale(0);
+  }
+  0%,
+  36% {
+    opacity: 0;
+  }
+  58%,
+  100% {
+    opacity: 1;
+  }
+}
+:root:active-view-transition-type(pull) {
+  &::view-transition-group(*),
+  &::view-transition-old(*),
+  &::view-transition-new(*) {
+    animation-timing-function: linear;
+  }
+  #sheet-detail .cover-card-artwork > button.track-number {
+    visibility: hidden;
   }
 }
 @keyframes player-in {

@@ -209,8 +209,7 @@
     max-width: 360px;
     aspect-ratio: 1;
     position: relative;
-    transform: translate(var(--cover-drag, 0px), var(--cover-pull, 0px))
-      scale(var(--cover-scale, 1));
+    transform: translateX(var(--cover-drag, 0px));
   }
   .player-skip {
     position: absolute;

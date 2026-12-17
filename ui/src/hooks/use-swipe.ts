@@ -42,12 +42,14 @@ export function useSwipe(
     const controller = new AbortController();
     const { signal } = controller;
     let axis: Axis | undefined;
+    let threshold = 0;
     const reset = () => {
       controller.abort();
       gesture.reset?.();
       clear.current = undefined;
     };
     clear.current = reset;
+    window.addEventListener("blur", reset, { signal });
     view.addEventListener("touchcancel", reset, { signal });
     view.addEventListener(
       "touchmove",
@@ -65,6 +67,14 @@ export function useSwipe(
             ]
           )
             return reset();
+          // The source viewport can be detached while previewing a page.
+          threshold =
+            gesture.threshold ??
+            Math.min(
+              100,
+              (axis === "horizontal" ? view.clientWidth : view.clientHeight) *
+                0.2,
+            );
         }
         move.preventDefault();
         gesture.drag?.(axis, axis === "horizontal" ? dx : dy);
@@ -80,12 +90,6 @@ export function useSwipe(
         const horizontal = axis === "horizontal";
         const delta = horizontal ? touch.clientX - x : touch.clientY - y;
         const action = gesture.directions[direction(axis, delta)];
-        const threshold =
-          gesture.threshold ??
-          Math.min(
-            100,
-            (horizontal ? view.clientWidth : view.clientHeight) * 0.2,
-          );
         const flick =
           !gesture.threshold &&
           Math.abs(delta) >= 26 &&

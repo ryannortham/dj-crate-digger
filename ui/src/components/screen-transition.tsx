@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 export function useScreenTransition<T>(
   value: T,
   setValue: (next: T) => void,
-  scope?: "player",
+  scope?: "player" | "pull",
 ) {
   const navigating = useRef(false);
   useEffect(() => {
@@ -28,7 +28,8 @@ export function useScreenTransition<T>(
       else {
         navigating.current = true;
         startTransition(() => {
-          if (scope) addTransitionType(scope);
+          if (scope) addTransitionType("player");
+          if (scope === "pull") addTransitionType("pull");
           setValue(next);
         });
       }

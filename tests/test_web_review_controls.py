@@ -234,7 +234,7 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
     assert errors == []
 
 
-def swipe(page, start, end):
+def swipe(page, start, end, *, on_move=None, cancel=False):
     """Dispatch real touch input, including the moves used to distinguish scrolling."""
     session = page.context.new_cdp_session(page)
     try:
@@ -247,7 +247,12 @@ def swipe(page, start, end):
                     "touchPoints": [{"x": x, "y": y}],
                 },
             )
-        session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            if step and on_move:
+                on_move()
+        session.send(
+            "Input.dispatchTouchEvent",
+            {"type": "touchCancel" if cancel else "touchEnd", "touchPoints": []},
+        )
     finally:
         session.detach()
 

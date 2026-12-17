@@ -104,20 +104,39 @@ def test_play_queue_dismissal_and_selection(browser_page):
     expect(drawer).not_to_be_visible()
 
 
-def check_player_transition(page, direction):
-    page.wait_for_function(
-        """direction => {
-        const animations = document.getAnimations();
-        if (!animations.some(a => a.effect.pseudoElement === '::view-transition-group(sleeve-1)'
-            && a.effect.getTiming().duration === 10000) ||
-            !animations.some(a => a.animationName === 'player-rise'
-            && a.effect.getTiming().direction === direction)) return false;
-        document.activeViewTransition.skipTransition();
-        return true;
-    }""",
-        arg=direction,
-    )
+def pull_player(page, start, end, *, cancel=False):
+    origin = page.evaluate("history.state.player.page")
+    direction = "normal" if origin == "player" else "reverse"
+    progress = []
+
+    def check_held_frame():
+        # Check both intermediate frames before touchend. The sleeve, title
+        # and controls must advance together without committing navigation.
+        frame = page.wait_for_function(
+            """direction => {
+                const animations = document.getAnimations();
+                const group = name => animations.find(a =>
+                    a.effect.pseudoElement === '::view-transition-group(' + name + ')');
+                const sleeve = group('sleeve-1');
+                const rises = animations.filter(a => a.animationName === 'player-rise'
+                    && a.effect.getTiming().direction === direction);
+                if (!sleeve || rises.length !== 2 || sleeve.playState !== 'paused') return;
+                const parts = [group('player-body'), group('player-card'), ...rises];
+                if (parts.every(a => a?.playState === 'paused' &&
+                    a.currentTime === sleeve.currentTime && a.effect.getTiming().duration === 10000))
+                    return sleeve.currentTime;
+            }""",
+            arg=direction,
+        )
+        progress.append(frame.json_value())
+        assert page.evaluate("history.state.player.page") == origin
+
+    swipe(page, start, end, on_move=check_held_frame, cancel=cancel)
+    assert 0 < progress[0] < progress[1] < 10000
+    page.evaluate("document.activeViewTransition?.skipTransition()")
     page.wait_for_function("!document.activeViewTransition")
+    if cancel:
+        assert page.evaluate("history.state.player.page") == origin
 
 
 def check_player_gestures(page, player, details):
@@ -160,12 +179,12 @@ def check_player_gestures(page, player, details):
     player.get_by_role("button", name="Previous track").tap()
     check_slide(1, -1)
     player.get_by_role("button", name="Pause", exact=True).tap()
-    swipe(page, (210, 300), (210, 145))
-    expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
-    check_player_transition(page, "normal")
-    swipe(page, (200, 135), (200, 295))
+    pull_player(page, (210, 300), (210, 145), cancel=True)
     expect(player).to_be_visible()
-    check_player_transition(page, "reverse")
+    pull_player(page, (210, 300), (210, 145))
+    expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
+    pull_player(page, (200, 135), (200, 295))
+    expect(player).to_be_visible()
     page.evaluate("document.documentElement.style.removeProperty('--motion-player')")
     page.emulate_media(reduced_motion="reduce")
     # Scrolling and the existing header dismissal use the same navigation history.

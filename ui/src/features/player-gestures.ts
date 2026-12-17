@@ -1,4 +1,5 @@
 import { useRef, type WheelEvent } from "react";
+import type { usePlayerNavigation } from "@/hooks/use-phone-navigation";
 import { useSwipe } from "@/hooks/use-swipe";
 import { useTrackSteps } from "@/hooks/use-track-steps";
 
@@ -11,6 +12,7 @@ function boundary(view: HTMLElement, details: boolean) {
 export function usePlayerGestures(
   trackId: number | undefined,
   details: boolean,
+  beginPull: ReturnType<typeof usePlayerNavigation>["beginPull"],
   vertical?: () => void,
 ) {
   const { previous, next } = useTrackSteps();
@@ -25,38 +27,37 @@ export function usePlayerGestures(
     const pull = boundary(view, details) ? vertical : undefined;
     if (!horizontal && !pull) return;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const travel = Math.min(window.innerHeight * 0.4, 360);
+    let preview: ReturnType<typeof beginPull>;
+    const accept =
+      pull &&
+      (() => {
+        preview?.release(true);
+        preview = undefined;
+        pull();
+      });
     return {
+      threshold: view.matches(".inspector-bar") ? 72 : undefined,
       directions: {
         left: horizontal ? next : undefined,
         right: horizontal ? previous : undefined,
-        down: details ? pull : undefined,
-        up: details ? undefined : pull,
+        down: details ? accept : undefined,
+        up: details ? undefined : accept,
       },
       drag(axis, distance) {
         if (reduced) return;
-        view.setAttribute("data-dragging", "");
         if (axis === "horizontal") {
+          view.setAttribute("data-dragging", "");
           view.style.setProperty("--cover-drag", distance + "px");
         } else {
-          const progress = Math.min(
-            1,
-            Math.max(0, (details ? distance : -distance) / view.clientHeight),
-          );
-          view.style.setProperty(
-            "--cover-pull",
-            progress * (details ? 100 : -100) + "px",
-          );
-          view.style.setProperty(
-            "--cover-scale",
-            String(1 + progress * (details ? 1.2 : -0.6)),
-          );
+          preview ??= beginPull(trackId);
+          preview?.seek((details ? distance : -distance) / travel);
         }
       },
       reset() {
+        preview?.release(false);
         view.removeAttribute("data-dragging");
         view.style.removeProperty("--cover-drag");
-        view.style.removeProperty("--cover-pull");
-        view.style.removeProperty("--cover-scale");
       },
     };
   }, trackId);

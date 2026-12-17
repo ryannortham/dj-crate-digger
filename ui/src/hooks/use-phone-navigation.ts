@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useScreenTransition } from "@/components/screen-transition";
+import { playerPull } from "./player-pull";
 import { mobileQuery } from "./use-mobile";
 
 type PlayerPage = "player" | "details" | "queue" | "genre";
@@ -154,15 +161,59 @@ function playerSnapshot() {
   return snapshot;
 }
 
-export function usePlayerNavigation() {
+type Preview = {
+  from: PlayerEntry;
+  to: PlayerEntry;
+  pull: ReturnType<typeof playerPull>;
+};
+
+function usePlayerScreens() {
   const target = useSyncExternalStore(subscribe, playerSnapshot);
-  const { current, previous } = useDestination(target, (from, to) => {
+  // The preview changes only the rendered page. History and the selected
+  // library row change once, when the gesture is accepted.
+  const [preview, setPreview] = useState<Preview>();
+  const stage = useScreenTransition(preview, setPreview, "pull");
+  const screens = useDestination(target, (from, to) => {
+    if (preview) return "sheet";
     if (from && to) return "player";
     // Radix handles opening and dismissing the immersive player over a tab.
     return (from ?? to)?.page === "player" ? "sheet" : "workspace";
   });
-  const page = current?.page;
-  const destination = page === "genre" ? current?.parent : page;
+  if (preview && preview.from !== target) setPreview(undefined);
+  useLayoutEffect(() => {
+    if (!preview) return;
+    const transition = document.activeViewTransition;
+    if (transition) return preview.pull.capture(transition);
+    setPreview(undefined);
+  }, [preview]);
+
+  function beginPull(trackId: number) {
+    if (
+      !target ||
+      preview ||
+      document.activeViewTransition ||
+      !("activeViewTransition" in document)
+    )
+      return;
+    const to: PlayerEntry =
+      target.page === "player"
+        ? { page: "details", detailTrack: trackId, parent: "player" }
+        : { page: "player", parent: "details" };
+    const pull = playerPull(() =>
+      setPreview((p) => (p?.pull === pull ? undefined : p)),
+    );
+    stage({ from: target, to, pull });
+    return pull;
+  }
+  const current = preview?.to ?? screens.current;
+  const previous = preview?.from ?? screens.previous;
+  return { current, previous, beginPull };
+}
+
+export function usePlayerNavigation() {
+  const { current, previous, beginPull } = usePlayerScreens();
+  const { page, parent } = current ?? {};
+  const destination = page === "genre" ? parent : page;
   const back = !!page && previous?.parent === page;
   const direction: "collapse" | "expand" | "forward" | "back" =
     page === "details" && previous?.page === "player"
@@ -174,7 +225,9 @@ export function usePlayerNavigation() {
           : "forward";
   return {
     direction,
+    beginPull,
     page,
+    parent,
     from: previous?.page,
     destination:
       destination === "queue" || destination === "details"
