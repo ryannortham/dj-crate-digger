@@ -412,6 +412,7 @@
   }
 
   #sheet-embed .playback-slider {
+    --thumb-size: 16px;
     height: 44px;
   }
   #sheet-embed :is(.elapsed, .duration) {
@@ -453,8 +454,8 @@
     .playback-slider:not([data-disabled])
     [data-slot="slider-thumb"] {
     opacity: 1;
-    width: 16px;
-    height: 16px;
+    width: var(--thumb-size);
+    height: var(--thumb-size);
     border: 2px solid var(--background);
     box-shadow: 0 0 0 1px
       color-mix(in srgb, var(--record-colour) 55%, transparent);
@@ -473,11 +474,13 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    /* The moving masks are exactly as wide as Radix's played range. Fade
-     both edges so each crest settles into the rail before the playhead. */
     #sheet-embed
       .playback-slider:not([data-disabled])
       [data-slot="slider-range"] {
+      container-type: inline-size;
+      /* Radix moves the thumb within the rail, so its leading edge travels
+         one thumb width less than the range over the course of a track. */
+      --thumb-offset: calc(var(--seek-position) * var(--thumb-size));
       /* The app image policy allows same-origin files and blocks data URLs. */
       --crest: url("../assets/sleeve-wave.svg?no-inline");
       &::before,
@@ -486,22 +489,24 @@
         position: absolute;
         pointer-events: none;
         bottom: calc(100% - 0.5px);
-        inset-inline: 0;
+        inset-inline: 0 var(--thumb-offset);
         --period: 104px;
-        height: 11px;
+        /* Grow with the exposed length, including when seeking backwards. */
+        --span: max(0px, 100cqi - var(--thumb-offset) - 4px);
+        height: min(11px, var(--span) / 7);
         background-color: var(--record-colour);
+        /* Pin the ends even at fractional pixel widths. The diagonal masks
+           soften the two slopes over the outer quarters of the span. */
+        clip-path: polygon(0 100%, 25% 0, 75% 0, 100% 100%);
         mask-image:
           var(--crest),
-          linear-gradient(
-            to right,
-            transparent 3%,
-            black 37% 63%,
-            transparent 97%
-          );
+          linear-gradient(to bottom right, transparent 50%, black 63%),
+          linear-gradient(to bottom left, transparent 50%, black 63%);
         mask-size:
           var(--period) 100%,
-          100% 100%;
-        mask-repeat: repeat-x, no-repeat;
+          100% 400%,
+          100% 400%;
+        mask-repeat: repeat-x, no-repeat, no-repeat;
         mask-composite: intersect;
         transform-origin: bottom;
         transform: scaleY(0);
@@ -514,7 +519,7 @@
       }
       &::after {
         --period: 76px;
-        height: 8px;
+        height: min(8px, var(--span) / 10);
         background-color: color-mix(
           in srgb,
           var(--sleeve-accent, var(--record-colour)) 62%,
@@ -538,12 +543,14 @@
       from {
         mask-position:
           0 0,
-          0 0;
+          bottom,
+          bottom;
       }
       to {
         mask-position:
           var(--period) 0,
-          0 0;
+          bottom,
+          bottom;
       }
     }
   }

@@ -991,6 +991,7 @@ function PlaybackSlider({
         style={
           {
             "--seek-preview": `${(preview ?? 0) * 100}%`,
+            "--seek-position": Math.min(1, value / max),
           } as React.CSSProperties
         }
         onPointerMove={(event) => {

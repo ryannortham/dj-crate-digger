@@ -632,12 +632,33 @@ def check_mobile_playback_icons(page):
     played = sheet_seek.locator('[data-slot="slider-range"]')
     assert played.evaluate("el => getComputedStyle(el, '::before').content") == "none"
     page.emulate_media(reduced_motion="no-preference")
+
+    # Both layers start small, grow with the exposed rail and end at the
+    # near side of the thumb, which Radix keeps inside the track.
+    def wave_heights():
+        return sheet_seek.evaluate("""slider => {
+            const range = slider.querySelector('[data-slot=slider-range]');
+            const thumb = slider.querySelector('[data-slot=slider-thumb]');
+            const span = thumb.getBoundingClientRect().left - range.getBoundingClientRect().left;
+            return ['::before', '::after'].map(part => {
+                const wave = getComputedStyle(range, part);
+                if (wave.left !== '0px' || Math.abs(parseFloat(wave.width) - span) > 1)
+                    throw Error('Wave is detached from the start or thumb');
+                return parseFloat(wave.height);
+            });
+        }""")
+
+    sheet_seek.click(position={"x": seek_box["width"] * 0.04, "y": 22})
+    assert max(wave_heights()) < 2
+    sheet_seek.click(position={"x": seek_box["width"] * 0.16, "y": 22})
+    assert all(2 < height < 6 for height in wave_heights())
     sheet_seek.click(position={"x": seek_box["width"] * 0.7, "y": 22})
     page.wait_for_function("document.querySelector('audio').currentTime > 50")
+    assert min(wave_heights()) >= 8
     assert played.evaluate("""el => ['::before', '::after'].every(part => {
         const wave = getComputedStyle(el, part);
         return wave.animationName === 'sleeve-wave' && wave.animationPlayState === 'running'
-            && wave.pointerEvents === 'none' && wave.width === getComputedStyle(el).width;
+            && wave.pointerEvents === 'none';
     })""")
     settle(sheet_seek)
     check_wave_crests(page, played)
@@ -645,6 +666,7 @@ def check_mobile_playback_icons(page):
     check_icon(full, "play")
     assert played.evaluate("el => getComputedStyle(el, '::before').animationPlayState") == "paused"
     sheet_seek.click(position={"x": 1, "y": 22})
+    assert wave_heights() == [0, 0]
     full.click()
     check_icon(full, "pause")
     page.emulate_media(reduced_motion="reduce")
