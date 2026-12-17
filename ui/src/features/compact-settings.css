@@ -305,7 +305,6 @@
   }
   .activity-history .activity-day + .activity-day {
     padding-top: 0;
-    border-top: 0;
   }
   .screen-dialog {
     padding-inline: var(--workspace-gutter);

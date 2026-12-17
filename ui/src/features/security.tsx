@@ -30,7 +30,7 @@ function SecurityRow({
 }) {
   const icon = <Icon className="size-5 text-primary" aria-hidden="true" />;
   return (
-    <AccordionItem value={title}>
+    <AccordionItem value={title} className="border-0">
       <SettingsTrigger
         variant="accordion"
         aria-label={title}

@@ -18,7 +18,7 @@ import {
   EditableListContent,
   ListActionButton,
 } from "@/components/editable-list";
-import { useId, useRef, useState, Fragment, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient, readStorage, writeStorage } from "@/lib/api";
 import {
@@ -37,7 +37,6 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
-import { ItemSeparator } from "@/components/ui/item";
 import { validateName } from "@/lib/name-validation";
 import { showErrorToast } from "@/components/error-toast";
 import { toast } from "@/components/ui/toast";
@@ -440,16 +439,14 @@ export function Names() {
         <EditableList>
           {!!composites.length && (
             <EditableListRows aria-label="Groups and duos">
-              {composites.map((rule, index) => (
-                <Fragment key={rule.name}>
-                  {index > 0 && <ItemSeparator />}
-                  <NameRow
-                    listItem
-                    name={rule.name}
-                    busy={busy}
-                    remove={() => removeName(rule)}
-                  />
-                </Fragment>
+              {composites.map((rule) => (
+                <NameRow
+                  key={rule.name}
+                  listItem
+                  name={rule.name}
+                  busy={busy}
+                  remove={() => removeName(rule)}
+                />
               ))}
             </EditableListRows>
           )}

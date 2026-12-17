@@ -16,7 +16,6 @@ import {
   EditableListAddField,
   ListActionButton,
 } from "@/components/editable-list";
-import { ItemSeparator } from "@/components/ui/item";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -36,7 +35,6 @@ import { Label } from "@/components/ui/label";
         House
       </EditableListRow>
     </EditableListItem>
-    {/* Insert ItemSeparator between items. */}
   </EditableListRows>
   <EditableListAddRow onSubmit={submit}>
     <Label htmlFor="new-label">New label</Label>

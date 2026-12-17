@@ -124,7 +124,6 @@
     gap: var(--item-inset);
   }
   .deck-sets:not(:empty) {
-    border-top: 1px solid var(--hairline);
     padding: 8px 12px;
   }
   .deck-actions {
@@ -276,7 +275,6 @@
     background: transparent;
     border-radius: 0;
     box-shadow: none;
-    border-bottom: 1px solid var(--hairline);
   }
   .dig-person-card .dig-selector-heading strong,
   .dig-person-card .dig-history-heading {

@@ -548,7 +548,6 @@
   .download-details {
     margin-top: var(--item-inset);
     padding: var(--item-gap) 4px 0;
-    border-top: 1px solid var(--hairline);
     overflow-wrap: anywhere;
   }
 }
@@ -560,7 +559,6 @@
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
     padding: var(--item-inset) 0;
-    border-bottom: 1px solid var(--hairline);
   }
   .phone-song .track-title {
     display: block;
@@ -675,9 +673,6 @@
   .filter-sheet [cmdk-group-items] > [cmdk-item] {
     padding-inline: 0;
     border-radius: 0;
-  }
-  .filter-sheet [cmdk-item]:not(:last-child) {
-    border-bottom: 1px solid var(--hairline);
   }
   .filter-sheet [cmdk-list] {
     max-height: none;

@@ -829,9 +829,7 @@ function DownloadDetails({
   const transfer = transferProgress(job);
   return (
     <article
-      className={
-        inline ? "download-details space-y-3" : "space-y-3 border-b pb-4"
-      }
+      className={inline ? "download-details space-y-3" : "space-y-3 pb-4"}
       aria-label={
         inline ? `${job.title} · ${statusLabels[job.status]}` : undefined
       }

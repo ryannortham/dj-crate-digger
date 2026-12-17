@@ -55,10 +55,6 @@
 [data-mobile-rows] > p {
   padding-block: var(--item-inset);
 }
-/* Separators shouldn't change the height of a row or its loading state. */
-[data-mobile-rows] > :not([hidden], :last-child) {
-  box-shadow: inset 0 -1px var(--hairline);
-}
 :where(.inspector-section) + :where(.inspector-section) {
   margin-top: var(--item-inset);
 }
@@ -107,10 +103,6 @@
   [data-mobile-panel="list"] {
     padding-block: 0;
     gap: 0;
-  }
-  [data-mobile-panel="list"]:not([data-slot="accordion-item"])
-    > :not([hidden], :last-child) {
-    border-bottom: 1px solid var(--hairline);
   }
   [data-mobile-panel="list"] > li > .mobile-list-row[data-leading="icon"],
   [data-mobile-panel="list"] > .mobile-list-row[data-leading="icon"] {

@@ -6,9 +6,6 @@
   border-radius: var(--radius-md);
   background: var(--card);
 }
-.editable-list-tree > li + li {
-  border-top: 1px solid var(--border);
-}
 .editable-list-item {
   display: block;
   padding: 0;
@@ -44,19 +41,8 @@
 .editable-list > .editable-list-groups {
   gap: 0;
 }
-.editable-list
-  > .editable-list-groups
-  > .editable-list-group
-  + .editable-list-group {
-  border-top: 1px solid var(--border);
-}
 .editable-list-add-row {
   padding: 0;
-  border-top: 1px solid var(--border);
-}
-.editable-list > .editable-list-add-row:first-child,
-.editable-list > .editable-list-groups:empty + .editable-list-add-row {
-  border-top: 0;
 }
 .editable-list-add-row > [data-slot="label"] {
   position: absolute;
@@ -133,9 +119,6 @@
 .editable-list-groups:empty {
   display: none;
 }
-.editable-list-group:last-child {
-  border-bottom: 1px solid var(--border);
-}
 .editable-list-row:has(.editable-list-trigger) {
   align-items: stretch;
   gap: 0;
@@ -198,9 +181,6 @@
   padding-bottom: 0;
   font-size: 1rem;
 }
-.editable-list-tree {
-  border-top: 1px solid var(--border);
-}
 .editable-list-tree > li {
   position: relative;
   padding-left: --spacing(8);
@@ -230,10 +210,6 @@
 .editable-list-tree-add {
   position: relative;
   padding-left: --spacing(8);
-  border-top: 1px solid var(--border);
-}
-.editable-list-tree-add > .editable-list-add-row {
-  border-top: 0;
 }
 .editable-list-tree-add::before,
 .editable-list-tree-add::after {

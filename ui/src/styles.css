@@ -790,7 +790,6 @@ main.library-view {
 }
 .activity-day + .activity-day {
   padding-top: --spacing(4);
-  border-top: 1px solid var(--border);
 }
 .activity-day [data-slot="trace-collapsible-trigger"],
 .activity-day [data-slot="trace-line"] {
@@ -1162,7 +1161,6 @@ main.library-view {
   padding: 12px var(--track-row-inset);
   color: var(--muted-foreground);
   font-size: 0.8125rem;
-  border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 .track-providers {
@@ -3805,9 +3803,6 @@ button.profile-track-select::after {
 }
 .song-card .profile-track-select:only-child {
   grid-column: 1 / -1;
-}
-.dig-track.song-card:not(:last-child) {
-  border-bottom: 1px solid var(--hairline);
 }
 .dig-track-result {
   position: relative;

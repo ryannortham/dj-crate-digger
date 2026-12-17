@@ -9,9 +9,6 @@
 .sets-panel .sets-scroll :focus-visible {
   outline-offset: -2px;
 }
-.sets-panel .set-list > li {
-  border-bottom: 1px solid var(--hairline);
-}
 .sets-panel .appearance-event {
   display: flex;
   flex-direction: column;

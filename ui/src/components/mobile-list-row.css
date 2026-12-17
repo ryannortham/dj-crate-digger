@@ -51,7 +51,6 @@
   padding-inline: --spacing(1);
   font-size: var(--item-title);
   border-radius: 0;
-  border-color: var(--hairline);
 }
 .mobile-list-row[data-leading="icon"] > :first-child {
   width: --spacing(5);

@@ -1889,9 +1889,7 @@ export function Dig({
         <VerificationNotice data={current} blocked={blocked} />
       )}
       {inlineControls && finished && people.length > 0 && (
-        <h2 className="border-t pt-4 text-base font-semibold">
-          Artists in this dig
-        </h2>
+        <h2 className="pt-4 text-base font-semibold">Artists in this dig</h2>
       )}
       <div
         ref={(node) => {

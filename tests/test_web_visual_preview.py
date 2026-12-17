@@ -146,6 +146,7 @@ def test_touch_workspace_rotation(web_browser, preview_origin):
     # The padding outside the visible 20px mark must take the same tap.
     settings.tap(position={"x": 4, "y": 22})
     expect(index).to_be_visible()
+    expect(index.get_by_role("button").first).to_have_css("border-bottom-width", "0px")
     page.go_back()
     expect(page.locator(".track-row")).to_have_count(3)
     page.get_by_role("button", name="Toggle track filters").tap()
@@ -187,6 +188,10 @@ def test_visual_preview(browser_page, preview_origin):
         expect(page.locator(".track-row")).to_have_count(3, timeout=15000)
         expect(page.locator(".track-row").last).to_be_visible()
         expect(page.locator(".artwork-spinner")).to_have_count(0, timeout=15000)
+        if name == "desktop":
+            expect(page.locator(".list-heading")).to_have_css("border-bottom-width", "0px")
+            expect(page.locator(".set-list li").first).to_have_css("border-bottom-width", "0px")
+            expect(page.locator(".credit-line").first).to_have_css("box-shadow", "none")
         page.evaluate("document.fonts.ready")
         if os.environ.get("CRATE_DIGGER_SCREENSHOTS") == "1":
             OUTPUT.mkdir(parents=True, exist_ok=True)

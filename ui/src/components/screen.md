@@ -51,7 +51,7 @@ export function DigViewTabs() {
 
 [`MobilePanel`](screen.tsx) handles phone spacing for the workspace and portals.
 Use `variant="stack"` for an 8px gap between cards or groups, `variant="list"` for
-a single surface with divided rows, and the default `content` variant for a padded
+a single surface with borderless rows, and the default `content` variant for a padded
 section. Use `asChild` to keep an existing nav, list, form or accordion as the
 root. Components that already own that element can set `data-mobile-panel` to the
 same variant. Desktop keeps its grid and sidebar layout.
@@ -98,11 +98,11 @@ same variant. Desktop keeps its grid and sidebar layout.
 - [`InspectorSection`](inspector-section.tsx) owns the card, heading, optional
   help button and disclosure at every width. Use a stable `value` for saved
   state, `count` for totals and `subtitle` for context visible when collapsed.
-  Use `rows` for divided children or set `data-mobile-rows` on a nested list.
+  Use `rows` for compact children or set `data-mobile-rows` on a nested list.
   Set `panel={false}` for a disclosure already inside a card.
 - Use [`SetsPanel`](sets-panel.tsx) inside the screen’s accordion for every
   set list. Keep `value` stable for saved disclosure state. The panel owns the
-  Sets heading, total, optional signal summary, full titles, dates and dividers.
+  Sets heading, total, optional signal summary, full titles and dates.
   Below `expandAt` (480 CSS pixels of panel width), `previewRows` (three by
   default) appear before Show all. A paged list supplies the total, scroll ref,
   location key and a footer that pauses automatic loading during the preview.
