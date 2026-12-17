@@ -2,65 +2,149 @@ import {
   getShaderColorFromString,
   type MeshGradientUniforms,
 } from "@paper-design/shaders";
-import { DefaultGenerator } from "@vibrant/generator-default";
-import { MMCQ } from "@vibrant/quantizer-mmcq";
 
 type Palette = MeshGradientUniforms["u_colors"];
 export const preset = ["#626262", "#414141", "#858585", "#b5b5b5"].map(
   getShaderColorFromString,
 );
 
-export async function coverPalette(
+type Hue = { degrees: number; chroma: number; count: number };
+
+const radians = Math.PI / 180;
+const linear = Array.from({ length: 256 }, (_, i) => {
+  const x = i / 255;
+  return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+});
+
+// Standard sRGB -> OKLab transform. Group shadows and highlights by hue,
+// ignoring lightness until we build the gradient for the current theme.
+function histogram(pixels: Uint8ClampedArray) {
+  const bins = Array.from({ length: 360 }, (_, degrees) => ({
+    degrees,
+    chroma: 0,
+    count: 0,
+  }));
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i + 3] < 128) continue;
+    const high = Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
+    const low = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
+    if (high - low <= 16) continue;
+    const r = linear[pixels[i]];
+    const g = linear[pixels[i + 1]];
+    const b = linear[pixels[i + 2]];
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+    const labB = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    const chroma = Math.hypot(a, labB);
+    if (chroma < 0.025) continue; // Near-grey pixels have unstable hues.
+    const bin = bins[(Math.round(Math.atan2(labB, a) / radians) + 360) % 360];
+    bin.count++;
+    bin.chroma += chroma;
+  }
+  return bins;
+}
+
+function distance(a: number, b: number) {
+  const delta = Math.abs(a - b);
+  return Math.min(delta, 360 - delta);
+}
+
+// Slide a 45° window around the hue circle, including across red's wrap.
+// Use the median occupied degree so we never invent a hue between two peaks.
+function strongest(bins: Hue[], minimum: number, main?: Hue) {
+  let best: Hue | undefined;
+  let bestScore = 0;
+  for (let start = 0; start < 360; start += 5) {
+    let count = 0;
+    let chroma = 0;
+    for (let i = start; i < start + 45; i++) {
+      const bin = bins[i % 360];
+      count += bin.count;
+      chroma += bin.chroma;
+    }
+    if (count < minimum) continue;
+    let halfway = count / 2;
+    let degrees = start;
+    while (halfway > bins[degrees % 360].count) {
+      halfway -= bins[degrees % 360].count;
+      degrees++;
+    }
+    degrees %= 360;
+    chroma /= count;
+    // Coverage drives the base. Give a smaller accent credit for contrast.
+    const score = main
+      ? Math.sqrt(count) *
+        chroma *
+        Math.sin((distance(main.degrees, degrees) * radians) / 2) ** 2
+      : count * Math.sqrt(chroma);
+    if (score > bestScore) {
+      bestScore = score;
+      best = { degrees, chroma, count };
+    }
+  }
+  return best;
+}
+
+export function coverPalette(
   pixels: Uint8ClampedArray | null,
   dark: boolean,
-): Promise<Palette> {
-  if (!pixels || !CSS.supports("color", "oklch(from red 0.5 min(0.2, c) h)"))
-    return preset;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return preset;
-  // Ignore tiny accents and compression noise. A grey has no meaningful hue:
-  // forcing its chroma up would turn the browser's default hue into pink.
-  const swatches = MMCQ(pixels, { colorCount: 32 });
-  const colours = swatches.filter(
-    ({ rgb, population }) =>
-      population >= (pixels.length / 4) * 0.015 &&
-      Math.max(...rgb) - Math.min(...rgb) > 16,
-  );
-  const { Muted, DarkMuted, Vibrant } = colours.length
-    ? await DefaultGenerator(colours)
-    : {};
-  // Vibrant synthesises missing swatches. Only use colours present on the cover.
-  const main =
-    [Muted, Vibrant, DarkMuted].find((s) => s?.population) ??
-    colours.sort((a, b) => b.population - a.population)[0];
-  const tone = (
-    hex: string | undefined,
-    lightness: number,
-    chroma: number,
-  ): Palette[number] => {
-    ctx.fillStyle = hex
-      ? `oklch(from ${hex} ${lightness} min(${chroma}, calc(c * 1.6)) h)`
-      : `oklch(${lightness} 0 0)`;
-    ctx.fillRect(0, 0, 1, 1);
-    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-    return [r / 255, g / 255, b / 255, 1];
-  };
+): Palette {
+  if (!pixels?.length) return preset;
+  const bins = histogram(pixels);
+  const minimum = (pixels.length / 4) * 0.015;
+  const main = strongest(bins, minimum);
+
+  // Only genuinely contrasting pixels can contribute to the accent's area.
+  let accent: Hue | undefined;
+  if (main) {
+    for (const bin of bins) {
+      if (distance(main.degrees, bin.degrees) < 55) {
+        bin.count = bin.chroma = 0;
+      }
+    }
+    accent = strongest(bins, minimum, main);
+  }
   return [
-    tone(
-      DarkMuted?.population ? DarkMuted.hex : main?.hex,
-      dark ? 0.49 : 0.79,
-      0.168,
-    ),
-    tone(
-      Vibrant?.population ? Vibrant.hex : main?.hex,
-      dark ? 0.38 : 0.64,
-      0.2,
-    ),
-    tone(main?.hex, dark ? 0.57 : 0.735, 0.218),
-    tone(main?.hex, dark ? 0.756 : 0.899, 0.119),
+    // The first mesh point moves through the visible margins of the sleeve.
+    tone(accent ?? main, dark ? 0.57 : 0.735, 0.218),
+    tone(main, dark ? 0.38 : 0.64, 0.2),
+    tone(main, dark ? 0.49 : 0.79, 0.168),
+    tone(main, dark ? 0.756 : 0.899, 0.119),
   ];
+}
+
+function srgb(x: number) {
+  return x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+}
+
+// OKLab -> linear sRGB. Reduce chroma to fit the display gamut at the
+// requested lightness. Clipping individual channels can shift the hue.
+function tone(
+  hue: Hue | undefined,
+  lightness: number,
+  limit: number,
+): Palette[number] {
+  const angle = (hue?.degrees ?? 0) * radians;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  let chroma = Math.min(limit, (hue?.chroma ?? 0) * 2.3);
+  while (chroma > 0.001) {
+    const a = chroma * cos;
+    const b = chroma * sin;
+    const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+    const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+    const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    const red = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const green = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const blue = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+    if (Math.min(red, green, blue) >= 0 && Math.max(red, green, blue) <= 1)
+      return [srgb(red), srgb(green), srgb(blue), 1];
+    chroma *= 0.9;
+  }
+  const grey = srgb(lightness ** 3);
+  return [grey, grey, grey, 1];
 }
 
 export function blendPalette(from: Palette, to: Palette, t: number): Palette {

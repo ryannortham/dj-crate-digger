@@ -184,31 +184,20 @@ export default function PlayerMesh({
 
   useEffect(() => {
     const host = layer.current!;
-    let cancelled = false;
-    let cancel: (() => void) | undefined;
     if (pixels === undefined) return;
-    void coverPalette(pixels, dark)
-      .catch(() => preset)
-      .then((target) => {
-        if (cancelled) return;
-        const from = colours.current;
-        if (from === target) return;
-        cancel = ease(host, "--motion-palette", reduced, (t) => {
-          colours.current = t === 1 ? target : blendPalette(from, target, t);
-          if (mesh.current)
-            mesh.current.setUniforms({ u_colors: colours.current });
-          else {
-            const stops = colours.current.map(
-              ([r, g, b]) => `rgb(${r * 255} ${g * 255} ${b * 255})`,
-            );
-            host.style.backgroundImage = `linear-gradient(152deg,${stops.join(",")})`;
-          }
-        });
-      });
-    return () => {
-      cancelled = true;
-      cancel?.();
-    };
+    const target = coverPalette(pixels, dark);
+    const from = colours.current;
+    if (from === target) return;
+    return ease(host, "--motion-palette", reduced, (t) => {
+      colours.current = t === 1 ? target : blendPalette(from, target, t);
+      if (mesh.current) mesh.current.setUniforms({ u_colors: colours.current });
+      else {
+        const stops = colours.current.map(
+          ([r, g, b]) => `rgb(${r * 255} ${g * 255} ${b * 255})`,
+        );
+        host.style.backgroundImage = `linear-gradient(152deg,${stops.join(",")})`;
+      }
+    });
   }, [pixels, dark, reduced]);
 
   return <div ref={layer} aria-hidden="true" className="player-backdrop" />;
