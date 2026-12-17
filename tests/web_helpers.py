@@ -10,6 +10,11 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect
 
 from crate_digger.interfaces.api.app import STATIC
+from crate_digger.interfaces.api.auth import CSP
+
+# Enforce the server's image policy on mocked pages too. Playwright's
+# wait_for_function needs script evaluation, so only apply the image directive.
+IMAGE_POLICY = next(rule for rule in CSP.split("; ") if rule.startswith("img-src "))
 
 
 def resize_and_settle(page, width, height):
@@ -124,7 +129,11 @@ def fulfil_web_asset(route):
     path = "/index.html" if path == "/" else path
     assets = web_assets()
     assert path in assets, path
-    route.fulfill(body=assets[path], content_type=guess_type(path)[0] or "application/octet-stream")
+    route.fulfill(
+        body=assets[path],
+        content_type=guess_type(path)[0] or "application/octet-stream",
+        headers={"Content-Security-Policy": IMAGE_POLICY} if path == "/index.html" else {},
+    )
 
 
 def fulfil_web_response(route, response, *, status=None):

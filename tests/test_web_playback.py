@@ -552,6 +552,32 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     expect(page.locator(".track-row.selected")).to_contain_text("Discovery 1")
 
 
+def check_wave_crests(page, played):
+    # A blocked mask still animates but paints a flat band. Compare the same
+    # patch above the rail at two phases, inside the fully opaque centre.
+    box = played.bounding_box()
+    clip = {
+        "x": box["x"] + box["width"] / 2 - 12,
+        "y": box["y"] - 10,
+        "width": 24,
+        "height": 8,
+    }
+
+    def frame(phase):
+        played.evaluate(
+            """(el, phase) => {
+            for (const wave of el.getAnimations({subtree: true})) {
+                if (wave.animationName !== 'sleeve-wave') continue;
+                wave.currentTime = wave.effect.getTiming().duration * phase;
+            }
+        }""",
+            phase,
+        )
+        return page.screenshot(clip=clip)
+
+    assert frame(0) != frame(0.5), "The wave above the played range is flat"
+
+
 def check_mobile_playback_icons(page):
     """Hold the first preparation while checking the mini and expanded controls."""
     page.set_viewport_size({"width": 390, "height": 844})
@@ -613,6 +639,8 @@ def check_mobile_playback_icons(page):
         return wave.animationName === 'sleeve-wave' && wave.animationPlayState === 'running'
             && wave.pointerEvents === 'none' && wave.width === getComputedStyle(el).width;
     })""")
+    settle(sheet_seek)
+    check_wave_crests(page, played)
     full.click()
     check_icon(full, "play")
     assert played.evaluate("el => getComputedStyle(el, '::before').animationPlayState") == "paused"
