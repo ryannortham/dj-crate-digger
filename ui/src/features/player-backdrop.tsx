@@ -191,13 +191,13 @@ export default function PlayerMesh({
   useEffect(() => {
     const host = layer.current!;
     if (pixels === undefined) return;
-    const target = coverPalette(pixels, dark);
+    const { mesh: target, control } = coverPalette(pixels, dark);
     // Share the target once per cover. CSS handles the controls' transition
     // without invalidating the whole sheet on each mesh frame.
-    const [mid, shadow, , accent] = target;
+    const [mid, shadow] = target;
     const sheet = host.parentElement!;
     sheet.style.setProperty("--sleeve-primary", rgb(dark ? mid : shadow));
-    sheet.style.setProperty("--sleeve-accent", rgb(accent));
+    sheet.style.setProperty("--sleeve-accent", rgb(control));
     const from = colours.current;
     if (from === target) return;
     return ease(host, "--motion-palette", reduced, (t) => {

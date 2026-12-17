@@ -102,11 +102,15 @@ function strongest(bins: Hue[], minimum: number, main?: Hue) {
 export function coverPalette(
   pixels: Uint8ClampedArray | null,
   dark: boolean,
-): Palette {
-  const fallback = dark ? preset : lightPreset;
-  if (!pixels?.length) return fallback;
+): { mesh: Palette; control: Palette[number] } {
+  const controlTone = (hue?: Hue) => tone(hue, dark ? 0.66 : 0.53, 0.23);
+  const fallback = () => ({
+    mesh: dark ? preset : lightPreset,
+    control: controlTone(),
+  });
+  if (!pixels?.length) return fallback();
   const { bins, opaque, neutral, brightness } = histogram(pixels);
-  if (!opaque) return fallback;
+  if (!opaque) return fallback();
   const minimum = opaque * 0.015;
   const strongestColour = strongest(bins, minimum);
 
@@ -129,9 +133,12 @@ export function coverPalette(
     main,
     neutral ? brightness / neutral : 0.5,
   );
+  // Keep the sampled accent's chroma. Set lightness against the transport
+  // surface before gamut mapping, including for single-colour sleeves.
+  const control = controlTone(accent ?? main);
   // With the mesh anchored at the sleeve, the last point leads about 15%
   // of the exposed background over a minute at typical phone sizes.
-  return [
+  const mesh: Palette = [
     tone(main, shadow + (highlight - shadow) * 0.48, 0.21),
     tone(main, shadow, 0.21),
     tone(main, highlight, 0.2),
@@ -139,6 +146,7 @@ export function coverPalette(
       ? tone(accent, dark ? 0.66 : 0.59, 0.23)
       : tone(main, shadow + (highlight - shadow) * 0.75, 0.19),
   ];
+  return { mesh, control };
 }
 
 function lightnessRange(dark: boolean, main: Hue | undefined, paper: number) {

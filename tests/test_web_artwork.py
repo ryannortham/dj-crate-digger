@@ -101,15 +101,14 @@ def _check_sheet_palette(page, *, grey):
         );
         const colours = [...controls].map(el => getComputedStyle(el).backgroundColor);
         if (colours.length !== 3 || new Set(colours).size !== 1) return false;
-        // Both rgb() and color(srgb ...) preserve the channel order.
-        const channels = colour => colour.match(/[\d.]+/g).map(Number);
-        const stops = (style || '').match(/rgb\([^)]+\)/g)?.map(channels);
+        const stops = (style || '').match(/rgb\([^)]+\)/g);
         if (stops?.length !== 4) return false;
-        const primary = channels(colours[0]);
-        if (grey) return [...stops, primary].every(([r, g, b]) => r === g && g === b);
-        // Pink belongs to the accent. The controls should stay blue.
+        const channels = colour => colour.match(/[\d.]+/g).map(Number);
+        if (grey) return [...stops, colours[0]].map(channels).every(([r, g, b]) => r === g && g === b);
+        // Preserve the pink accent exactly on the dark controls, without a white tint.
         const [accent, ...base] = stops;
-        return accent[0] > accent[2] && [...base, primary].every(([r, g, b]) => b > g && g > r);
+        const [r, , b] = channels(accent);
+        return colours[0] === accent && r > b && base.map(channels).every(([r, g, b]) => b > g && g > r);
     }""",
         arg=grey,
     )

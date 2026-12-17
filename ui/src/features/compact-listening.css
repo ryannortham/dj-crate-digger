@@ -426,18 +426,7 @@
      rail quiet and use the inverse surface for the icon and thumb rim. */
   #sheet-embed .audio-player {
     gap: 4px;
-    --record-colour: color-mix(
-      in srgb,
-      var(--sleeve-primary, var(--foreground)) 72%,
-      black
-    );
-  }
-  .dark #sheet-embed .audio-player {
-    --record-colour: color-mix(
-      in srgb,
-      var(--sleeve-primary, var(--foreground)) 66%,
-      white
-    );
+    --record-colour: var(--sleeve-accent, var(--foreground));
   }
   #sheet-embed .transport [data-playback-toggle],
   #sheet-embed .playback-slider [data-slot="slider-range"],
@@ -520,11 +509,7 @@
       &::after {
         --period: 76px;
         height: min(8px, var(--span) / 10);
-        background-color: color-mix(
-          in srgb,
-          var(--sleeve-accent, var(--record-colour)) 62%,
-          var(--foreground)
-        );
+        background-color: var(--sleeve-primary, var(--record-colour));
         animation-duration: calc(5 * var(--motion-progress));
         animation-direction: reverse;
       }
