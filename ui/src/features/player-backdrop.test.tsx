@@ -31,7 +31,7 @@ it("coasts from the current speed, reverses on replay and honours reduced motion
   const track = { track_id: 1, title: "Track", artist: "Artist" };
   const audio = { current: null };
   const player = (playing: boolean) => (
-    <PlayerMesh track={track} audio={audio} layout="bar" playing={playing} />
+    <PlayerMesh track={track} audio={audio} playing={playing} />
   );
   const view = render(player(true));
   vi.advanceTimersByTime(160);

@@ -314,7 +314,7 @@ export function Cover({
       visibilityRef={visibilityRef}
       key={track.track_id}
       pending={pending}
-      onImage={player ? onImage : undefined}
+      onImage={player === "full" ? onImage : undefined}
       motion={player === "compact" ? "cover" : undefined}
       name={track.title}
       url={url}

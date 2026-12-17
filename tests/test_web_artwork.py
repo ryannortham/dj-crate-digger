@@ -92,6 +92,18 @@ def _check_narrow_inspector(page):
     sections.evaluate_all("items => items.forEach(item => item.style.removeProperty('width'))")
 
 
+def _check_sheet_palette(page, *, grey):
+    page.wait_for_function(
+        r"""grey => {
+        const style = document.querySelector('.player-backdrop')?.style.backgroundImage;
+        const stops = [...(style || '').matchAll(/rgb\((\d+), (\d+), (\d+)\)/g)];
+        return stops.length === 4 && stops.every(([, r, g, b]) =>
+            grey ? r === g && g === b : +b > +g && +b > +r);
+    }""",
+        arg=grey,
+    )
+
+
 def _check_artwork_bounds(page, width, url, sets):
     requests = []
 
@@ -119,16 +131,11 @@ def _check_artwork_bounds(page, width, url, sets):
     )
     assert set(requests) == {url, url.replace("320x320", "160x160")}
     expect(page.locator("#playing strong")).to_have_text("Discovery")
-    expect(page.locator('.player .player-backdrop[data-layout="bar"]')).to_be_visible()
-    page.wait_for_function(
-        r"""grey => {
-        const style = document.querySelector('.player-backdrop')?.style.backgroundImage;
-        const stops = [...(style || '').matchAll(/rgb\((\d+), (\d+), (\d+)\)/g)];
-        return stops.length === 4 && stops.every(([, r, g, b]) =>
-            grey ? r === g && g === b : +b > +g && +b > +r);
-    }""",
-        arg=width == 1440,
-    )
+    bar = page.locator(".mobile-mini" if width <= 850 else ".player")
+    expect(bar).to_have_css("background-image", "none")
+    expect(bar.locator(".player-cover img")).to_be_visible()
+    assert bar.locator(".player-cover img").get_attribute("crossorigin") is None
+    expect(page.locator(".player-backdrop")).to_have_count(0)
     row = page.locator(".track-row .row-cover")
     expected_width = 56 if width <= 850 else 48
     artwork = row.bounding_box()
@@ -152,7 +159,8 @@ def _check_artwork_bounds(page, width, url, sets):
         expect(genre).to_have_attribute("data-variant", "secondary")
         cover = page.locator("#sheet-detail .hero-cover")
         expect(cover).to_have_attribute("data-artwork", "ready")
-        backdrop = page.locator('.player-backdrop[data-layout="sheet"]')
+        backdrop = page.locator(".now-playing-sheet .player-backdrop")
+        _check_sheet_palette(page, grey=False)
         expect(backdrop).to_have_attribute("aria-hidden", "true")
         expect(backdrop).to_have_css("pointer-events", "none")
         mark = page.locator(".playing-art-mark")
@@ -173,8 +181,7 @@ def _check_artwork_bounds(page, width, url, sets):
             return gap > 0 && gap < 40;
         }""")
         toggle.press("Enter")
-        expect(backdrop).to_have_count(0)
-        expect(page.locator('.mobile-mini .player-backdrop[data-layout="bar"]')).to_be_visible()
+        expect(page.locator(".player-backdrop")).to_have_count(0)
         expect(page.get_by_role("main", name="Track details", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="Play queue", exact=True)).to_have_count(0)
         expect(page.locator("#sheet-embed .transport")).to_have_count(0)
@@ -203,6 +210,13 @@ def _check_artwork_bounds(page, width, url, sets):
         expect(cover).to_be_in_viewport(ratio=1)
         page.set_viewport_size({"width": width, "height": 900})
         page.locator("#close-detail").click()
+    else:
+        # Check the light, monochrome palette only where the artwork drives a background.
+        page.set_viewport_size({"width": 390, "height": 900})
+        page.get_by_role("button", name="Play Discovery", exact=True).click()
+        _check_sheet_palette(page, grey=True)
+        page.locator("#close-detail").click()
+        page.set_viewport_size({"width": width, "height": 900})
     page.unroute("https://resources.tidal.com/**", image_route)
     page.reload()
     expect(page.locator("#playing strong")).to_have_text("Discovery")
@@ -298,11 +312,10 @@ def _check_artwork_bounds(page, width, url, sets):
         assert player["x"] == main["x"]
         assert player["width"] == main["width"]
         assert player["y"] == main["y"] + main["height"]
-        # The title must let the same mesh show through as the rest of the bar.
+        # The title and controls share the flat shell colour.
         expect(page.locator(".player .track-transition-content")).to_have_css(
             "background-color", "rgba(0, 0, 0, 0)"
         )
-        assert page.locator(".player .player-backdrop").bounding_box() == player
         assert page.locator(".player").evaluate(
             "node => getComputedStyle(node).backgroundColor === "
             "getComputedStyle(document.querySelector('.app-shell')).backgroundColor"
@@ -343,6 +356,7 @@ def _check_artwork_bounds(page, width, url, sets):
         expect(page.locator("#compact-playback .audio-player")).to_have_count(1)
     else:
         expect(page.locator("#compact-playback .audio-player")).to_have_count(1)
+    expect(page.locator(".player-backdrop")).to_have_count(0)
     # Re-selecting a track retains one player.
     page.locator(".track-select").click()
     expect(page.locator(".audio-player")).to_have_count(1)

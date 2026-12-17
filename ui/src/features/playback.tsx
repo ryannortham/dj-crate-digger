@@ -34,11 +34,7 @@ import { ReviewActions, type LibraryState } from "./library";
 import { ProviderIcon } from "@/components/provider-icon";
 import { PlaybackIcon, Transport } from "@/components/transport";
 import { MiniPlayer } from "@/components/mini-player";
-import {
-  Cover,
-  PlayerCoverContext,
-  type PlayerCover,
-} from "@/components/artwork";
+import { Cover, type PlayerCover } from "@/components/artwork";
 import { dateLabel } from "@/lib/format";
 import {
   readPlaybackSession,
@@ -671,9 +667,7 @@ function usePlayback(
   };
 }
 type PlaybackState = ReturnType<typeof usePlayback>;
-const PlaybackContext = createContext<
-  (PlaybackState & { cover: PlayerCover | null }) | null
->(null);
+const PlaybackContext = createContext<PlaybackState | null>(null);
 // The optional visual layer must never prevent playback controls from opening.
 const Mesh = lazy(() =>
   import("./player-backdrop").catch(() => ({ default: () => <></> })),
@@ -681,10 +675,10 @@ const Mesh = lazy(() =>
 
 export function PlayerBackdrop({
   track,
-  layout,
+  cover,
 }: {
   track: Track;
-  layout: "bar" | "sheet";
+  cover: PlayerCover | null;
 }) {
   const playback = useContext(PlaybackContext);
   if (!playback) return null;
@@ -692,9 +686,8 @@ export function PlayerBackdrop({
     <Suspense fallback={null}>
       <Mesh
         track={track}
-        layout={layout}
         playing={playback.animating}
-        cover={playback.cover}
+        cover={cover}
         audio={playback.audio}
       />
     </Suspense>
@@ -844,7 +837,6 @@ export function PlaybackProvider({
   onPrevious?: (track: Track) => void;
   children: ReactNode;
 }) {
-  const [cover, setCover] = useState<PlayerCover | null>(null);
   const playback = usePlayback(track, autoplay, nextTrack, followingTrack);
   // If a slow page arrives after the track ended, advance once, provided
   // neither the listener nor a filter change superseded that request.
@@ -928,7 +920,7 @@ export function PlaybackProvider({
     ],
   );
   return (
-    <PlaybackContext value={{ ...playback, cover }}>
+    <PlaybackContext value={playback}>
       {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- Provider music streams do not supply caption tracks. */}
       <audio
         ref={playback.audio}
@@ -957,9 +949,7 @@ export function PlaybackProvider({
       />
       <PlayingProviderContext value={playback.source}>
         <RowPlaybackContext value={rowPlayback}>
-          <PlayerCoverContext value={setCover}>
-            <TrackSteps value={steps}>{children}</TrackSteps>
-          </PlayerCoverContext>
+          <TrackSteps value={steps}>{children}</TrackSteps>
         </RowPlaybackContext>
       </PlayingProviderContext>
     </PlaybackContext>
@@ -1314,7 +1304,6 @@ export function MiniPlayback({
         onDismiss={onDismiss}
         state={playback?.state}
       >
-        <PlayerBackdrop track={track} layout="bar" />
         <TransportControls library={library} />
       </MiniPlayer>
     )
@@ -1442,7 +1431,6 @@ export function Player({
     );
   return (
     <div className={`player-content ${desktop ? "" : "player-sheet"}`}>
-      {desktop && <PlayerBackdrop track={track} layout="bar" />}
       {renderIdentity()}
       {!desktop &&
         playback?.available &&

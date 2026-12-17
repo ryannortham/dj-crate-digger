@@ -85,15 +85,24 @@
     --header-shade: #101318ab;
   }
 
-  .player-backdrop[data-layout="sheet"]::before,
-  .player-backdrop[data-layout="sheet"]::after {
+  .player-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    overflow: hidden;
+    background: linear-gradient(152deg, #626262, #414141, #858585, #b5b5b5);
+  }
+
+  .player-backdrop::before,
+  .player-backdrop::after {
     content: "";
     position: absolute;
     inset: 0;
     z-index: 1;
   }
   /* The curve starts above the title and settles before reviews and navigation. */
-  .player-backdrop[data-layout="sheet"]::before {
+  .player-backdrop::before {
     top: var(--fade-top, 50%);
     background: var(--background);
     mask-image: linear-gradient(
@@ -117,7 +126,7 @@
       #000000ff 68%
     );
   }
-  .player-backdrop[data-layout="sheet"]::after {
+  .player-backdrop::after {
     background:
       linear-gradient(var(--header-shade), transparent 14%),
       radial-gradient(
@@ -823,7 +832,7 @@
       top: -9px;
     }
   }
-  .player-backdrop[data-layout="sheet"]::before {
+  .player-backdrop::before {
     top: 0;
     mask-image: linear-gradient(
       to right,
@@ -834,7 +843,7 @@
       black 72%
     );
   }
-  .player-backdrop[data-layout="sheet"]::after {
+  .player-backdrop::after {
     background: linear-gradient(
       var(--header-shade),
       transparent 22%,

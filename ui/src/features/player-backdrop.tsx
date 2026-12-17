@@ -78,8 +78,7 @@ function positionFade(layer: HTMLElement) {
   };
 }
 
-// Resizing or opening the sheet moves playback between surfaces. Seed the
-// next canvas from the one it replaces without retaining a GPU context.
+// Resume the sheet at its last frame without keeping a GPU context open.
 const snapshots = new WeakMap<
   HTMLAudioElement,
   { frame: number; colours: typeof preset }
@@ -88,13 +87,11 @@ const snapshots = new WeakMap<
 export default function PlayerMesh({
   track,
   cover,
-  layout,
   playing,
   audio,
 }: {
   track: Track;
   cover?: PlayerCover | null;
-  layout: "bar" | "sheet";
   playing: boolean;
   audio: RefObject<HTMLAudioElement | null>;
 }) {
@@ -112,9 +109,7 @@ export default function PlayerMesh({
       : undefined
     : null;
 
-  useLayoutEffect(() => {
-    if (layout === "sheet") return positionFade(layer.current!);
-  }, [layout, track.track_id]);
+  useLayoutEffect(() => positionFade(layer.current!), [track.track_id]);
   useEffect(() => {
     const host = layer.current!;
     const element = audio.current;
@@ -126,7 +121,6 @@ export default function PlayerMesh({
         meshGradientFragmentShader,
         {
           ...uniforms,
-          u_fit: layout === "bar" ? 2 : 1,
           u_colors: colours.current,
         },
         {},
@@ -154,7 +148,7 @@ export default function PlayerMesh({
     };
     shader.canvasElement.addEventListener("webglcontextlost", dispose);
     return dispose;
-  }, [audio, layout]);
+  }, [audio]);
 
   useEffect(() => {
     const shader = mesh.current;
@@ -217,12 +211,5 @@ export default function PlayerMesh({
     };
   }, [pixels, dark, reduced]);
 
-  return (
-    <div
-      ref={layer}
-      aria-hidden="true"
-      className="player-backdrop"
-      data-layout={layout}
-    />
-  );
+  return <div ref={layer} aria-hidden="true" className="player-backdrop" />;
 }

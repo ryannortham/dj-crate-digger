@@ -2196,30 +2196,6 @@ main:has(#workspace[data-view="dig"]) {
   color: var(--foreground);
   font-size: var(--text-sm);
 }
-.player-backdrop {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  overflow: hidden;
-  background: linear-gradient(152deg, #626262, #414141, #858585, #b5b5b5);
-}
-
-.player-backdrop[data-layout="bar"] {
-  opacity: 0.48;
-}
-.player,
-.mobile-mini {
-  position: relative;
-  isolation: isolate;
-}
-.player:has(.player-backdrop) {
-  --muted-foreground: color-mix(
-    in srgb,
-    var(--foreground) 84%,
-    var(--background)
-  );
-}
 .player {
   container-type: inline-size;
   overflow: hidden;
