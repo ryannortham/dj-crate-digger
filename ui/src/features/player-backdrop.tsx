@@ -80,6 +80,10 @@ function positionFade(layer: HTMLElement) {
   };
 }
 
+function rgb([r, g, b]: (typeof preset)[number]) {
+  return `rgb(${r * 255} ${g * 255} ${b * 255})`;
+}
+
 // Resume the sheet at its last frame without keeping a GPU context open.
 const snapshots = new WeakMap<
   HTMLAudioElement,
@@ -188,6 +192,12 @@ export default function PlayerMesh({
     const host = layer.current!;
     if (pixels === undefined) return;
     const target = coverPalette(pixels, dark);
+    // Share the target once per cover. CSS handles the controls' transition
+    // without invalidating the whole sheet on each mesh frame.
+    const [mid, shadow, , accent] = target;
+    const sheet = host.parentElement!;
+    sheet.style.setProperty("--sleeve-primary", rgb(dark ? mid : shadow));
+    sheet.style.setProperty("--sleeve-accent", rgb(accent));
     const from = colours.current;
     if (from === target) return;
     return ease(host, "--motion-palette", reduced, (t) => {
@@ -196,9 +206,7 @@ export default function PlayerMesh({
       else {
         // The transport fade hides the end of a static gradient.
         const [mid, shadow, highlight, accent] = colours.current;
-        const stops = [accent, mid, shadow, highlight].map(
-          ([r, g, b]) => `rgb(${r * 255} ${g * 255} ${b * 255})`,
-        );
+        const stops = [accent, mid, shadow, highlight].map(rgb);
         host.style.backgroundImage = `linear-gradient(152deg,${stops.join(",")})`;
       }
     });

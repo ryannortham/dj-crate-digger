@@ -96,9 +96,20 @@ def _check_sheet_palette(page, *, grey):
     page.wait_for_function(
         r"""grey => {
         const style = document.querySelector('.player-backdrop')?.style.backgroundImage;
-        const stops = [...(style || '').matchAll(/rgb\((\d+), (\d+), (\d+)\)/g)];
-        return stops.length === 4 && stops.every(([, r, g, b]) =>
-            grey ? r === g && g === b : +b > +g && +b > +r);
+        const controls = document.querySelectorAll(
+          '#sheet-embed :is([data-playback-toggle], [data-slot=slider-range], [data-slot=slider-thumb])'
+        );
+        const colours = [...controls].map(el => getComputedStyle(el).backgroundColor);
+        if (colours.length !== 3 || new Set(colours).size !== 1) return false;
+        // Both rgb() and color(srgb ...) preserve the channel order.
+        const channels = colour => colour.match(/[\d.]+/g).map(Number);
+        const stops = (style || '').match(/rgb\([^)]+\)/g)?.map(channels);
+        if (stops?.length !== 4) return false;
+        const primary = channels(colours[0]);
+        if (grey) return [...stops, primary].every(([r, g, b]) => r === g && g === b);
+        // Pink belongs to the accent. The controls should stay blue.
+        const [accent, ...base] = stops;
+        return accent[0] > accent[2] && [...base, primary].every(([r, g, b]) => b > g && g > r);
     }""",
         arg=grey,
     )
@@ -113,6 +124,7 @@ def _check_artwork_bounds(page, width, url, sets):
             route.abort()
         else:
             colour = "#808182" if width == 1440 else "#1360ed"
+            detail = 4 if width == 1440 else 60
             # Playwright supplies a matching origin if omitted. Force a mismatch
             # to simulate a cached display-only response on the phone.
             readable = width == 1440 or route.request.url.endswith("?palette=1")
@@ -121,7 +133,7 @@ def _check_artwork_bounds(page, width, url, sets):
                 body=(
                     '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160">'
                     f'<rect width="160" height="160" fill="{colour}"/>'
-                    '<rect width="4" height="4" fill="hotpink"/></svg>'
+                    f'<rect width="{detail}" height="{detail}" fill="hotpink"/></svg>'
                 ),
                 content_type="image/svg+xml",
             )

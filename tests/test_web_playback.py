@@ -603,6 +603,23 @@ def check_mobile_playback_icons(page):
     check_phone_transport(page, "Pause")
     expect(page.locator("#sheet-embed .duration")).to_have_text("1:15")
     assert sheet_seek.bounding_box() == seek_box
+    played = sheet_seek.locator('[data-slot="slider-range"]')
+    assert played.evaluate("el => getComputedStyle(el, '::before').content") == "none"
+    page.emulate_media(reduced_motion="no-preference")
+    sheet_seek.click(position={"x": seek_box["width"] * 0.7, "y": 22})
+    page.wait_for_function("document.querySelector('audio').currentTime > 50")
+    assert played.evaluate("""el => ['::before', '::after'].every(part => {
+        const wave = getComputedStyle(el, part);
+        return wave.animationName === 'sleeve-wave' && wave.animationPlayState === 'running'
+            && wave.pointerEvents === 'none' && wave.width === getComputedStyle(el).width;
+    })""")
+    full.click()
+    check_icon(full, "play")
+    assert played.evaluate("el => getComputedStyle(el, '::before').animationPlayState") == "paused"
+    sheet_seek.click(position={"x": 1, "y": 22})
+    full.click()
+    check_icon(full, "pause")
+    page.emulate_media(reduced_motion="reduce")
     page.locator("#close-detail").click()
     for button in (mini, row):
         check_icon(button, "pause")

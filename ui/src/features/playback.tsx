@@ -1079,6 +1079,7 @@ export function PlaybackControls({
       className="audio-player"
       aria-label="Track playback"
       data-error={!!state.message}
+      data-playing={state.playing}
     >
       <span className="sr-only">
         {playback.source?.label ||

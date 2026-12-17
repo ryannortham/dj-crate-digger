@@ -421,17 +421,130 @@
     text-align: right;
   }
 
+  /* These tones come from the same cover as the mesh. Keep the unplayed
+     rail quiet and use the inverse surface for the icon and thumb rim. */
+  #sheet-embed .audio-player {
+    gap: 4px;
+    --record-colour: color-mix(
+      in srgb,
+      var(--sleeve-primary, var(--foreground)) 72%,
+      black
+    );
+  }
+  .dark #sheet-embed .audio-player {
+    --record-colour: color-mix(
+      in srgb,
+      var(--sleeve-primary, var(--foreground)) 66%,
+      white
+    );
+  }
+  #sheet-embed .transport [data-playback-toggle],
+  #sheet-embed .playback-slider [data-slot="slider-range"],
+  #sheet-embed
+    .playback-slider:not([data-disabled])
+    [data-slot="slider-thumb"] {
+    background: var(--record-colour);
+    transition: background-color var(--motion-palette) var(--ease-standard);
+  }
+  #sheet-embed .transport [data-playback-toggle] {
+    color: var(--background);
+  }
   #sheet-embed
     .playback-slider:not([data-disabled])
     [data-slot="slider-thumb"] {
     opacity: 1;
-    background: var(--primary);
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--background);
+    box-shadow: 0 0 0 1px
+      color-mix(in srgb, var(--record-colour) 55%, transparent);
+  }
+  #sheet-embed .playback-slider [data-slot="slider-thumb"]:focus-visible {
+    outline: 2px solid var(--record-colour);
+    outline-offset: 3px;
+  }
+  #sheet-embed .playback-slider [data-slot="slider-track"] {
+    overflow: visible;
+    height: 5px;
+    background: color-mix(in srgb, var(--record-colour) 29%, var(--background));
   }
   #sheet-embed .playback-slider [data-slot="slider-range"] {
-    background: var(--primary);
+    border-radius: inherit;
   }
-  #sheet-embed .audio-player {
-    gap: 4px;
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* The moving masks are exactly as wide as Radix's played range. Fade
+     both edges so each crest settles into the rail before the playhead. */
+    #sheet-embed
+      .playback-slider:not([data-disabled])
+      [data-slot="slider-range"] {
+      --crest: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 10' preserveAspectRatio='none'%3E%3Cpath d='M0 9C22 9 37 1 56 1S88 9 120 9V10H0Z'/%3E%3Cpath opacity='.53' d='M0 4C10 4 34 9 60 9S91 4 120 4V10H0Z'/%3E%3C/svg%3E");
+      &::before,
+      &::after {
+        content: "";
+        position: absolute;
+        pointer-events: none;
+        bottom: calc(100% - 0.5px);
+        inset-inline: 0;
+        --period: 104px;
+        height: 11px;
+        background-color: var(--record-colour);
+        mask-image:
+          var(--crest),
+          linear-gradient(
+            to right,
+            transparent 3%,
+            black 37% 63%,
+            transparent 97%
+          );
+        mask-size:
+          var(--period) 100%,
+          100% 100%;
+        mask-repeat: repeat-x, no-repeat;
+        mask-composite: intersect;
+        transform-origin: bottom;
+        transform: scaleY(0);
+        opacity: 0.72;
+        transition:
+          transform var(--motion-player) var(--ease-standard),
+          background-color var(--motion-palette) var(--ease-standard);
+        animation: sleeve-wave calc(4 * var(--motion-progress)) linear infinite
+          paused;
+      }
+      &::after {
+        --period: 76px;
+        height: 8px;
+        background-color: color-mix(
+          in srgb,
+          var(--sleeve-accent, var(--record-colour)) 62%,
+          var(--foreground)
+        );
+        animation-duration: calc(5 * var(--motion-progress));
+        animation-direction: reverse;
+      }
+    }
+    #sheet-embed
+      [data-playing="true"]
+      .playback-slider:not([data-disabled])
+      [data-slot="slider-range"] {
+      &::before,
+      &::after {
+        transform: scaleY(1);
+        animation-play-state: running;
+      }
+    }
+    @keyframes sleeve-wave {
+      from {
+        mask-position:
+          0 0,
+          0 0;
+      }
+      to {
+        mask-position:
+          var(--period) 0,
+          0 0;
+      }
+    }
   }
 
   #sheet-detail .player-tools {
