@@ -482,13 +482,14 @@
         --played: calc((100cqi - var(--thumb-size)) * var(--seek-position));
         width: var(--played);
         --period: 104px;
-        /* Grow with the exposed length, including when seeking backwards. */
-        --span: max(0px, var(--played) - 4px);
-        height: min(11px, var(--span) / 7);
+        /* Keep the first 4px flat, then grow over the next 60px of rail. */
+        --span: clamp(0px, var(--played) - 4px, 60px);
+        height: calc(var(--span) * 13.2 / 60);
         background-color: var(--record-colour);
-        /* Pin the ends even at fractional pixel widths. The diagonal masks
-           soften the two slopes over the outer quarters of the span. */
-        clip-path: polygon(0 100%, 25% 0, 75% 0, 100% 100%);
+        /* Pin the ends and trim half the SVG's 10% headroom to hide
+           a mask seam at fractional pixel heights. Keep the same slopes
+           as the diagonal masks over the outer quarters of the span. */
+        clip-path: polygon(0 100%, 23.75% 5%, 76.25% 5%, 100% 100%);
         mask-image:
           var(--crest),
           linear-gradient(to bottom right, transparent 50%, black 63%),
@@ -510,13 +511,13 @@
       }
       [data-slot="slider-range"]::after {
         --period: 76px;
-        height: min(8px, var(--span) / 10);
+        height: calc(var(--span) * 9.6 / 60);
         background-color: var(--sleeve-primary, var(--record-colour));
         animation-duration: calc(5 * var(--motion-progress));
       }
       [data-slot="slider-track"]::after {
         --period: 128px;
-        height: min(6px, var(--span) / 13);
+        height: calc(var(--span) * 7.2 / 60);
         background-color: color-mix(
           in srgb,
           var(--record-colour) 30%,

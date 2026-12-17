@@ -8,6 +8,7 @@ import wave
 from functools import lru_cache
 from urllib.parse import urlsplit
 
+import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
 from web_helpers import resize_and_settle, settle
@@ -673,13 +674,15 @@ def check_mobile_playback_icons(page):
             state,
         )
 
-    sheet_seek.click(position={"x": seek_box["width"] * 0.04, "y": 22})
-    assert max(wave_heights()) < 2
-    sheet_seek.click(position={"x": seek_box["width"] * 0.16, "y": 22})
-    assert all(2 < height < 6 for height in wave_heights())
+    peaks = [13.2, 9.6, 7.2]
+    # After the thumb inset, a tap at 46px exposes about 42px of rail.
+    sheet_seek.click(position={"x": 46, "y": 22})
+    assert wave_heights() == pytest.approx([peak * 0.64 for peak in peaks], rel=0.08)
+    sheet_seek.click(position={"x": 70, "y": 22})
+    assert wave_heights() == pytest.approx(peaks, abs=0.02)
     sheet_seek.click(position={"x": seek_box["width"] * 0.7, "y": 22})
     page.wait_for_function("document.querySelector('audio').currentTime > 50")
-    assert wave_heights() == [11, 8, 6]
+    assert wave_heights() == pytest.approx(peaks, abs=0.02)
     check_wave_crests(page, played)
     full.click()
     check_icon(full, "play")
