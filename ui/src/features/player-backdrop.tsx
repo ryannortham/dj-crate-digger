@@ -19,8 +19,10 @@ const uniforms = {
   u_grainMixer: 0,
   u_grainOverlay: 0,
   u_fit: 1,
-  u_originX: 0.5,
-  u_originY: 0.5,
+  // Anchor the square mesh to the sleeve end of the player. Centring it
+  // leaves the strongest colour behind the sleeve and transport fade.
+  u_originX: 0,
+  u_originY: 0,
   u_scale: 1,
   u_rotation: 0,
   u_offsetX: 0,

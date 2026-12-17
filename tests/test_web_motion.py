@@ -295,6 +295,7 @@ def test_loading_transition_crossfades_with_shared_tokens(browser_page):
             }""")
             while pending_images:
                 pending_images.pop().fulfill(
+                    headers={"Access-Control-Allow-Origin": "*"},
                     body='<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><rect width="160" height="160" fill="purple"/></svg>',
                     content_type="image/svg+xml",
                 )

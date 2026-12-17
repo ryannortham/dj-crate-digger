@@ -8,6 +8,10 @@ export const preset = ["#626262", "#414141", "#858585", "#b5b5b5"].map(
   getShaderColorFromString,
 );
 
+const lightPreset = ["#c4c4c4", "#969696", "#dcdcdc", "#efefef"].map(
+  getShaderColorFromString,
+);
+
 type Hue = { degrees: number; chroma: number; count: number };
 
 const radians = Math.PI / 180;
@@ -24,11 +28,14 @@ function histogram(pixels: Uint8ClampedArray) {
     chroma: 0,
     count: 0,
   }));
+  let opaque = 0;
+  let neutral = 0;
+  let brightness = 0;
   for (let i = 0; i < pixels.length; i += 4) {
     if (pixels[i + 3] < 128) continue;
     const high = Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
     const low = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
-    if (high - low <= 16) continue;
+    opaque++;
     const r = linear[pixels[i]];
     const g = linear[pixels[i + 1]];
     const b = linear[pixels[i + 2]];
@@ -38,12 +45,17 @@ function histogram(pixels: Uint8ClampedArray) {
     const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
     const labB = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
     const chroma = Math.hypot(a, labB);
-    if (chroma < 0.025) continue; // Near-grey pixels have unstable hues.
+    // Near-grey pixels have unstable hues.
+    if (high - low <= 16 || chroma < 0.025) {
+      neutral++;
+      brightness += (high + low) / (2 * 255);
+      continue;
+    }
     const bin = bins[(Math.round(Math.atan2(labB, a) / radians) + 360) % 360];
     bin.count++;
     bin.chroma += chroma;
   }
-  return bins;
+  return { bins, opaque, neutral, brightness };
 }
 
 function distance(a: number, b: number) {
@@ -91,13 +103,18 @@ export function coverPalette(
   pixels: Uint8ClampedArray | null,
   dark: boolean,
 ): Palette {
-  if (!pixels?.length) return preset;
-  const bins = histogram(pixels);
-  const minimum = (pixels.length / 4) * 0.015;
-  const main = strongest(bins, minimum);
+  const fallback = dark ? preset : lightPreset;
+  if (!pixels?.length) return fallback;
+  const { bins, opaque, neutral, brightness } = histogram(pixels);
+  if (!opaque) return fallback;
+  const minimum = opaque * 0.015;
+  const strongestColour = strongest(bins, minimum);
 
-  // Only genuinely contrasting pixels can contribute to the accent's area.
-  let accent: Hue | undefined;
+  // A black or white sleeve with coloured lettering should keep its neutral
+  // ground. Vary the grey range with the paper's brightness in each theme.
+  const neutralBase = !strongestColour || neutral >= opaque * 0.6;
+  const main = neutralBase ? undefined : strongestColour;
+  let accent = neutralBase ? strongestColour : undefined;
   if (main) {
     for (const bin of bins) {
       if (distance(main.degrees, bin.degrees) < 55) {
@@ -106,13 +123,31 @@ export function coverPalette(
     }
     accent = strongest(bins, minimum, main);
   }
+
+  const [shadow, highlight] = lightnessRange(
+    dark,
+    main,
+    neutral ? brightness / neutral : 0.5,
+  );
+  // Points 0 and 2 move through different exposed margins of the sleeve.
+  // Give the second a quieter shade of the same accent, never a third hue.
   return [
-    // The first mesh point moves through the visible margins of the sleeve.
-    tone(accent ?? main, dark ? 0.57 : 0.735, 0.218),
-    tone(main, dark ? 0.38 : 0.64, 0.2),
-    tone(main, dark ? 0.49 : 0.79, 0.168),
-    tone(main, dark ? 0.756 : 0.899, 0.119),
+    accent
+      ? tone(accent, dark ? 0.66 : 0.59, 0.23)
+      : tone(main, shadow + (highlight - shadow) * 0.67, 0.21),
+    tone(main, shadow, 0.21),
+    accent
+      ? tone(accent, dark ? 0.46 : 0.79, 0.13)
+      : tone(main, shadow + (highlight - shadow) * 0.33, 0.19),
+    tone(main, highlight, 0.2),
   ];
+}
+
+function lightnessRange(dark: boolean, main: Hue | undefined, paper: number) {
+  if (main) return dark ? [0.46, 0.86] : [0.66, 0.92];
+  return dark
+    ? [0.18 + 0.24 * paper, 0.55 + 0.27 * paper]
+    : [0.5 + 0.2 * paper, 0.84 + 0.14 * paper];
 }
 
 function srgb(x: number) {

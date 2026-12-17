@@ -134,6 +134,7 @@ export function ArtworkMural({
               }}
             >
               <Artwork
+                cover={!portraits}
                 revealOnMount={!initialIds.has(id)}
                 name={name}
                 url={image!.url}

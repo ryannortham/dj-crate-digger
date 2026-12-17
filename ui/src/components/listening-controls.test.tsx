@@ -114,3 +114,29 @@ it("blocks transport while a track loads and disables unavailable directions", (
   fireEvent.click(screen.getByRole("button", { name: "Next track" }));
   expect(next).toHaveBeenCalledOnce();
 });
+
+it("retries a stale Tidal response once before falling back to display only", () => {
+  const src = "https://resources.tidal.com/images/stale/320x320.jpg";
+  const current = {
+    ...track,
+    links: [{ ...track.links[0], artwork_url: src }],
+  };
+  const publish = vi.fn();
+  const { container } = render(
+    <TooltipProvider>
+      <PlayerCoverContext value={publish}>
+        <PlayingArtwork track={current} player />
+      </PlayerCoverContext>
+    </TooltipProvider>,
+  );
+  const image = () => container.querySelector("img")!;
+  expect(image()).toHaveAttribute("src", src);
+  fireEvent.error(image());
+  expect(image()).toHaveAttribute("src", src + "?palette=1");
+  expect(image()).toHaveAttribute("crossorigin", "anonymous");
+  fireEvent.error(image());
+  expect(image()).toHaveAttribute("src", src);
+  expect(image()).not.toHaveAttribute("crossorigin");
+  fireEvent.load(image());
+  expect(publish).toHaveBeenCalledExactlyOnceWith({ src, pixels: null });
+});

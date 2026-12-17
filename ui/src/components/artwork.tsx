@@ -90,15 +90,38 @@ function sampleCover(image: HTMLImageElement) {
   }
 }
 
-function useImageRequest(source: string | undefined, publish?: PublishCover) {
+function useImageRequest(
+  source: string | undefined,
+  cover: boolean,
+  publish?: PublishCover,
+) {
+  // A display-only Tidal response can be cached for a day without Vary: Origin.
+  // Request readable covers even in the list, but sample only in Now Playing.
   const [unreadable, setUnreadable] = useState<string>();
-  const sample = !!publish && source !== unreadable;
+  const [retry, setRetry] = useState<string>();
+  const anonymous = (cover || !!publish) && source !== unreadable;
+  const refresh = anonymous && !!source && retry === source;
+  const src = refresh ? `${source}?palette=1` : source;
+  function retryImage() {
+    // Give stale Tidal entries one fresh cache key without changing signed
+    // URLs, issuing a fetch outside img-src or reloading on every play.
+    if (
+      publish &&
+      !refresh &&
+      source?.startsWith("https://resources.tidal.com/") &&
+      !/[?#]/.test(source)
+    ) {
+      setRetry(source);
+    } else {
+      setUnreadable(source);
+    }
+  }
   return {
-    key: sample ? `sample:${source}` : source,
-    crossOrigin: sample ? ("anonymous" as const) : undefined,
+    src,
+    key: anonymous ? `sample:${src}` : source,
+    crossOrigin: anonymous ? ("anonymous" as const) : undefined,
     loading: publish ? ("eager" as const) : ("lazy" as const),
-    // Some providers allow display but deny anonymous canvas reads.
-    retryWithoutCors: sample ? () => setUnreadable(source) : undefined,
+    retryImage: anonymous ? retryImage : undefined,
   };
 }
 
@@ -138,6 +161,7 @@ export const Artwork = memo(function Artwork({
   revealOnMount = false,
   attribution,
   onImage,
+  cover = false,
   motion,
   visibilityRef,
   crop,
@@ -146,6 +170,7 @@ export const Artwork = memo(function Artwork({
   visibilityRef?: React.Ref<HTMLSpanElement>;
   attribution?: string;
   onImage?: PublishCover;
+  cover?: boolean;
   motion?: "cover";
   pending?: boolean;
   revealOnMount?: boolean;
@@ -200,7 +225,7 @@ export const Artwork = memo(function Artwork({
     });
   }
   const { source, ready, reveal } = state;
-  const request = useImageRequest(source, onImage);
+  const request = useImageRequest(source, cover, onImage);
   const loading =
     !ready && (source !== undefined || (!sources.length && pending));
   return (
@@ -228,7 +253,7 @@ export const Artwork = memo(function Artwork({
                   : undefined
                 : undefined
             }
-            src={source}
+            src={request.src}
             alt=""
             loading={request.loading}
             decoding="async"
@@ -246,7 +271,7 @@ export const Artwork = memo(function Artwork({
               );
             }}
             onError={() => {
-              if (request.retryWithoutCors) return request.retryWithoutCors();
+              if (request.retryImage) return request.retryImage();
               const next = sources[sources.indexOf(source) + 1];
               if (!next && firstSource) {
                 recovered.set(firstSource, Date.now());
@@ -311,6 +336,7 @@ export function Cover({
   const { url, attribution } = coverArtwork(track);
   return (
     <Artwork
+      cover
       visibilityRef={visibilityRef}
       key={track.track_id}
       pending={pending}

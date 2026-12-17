@@ -113,8 +113,11 @@ def _check_artwork_bounds(page, width, url, sets):
             route.abort()
         else:
             colour = "#808182" if width == 1440 else "#1360ed"
+            # Playwright supplies a matching origin if omitted. Force a mismatch
+            # to simulate a cached display-only response on the phone.
+            readable = width == 1440 or route.request.url.endswith("?palette=1")
             route.fulfill(
-                headers={"Access-Control-Allow-Origin": "*"},
+                headers={"Access-Control-Allow-Origin": "*" if readable else "null"},
                 body=(
                     '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160">'
                     f'<rect width="160" height="160" fill="{colour}"/>'
@@ -134,7 +137,9 @@ def _check_artwork_bounds(page, width, url, sets):
     bar = page.locator(".mobile-mini" if width <= 850 else ".player")
     expect(bar).to_have_css("background-image", "none")
     expect(bar.locator(".player-cover img")).to_be_visible()
-    assert bar.locator(".player-cover img").get_attribute("crossorigin") is None
+    if width == 1440:
+        for image in (bar.locator(".player-cover img"), page.locator(".row-cover img")):
+            expect(image).to_have_attribute("crossorigin", "anonymous")
     expect(page.locator(".player-backdrop")).to_have_count(0)
     row = page.locator(".track-row .row-cover")
     expected_width = 56 if width <= 850 else 48
@@ -161,6 +166,9 @@ def _check_artwork_bounds(page, width, url, sets):
         expect(cover).to_have_attribute("data-artwork", "ready")
         backdrop = page.locator(".now-playing-sheet .player-backdrop")
         _check_sheet_palette(page, grey=False)
+        expect(cover.locator("img")).to_have_attribute(
+            "src", url.replace("320x320", "160x160") + "?palette=1"
+        )
         expect(backdrop).to_have_attribute("aria-hidden", "true")
         expect(backdrop).to_have_css("pointer-events", "none")
         mark = page.locator(".playing-art-mark")
