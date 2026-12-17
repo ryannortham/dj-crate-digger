@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import {
+  Disc3,
   Download,
   ChevronLeft,
   ChevronRight,
@@ -400,16 +401,22 @@ function Appearance({
             if (selected) setHighlight(selected);
           }}
         >
-          {highlights.map((value) => (
-            <Choice key={value} value={value} className="highlight-choice">
-              <Palette
-                aria-hidden="true"
-                className={`highlight-icon highlight-${value}`}
-              />
-              <span>{value[0].toUpperCase() + value.slice(1)}</span>
-            </Choice>
-          ))}
+          {highlights.map((value) => {
+            const Icon = value === "dynamic" ? Disc3 : Palette;
+            return (
+              <Choice key={value} value={value} className="highlight-choice">
+                <Icon
+                  aria-hidden="true"
+                  className={`highlight-icon highlight-${value}`}
+                />
+                <span>{value[0].toUpperCase() + value.slice(1)}</span>
+              </Choice>
+            );
+          })}
         </ChoiceGroup>
+        <p className="text-sm text-muted-foreground">
+          Dynamic matches the cover art. Without it, the accent is Violet.
+        </p>
       </MobilePanel>
       {keepAwake !== undefined && (
         <MobilePanel variant="list">

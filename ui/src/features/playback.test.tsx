@@ -252,7 +252,7 @@ it("browser play is idempotent and pause cancels pending stream preparation", as
   vi.stubGlobal("fetch", fetch);
   const { container } = render(
     <PlaybackProvider track={preloadTrack(1)} autoplay={0}>
-      <PlayerBackdrop track={preloadTrack(1)} cover={null} />
+      <PlayerBackdrop track={preloadTrack(1)} />
     </PlaybackProvider>,
   );
   const audio = container.querySelector("audio")!;

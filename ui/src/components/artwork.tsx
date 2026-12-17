@@ -96,7 +96,7 @@ function useImageRequest(
   publish?: PublishCover,
 ) {
   // A display-only Tidal response can be cached for a day without Vary: Origin.
-  // Request readable covers even in the list, but sample only in Now Playing.
+  // Request readable covers even in the list, but sample only the active player cover.
   const [unreadable, setUnreadable] = useState<string>();
   const [retry, setRetry] = useState<string>();
   const anonymous = (cover || !!publish) && source !== unreadable;
@@ -340,7 +340,7 @@ export function Cover({
       visibilityRef={visibilityRef}
       key={track.track_id}
       pending={pending}
-      onImage={player === "full" ? onImage : undefined}
+      onImage={player ? onImage : undefined}
       motion={player === "compact" ? "cover" : undefined}
       name={track.title}
       url={url}

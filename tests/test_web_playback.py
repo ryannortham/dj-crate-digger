@@ -660,7 +660,16 @@ def check_mobile_playback_icons(page):
             """(slider, state) => {
             const range = slider.querySelector('[data-slot=slider-range]');
             const thumb = slider.querySelector('[data-slot=slider-thumb]');
-            const span = thumb.getBoundingClientRect().left - range.getBoundingClientRect().left;
+            const dot = thumb.getBoundingClientRect();
+            const bar = range.getBoundingClientRect();
+            const style = getComputedStyle(thumb);
+            if (style.borderWidth !== '0px' || style.boxShadow !== 'none')
+                throw Error('Unexpected rim around the playhead');
+            if (dot.width !== 12 || dot.height !== 12 || bar.height !== 4)
+                throw Error('Expected a 12px playhead on a 4px rail');
+            if (Math.abs(dot.top + dot.height / 2 - bar.top - bar.height / 2) > 0.01)
+                throw Error('Playhead is off centre vertically');
+            const span = dot.left - bar.left;
             const waves = [getComputedStyle(range, '::before'), getComputedStyle(range, '::after'),
                            getComputedStyle(range.parentElement, '::after')];
             return waves.map(wave => {
@@ -675,8 +684,8 @@ def check_mobile_playback_icons(page):
         )
 
     peaks = [13.2, 9.6, 7.2]
-    # After the thumb inset, a tap at 46px exposes about 42px of rail.
-    sheet_seek.click(position={"x": 46, "y": 22})
+    # After the thumb inset, a tap at 45px exposes about 42px of rail.
+    sheet_seek.click(position={"x": 45, "y": 22})
     assert wave_heights() == pytest.approx([peak * 0.64 for peak in peaks], rel=0.08)
     sheet_seek.click(position={"x": 70, "y": 22})
     assert wave_heights() == pytest.approx(peaks, abs=0.02)

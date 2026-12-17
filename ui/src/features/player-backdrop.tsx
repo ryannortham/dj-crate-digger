@@ -1,14 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type RefObject,
+} from "react";
 import { useTheme } from "next-themes";
 import {
   meshGradientFragmentShader,
   ShaderMount,
   type MeshGradientUniforms,
 } from "@paper-design/shaders";
-import { coverSource, type PlayerCover } from "@/components/artwork";
+import { PlayerPaletteContext } from "./player-colours";
 import { useMedia } from "@/hooks/use-media";
 import type { Track } from "@/lib/types";
-import { blendPalette, coverPalette, preset } from "./player-palette";
+import { blendPalette, preset, rgb } from "./player-palette";
 import { followMidrange } from "./player-twist";
 
 const uniforms = {
@@ -80,10 +86,6 @@ function positionFade(layer: HTMLElement) {
   };
 }
 
-function rgb([r, g, b]: (typeof preset)[number]) {
-  return `rgb(${r * 255} ${g * 255} ${b * 255})`;
-}
-
 // Resume the sheet at its last frame without keeping a GPU context open.
 const snapshots = new WeakMap<
   HTMLAudioElement,
@@ -92,12 +94,10 @@ const snapshots = new WeakMap<
 
 export default function PlayerMesh({
   track,
-  cover,
   playing,
   audio,
 }: {
   track: Track;
-  cover?: PlayerCover | null;
   playing: boolean;
   audio: RefObject<HTMLAudioElement | null>;
 }) {
@@ -107,13 +107,7 @@ export default function PlayerMesh({
   const motion = useRef({ speed: 0, swirl: uniforms.u_swirl });
   const reduced = useMedia("(prefers-reduced-motion: reduce)");
   const dark = useTheme().resolvedTheme !== "light";
-  const source = coverSource(track);
-  // Hold the outgoing colours until the incoming player cover is on screen.
-  const pixels = source
-    ? cover?.src === source
-      ? cover.pixels
-      : undefined
-    : null;
+  const palette = useContext(PlayerPaletteContext);
 
   useLayoutEffect(() => positionFade(layer.current!), [track.track_id]);
   useEffect(() => {
@@ -190,8 +184,8 @@ export default function PlayerMesh({
 
   useEffect(() => {
     const host = layer.current!;
-    if (pixels === undefined) return;
-    const { mesh: target, control } = coverPalette(pixels, dark);
+    if (!palette) return;
+    const { mesh: target, control } = palette;
     // Share the target once per cover. CSS handles the controls' transition
     // without invalidating the whole sheet on each mesh frame.
     const [mid, shadow] = target;
@@ -210,7 +204,7 @@ export default function PlayerMesh({
         host.style.backgroundImage = `linear-gradient(152deg,${stops.join(",")})`;
       }
     });
-  }, [pixels, dark, reduced]);
+  }, [palette, dark, reduced]);
 
   return <div ref={layer} aria-hidden="true" className="player-backdrop" />;
 }

@@ -4294,6 +4294,29 @@ button.profile-track-select::after {
   }
 }
 
+/* Resolve the cover colour in each preview's own theme as well as the app. */
+:root[data-highlight="dynamic"]:not(.dark),
+:root[data-highlight="dynamic"] .appearance-preview-pane[data-mode="light"] {
+  --primary: var(--cover-light, #6c4dc7);
+}
+:root[data-highlight="dynamic"].dark,
+:root[data-highlight="dynamic"] .appearance-preview-pane[data-mode="dark"] {
+  --primary: var(--cover-dark, #a38aef);
+}
+:root[data-highlight="dynamic"],
+:root[data-highlight="dynamic"] .appearance-preview-pane {
+  --highlight-solid: var(--primary);
+  --secondary: color-mix(in oklab, var(--primary) 14%, var(--background));
+  --secondary-hover: color-mix(in oklab, var(--primary) 24%, var(--background));
+  --accent: color-mix(in oklab, var(--primary) 10%, var(--background));
+}
+:root:not(.dark) .highlight-dynamic {
+  color: var(--cover-light, #6c4dc7);
+}
+:root.dark .highlight-dynamic {
+  color: var(--cover-dark, #a38aef);
+}
+
 /* Preserve the original Violet palette; other highlights use Tailwind colours. */
 :root[data-highlight="violet"]:not(.dark),
 :root[data-highlight="violet"] .appearance-preview-pane[data-mode="light"] {
@@ -4477,13 +4500,15 @@ button.profile-track-select::after {
 :root.dark .highlight-amber {
   color: var(--color-amber-400);
 }
+.highlight-choices {
+  grid-template-columns: minmax(110px, 1fr) repeat(5, minmax(0, 1fr));
+}
 .highlight-choices .highlight-choice {
   gap: 6px;
 }
 @media (max-width: 600px) {
-  .highlight-choices .highlight-choice {
-    height: auto;
-    flex-direction: column;
+  .highlight-choices {
+    grid-template-columns: minmax(96px, 1fr) repeat(2, minmax(0, 1fr));
     gap: 4px;
   }
 }

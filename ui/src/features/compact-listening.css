@@ -412,7 +412,7 @@
   }
 
   #sheet-embed .playback-slider {
-    --thumb-size: 16px;
+    --thumb-size: 12px;
     height: 44px;
   }
   #sheet-embed :is(.elapsed, .duration) {
@@ -423,7 +423,7 @@
   }
 
   /* These tones come from the same cover as the mesh. Keep the unplayed
-     rail quiet and use the inverse surface for the icon and thumb rim. */
+     rail quiet and use the inverse surface for the play icon. */
   #sheet-embed .audio-player {
     gap: 4px;
     --record-colour: var(--sleeve-accent, var(--foreground));
@@ -445,9 +445,7 @@
     opacity: 1;
     width: var(--thumb-size);
     height: var(--thumb-size);
-    border: 2px solid var(--background);
-    box-shadow: 0 0 0 1px
-      color-mix(in srgb, var(--record-colour) 55%, transparent);
+    box-shadow: none;
   }
   #sheet-embed .playback-slider [data-slot="slider-thumb"]:focus-visible {
     outline: 2px solid var(--record-colour);
@@ -455,7 +453,6 @@
   }
   #sheet-embed .playback-slider [data-slot="slider-track"] {
     overflow: visible;
-    height: 5px;
     background: color-mix(in srgb, var(--record-colour) 29%, var(--background));
   }
   #sheet-embed .playback-slider [data-slot="slider-range"] {

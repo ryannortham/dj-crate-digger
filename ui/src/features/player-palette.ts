@@ -1,16 +1,18 @@
-import {
-  getShaderColorFromString,
-  type MeshGradientUniforms,
-} from "@paper-design/shaders";
+import type { MeshGradientUniforms } from "@paper-design/shaders";
 
 type Palette = MeshGradientUniforms["u_colors"];
-export const preset = ["#626262", "#414141", "#858585", "#b5b5b5"].map(
-  getShaderColorFromString,
-);
 
-const lightPreset = ["#c4c4c4", "#969696", "#dcdcdc", "#efefef"].map(
-  getShaderColorFromString,
-);
+// The app can use the palette without loading the mobile WebGL renderer.
+function grey(value: number): Palette[number] {
+  const channel = value / 255;
+  return [channel, channel, channel, 1];
+}
+export const preset = [0x62, 0x41, 0x85, 0xb5].map(grey);
+const lightPreset = [0xc4, 0x96, 0xdc, 0xef].map(grey);
+
+export function rgb([r, g, b]: Palette[number]) {
+  return `rgb(${r * 255} ${g * 255} ${b * 255})`;
+}
 
 type Hue = { degrees: number; chroma: number; count: number };
 
@@ -99,14 +101,11 @@ function strongest(bins: Hue[], minimum: number, main?: Hue) {
   return best;
 }
 
-export function coverPalette(
-  pixels: Uint8ClampedArray | null,
-  dark: boolean,
-): { mesh: Palette; control: Palette[number] } {
-  const controlTone = (hue?: Hue) => tone(hue, dark ? 0.66 : 0.53, 0.23);
+export function coverPalette(pixels: Uint8ClampedArray | null, dark: boolean) {
   const fallback = () => ({
     mesh: dark ? preset : lightPreset,
-    control: controlTone(),
+    control: tone(undefined, dark ? 0.66 : 0.53, 0.23),
+    highlights: null,
   });
   if (!pixels?.length) return fallback();
   const { bins, opaque, neutral, brightness } = histogram(pixels);
@@ -135,7 +134,11 @@ export function coverPalette(
   );
   // Keep the sampled accent's chroma. Set lightness against the transport
   // surface before gamut mapping, including for single-colour sleeves.
-  const control = controlTone(accent ?? main);
+  const highlights = {
+    dark: tone(accent ?? main, 0.66, 0.23),
+    light: tone(accent ?? main, 0.53, 0.23),
+  };
+  const control = dark ? highlights.dark : highlights.light;
   // With the mesh anchored at the sleeve, the last point leads about 15%
   // of the exposed background over a minute at typical phone sizes.
   const mesh: Palette = [
@@ -146,7 +149,7 @@ export function coverPalette(
       ? tone(accent, dark ? 0.66 : 0.59, 0.23)
       : tone(main, shadow + (highlight - shadow) * 0.75, 0.19),
   ];
-  return { mesh, control };
+  return { mesh, control, highlights };
 }
 
 function lightnessRange(dark: boolean, main: Hue | undefined, paper: number) {

@@ -1,6 +1,5 @@
 import {
   useLayoutEffect,
-  useState,
   ViewTransition,
   useCallback,
   useRef,
@@ -8,7 +7,6 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronDown, ChevronLeft } from "lucide-react";
-import { PlayerCoverContext, type PlayerCover } from "@/components/artwork";
 import { ScreenBrandMark } from "@/components/brand-mark";
 import {
   Sheet,
@@ -125,7 +123,6 @@ function PlayerSheet({
   children: ReactNode;
 }) {
   const { modal, from, genreTrack } = navigation;
-  const [cover, setCover] = useState<PlayerCover | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const focusSheet = useCallback(() => {
     const root = dialog.current;
@@ -176,7 +173,7 @@ function PlayerSheet({
         data-player-page={genreTrack ? "genre" : "player"}
         showCloseButton={false}
       >
-        {!genreTrack && track && <PlayerBackdrop track={track} cover={cover} />}
+        {!genreTrack && track && <PlayerBackdrop track={track} />}
         <PlayerHeader page={genreTrack ? "genre" : "player"} />
         <SheetDescription className="sr-only">
           {genreTrack
@@ -187,7 +184,7 @@ function PlayerSheet({
           <GenreSelection key={genreTrack} trackId={genreTrack} />
         ) : (
           <>
-            <PlayerCoverContext value={setCover}>{children}</PlayerCoverContext>
+            {children}
             <ToastContainer />
           </>
         )}

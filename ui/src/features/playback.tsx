@@ -34,7 +34,8 @@ import { ReviewActions, type LibraryState } from "./library";
 import { ProviderIcon } from "@/components/provider-icon";
 import { PlaybackIcon, Transport } from "@/components/transport";
 import { MiniPlayer } from "@/components/mini-player";
-import { Cover, type PlayerCover } from "@/components/artwork";
+import { Cover } from "@/components/artwork";
+import { PlayerPaletteProvider } from "./player-colours";
 import { dateLabel } from "@/lib/format";
 import {
   readPlaybackSession,
@@ -673,23 +674,12 @@ const Mesh = lazy(() =>
   import("./player-backdrop").catch(() => ({ default: () => <></> })),
 );
 
-export function PlayerBackdrop({
-  track,
-  cover,
-}: {
-  track: Track;
-  cover: PlayerCover | null;
-}) {
+export function PlayerBackdrop({ track }: { track: Track }) {
   const playback = useContext(PlaybackContext);
   if (!playback) return null;
   return (
     <Suspense fallback={null}>
-      <Mesh
-        track={track}
-        playing={playback.animating}
-        cover={cover}
-        audio={playback.audio}
-      />
+      <Mesh track={track} playing={playback.animating} audio={playback.audio} />
     </Suspense>
   );
 }
@@ -949,7 +939,9 @@ export function PlaybackProvider({
       />
       <PlayingProviderContext value={playback.source}>
         <RowPlaybackContext value={rowPlayback}>
-          <TrackSteps value={steps}>{children}</TrackSteps>
+          <PlayerPaletteProvider track={track}>
+            <TrackSteps value={steps}>{children}</TrackSteps>
+          </PlayerPaletteProvider>
         </RowPlaybackContext>
       </PlayingProviderContext>
     </PlaybackContext>

@@ -2128,7 +2128,12 @@ def test_appearance_follows_system_and_preserves_choice(app_page):
     expect(app_page.get_by_role("radiogroup")).to_have_count(2)
     assert abs(appearance.bounding_box()["width"] - discovery_width) < 1
     highlights = app_page.get_by_role("radiogroup", name="Accent colour", exact=True)
-    expect(highlights.get_by_role("radio", name="Violet", exact=True)).to_be_checked()
+    dynamic = highlights.get_by_role("radio").first
+    expect(dynamic).to_have_accessible_name("Dynamic")
+    expect(dynamic).to_be_checked()
+    expect(appearance.locator('[data-mode="dark"] .preview-brand').first).to_have_css(
+        "background-color", "rgb(163, 138, 239)"
+    )
     colours = {
         "Violet": ("rgb(163, 138, 239)", "rgb(108, 77, 199)"),
         "Lime": ("oklch(0.841 0.238 128.85)", "oklch(0.532 0.157 131.589)"),
@@ -2191,10 +2196,10 @@ def test_appearance_follows_system_and_preserves_choice(app_page):
     amber = highlights.get_by_role("radio", name="Amber", exact=True)
     amber.focus()
     amber.press("ArrowRight")
-    violet = highlights.get_by_role("radio", name="Violet", exact=True)
-    expect(violet).to_be_focused()
-    violet.press("Space")
-    expect(violet).to_be_checked()
+    expect(dynamic).to_be_focused()
+    dynamic.press("Space")
+    expect(dynamic).to_be_checked()
+    expect(app_page.locator("html")).to_have_attribute("data-highlight", "dynamic")
     expect(appearance.get_by_role("radio", name="System", exact=True)).to_be_checked()
     app_page.emulate_media(color_scheme="light")
     expect(app_page.locator("html")).not_to_have_class("dark")

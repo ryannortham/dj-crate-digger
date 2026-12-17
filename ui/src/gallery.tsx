@@ -323,7 +323,7 @@ function Gallery() {
       new URLSearchParams(location.search).get("theme") !== "light",
     );
     document.documentElement.dataset.highlight =
-      new URLSearchParams(location.search).get("accent") ?? "violet";
+      new URLSearchParams(location.search).get("accent") ?? highlights[0];
     document.body.style.overflow = "auto";
   }, []);
   if (sample) return <Samples />;

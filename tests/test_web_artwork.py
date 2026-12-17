@@ -96,6 +96,8 @@ def _check_sheet_palette(page, *, grey):
         );
         const colours = [...controls].map(el => getComputedStyle(el).backgroundColor);
         if (colours.length !== 3 || new Set(colours).size !== 1) return false;
+        const brand = document.querySelector('.brand-logo');
+        if (!brand || getComputedStyle(brand).color !== colours[0]) return false;
         const stops = (style || '').match(/rgb\([^)]+\)/g);
         if (stops?.length !== 4) return false;
         const channels = colour => colour.match(/[\d.]+/g).map(Number);
@@ -114,7 +116,7 @@ def _check_artwork_bounds(page, width, url, sets):
 
     def image_route(route):
         requests.append(route.request.url)
-        if route.request.url.endswith("320x320.jpg"):
+        if route.request.url.split("?")[0].endswith("320x320.jpg"):
             route.abort()
         else:
             colour = "#808182" if width == 1440 else "#1360ed"
@@ -138,7 +140,8 @@ def _check_artwork_bounds(page, width, url, sets):
     expect(page.locator(".row-cover img")).to_have_attribute(
         "src", url.replace("320x320", "160x160")
     )
-    assert set(requests) == {url, url.replace("320x320", "160x160")}
+    small = url.replace("320x320", "160x160")
+    assert {url, small} <= set(requests)
     expect(page.locator("#playing strong")).to_have_text("Discovery")
     bar = page.locator(".mobile-mini" if width <= 850 else ".player")
     expect(bar).to_have_css("background-image", "none")
@@ -147,6 +150,14 @@ def _check_artwork_bounds(page, width, url, sets):
         for image in (bar.locator(".player-cover img"), page.locator(".row-cover img")):
             expect(image).to_have_attribute("crossorigin", "anonymous")
     expect(page.locator(".player-backdrop")).to_have_count(0)
+    # Both the desktop and the mini player colour the workspace before the sheet opens.
+    page.wait_for_function("""() => {
+        const root = getComputedStyle(document.documentElement);
+        const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+        const accent = root.getPropertyValue('--cover-' + theme);
+        return accent && root.getPropertyValue('--primary') === accent;
+    }""")
+    assert set(requests) <= {url, small, url + "?palette=1", small + "?palette=1"}
     row = page.locator(".track-row .row-cover")
     expected_width = 56 if width <= 850 else 48
     artwork = row.bounding_box()
@@ -235,6 +246,9 @@ def _check_artwork_bounds(page, width, url, sets):
     page.reload()
     expect(page.locator("#playing strong")).to_have_text("Discovery")
     expect(row.locator("img")).to_have_count(0)
+    expect(page.locator(".brand-logo").first).to_have_css(
+        "color", "rgb(163, 138, 239)" if width <= 850 else "rgb(108, 77, 199)"
+    )
     assert row.bounding_box()["width"] == expected_width
     if width <= 850:
         page.locator(".mini-identity").click()
