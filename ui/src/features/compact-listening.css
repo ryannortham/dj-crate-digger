@@ -511,7 +511,6 @@
         height: min(8px, var(--span) / 10);
         background-color: var(--sleeve-primary, var(--record-colour));
         animation-duration: calc(5 * var(--motion-progress));
-        animation-direction: reverse;
       }
     }
     #sheet-embed

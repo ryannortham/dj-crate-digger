@@ -564,18 +564,23 @@ def check_wave_crests(page, played):
     }
 
     def frame(phase):
-        played.evaluate(
+        offsets = played.evaluate(
             """(el, phase) => {
             for (const wave of el.getAnimations({subtree: true})) {
                 if (wave.animationName !== 'sleeve-wave') continue;
                 wave.currentTime = wave.effect.getTiming().duration * phase;
             }
+            return ['::before', '::after'].map(part =>
+                parseFloat(getComputedStyle(el, part).maskPosition));
         }""",
             phase,
         )
-        return page.screenshot(clip=clip)
+        return offsets, page.screenshot(clip=clip)
 
-    assert frame(0) != frame(0.5), "The wave above the played range is flat"
+    start, first = frame(0.25)
+    end, second = frame(0.75)
+    assert all(b > a for a, b in zip(start, end, strict=True)), "Both waves must move right"
+    assert first != second, "The wave above the played range is flat"
 
 
 def check_mobile_playback_icons(page):
