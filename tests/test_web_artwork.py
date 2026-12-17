@@ -2,7 +2,7 @@
 
 from playwright.sync_api import expect
 from test_web_browser import open_app
-from test_web_playback import check_phone_transport, local_audio
+from test_web_playback import check_phone_transport, local_audio, use_css_player_backdrop
 
 
 def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page):
@@ -50,12 +50,7 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page):
 
     # Exercise the real colour extraction through the CSS fallback, even on
     # workers with WebGL. The visible player cover retries a smaller size.
-    page.add_init_script("""(() => {
-        const get = HTMLCanvasElement.prototype.getContext;
-        HTMLCanvasElement.prototype.getContext = function(type, ...args) {
-            return type === 'webgl2' ? null : get.call(this, type, ...args);
-        };
-    })()""")
+    use_css_player_backdrop(page)
     for width, theme in [(390, "dark"), (1440, "light")]:
         page.set_viewport_size({"width": width, "height": 900})
         page.emulate_media(color_scheme=theme)

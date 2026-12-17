@@ -88,6 +88,16 @@ def local_audio(page, source=None, *, durations=None):
     return calls
 
 
+def use_css_player_backdrop(page):
+    """Use the real CSS fallback so software WebGL doesn't slow control and artwork checks."""
+    page.add_init_script("""(() => {
+        const get = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+            return type === 'webgl2' ? null : get.call(this, type, ...args);
+        };
+    })()""")
+
+
 def check_phone_transport(page, action="Play"):
     expect(
         page.locator('[aria-label="Mute"], [aria-label="Unmute"], .volume-control')
@@ -480,6 +490,7 @@ def check_seek_hover(page):
 
 def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     page = browser_page
+    use_css_player_backdrop(page)
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     calls = local_audio(page)
@@ -627,7 +638,6 @@ def check_mobile_playback_icons(page):
     check_phone_transport(page, "Loading…")
     expect(full).to_have_css("opacity", "1")
     sheet_seek = page.locator("#sheet-embed .playback-slider").first
-    settle(sheet_seek)
     seek_box = sheet_seek.bounding_box()
     page.emulate_media(reduced_motion="reduce")
     expect(full.locator("svg")).to_have_css("animation-name", "none")
@@ -670,7 +680,6 @@ def check_mobile_playback_icons(page):
     sheet_seek.click(position={"x": seek_box["width"] * 0.7, "y": 22})
     page.wait_for_function("document.querySelector('audio').currentTime > 50")
     assert wave_heights() == [11, 8, 6]
-    settle(sheet_seek)
     check_wave_crests(page, played)
     full.click()
     check_icon(full, "play")
