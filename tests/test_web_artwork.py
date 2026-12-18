@@ -188,6 +188,20 @@ def _check_artwork_bounds(page, width, url, sets):
         expect(cover).to_have_attribute("data-artwork", "ready")
         backdrop = page.locator(".now-playing-sheet .player-backdrop")
         _check_sheet_palette(page, grey=False)
+        # A fixed accent replaces the pink controls but keeps the cover colours.
+        gradient = backdrop.evaluate("el => el.style.backgroundImage")
+        page.evaluate("document.documentElement.dataset.highlight = 'violet'")
+        for selector in (
+            "[data-playback-toggle]",
+            "[data-slot=slider-range]",
+            "[data-slot=slider-thumb]",
+        ):
+            expect(page.locator(f"#sheet-embed {selector}")).to_have_css(
+                "background-color", "rgb(163, 138, 239)"
+            )
+        assert backdrop.evaluate("el => el.style.backgroundImage") == gradient
+        page.evaluate("document.documentElement.dataset.highlight = 'dynamic'")
+        _check_sheet_palette(page, grey=False)
         expect(cover.locator("img")).to_have_attribute(
             "src", url.replace("320x320", "160x160") + "?palette=1"
         )

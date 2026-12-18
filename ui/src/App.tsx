@@ -414,9 +414,6 @@ function Appearance({
             );
           })}
         </ChoiceGroup>
-        <p className="text-sm text-muted-foreground">
-          Dynamic matches the cover art. Without it, the accent is Violet.
-        </p>
       </MobilePanel>
       {keepAwake !== undefined && (
         <MobilePanel variant="list">

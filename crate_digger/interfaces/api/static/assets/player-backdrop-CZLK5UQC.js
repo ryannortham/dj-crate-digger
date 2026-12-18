@@ -1,4 +1,4 @@
-import{a as e}from"./rolldown-runtime-BWaJ3C7D.js";import{i as t,n}from"./react-3ioxnhAZ.js";import{P as r,c as i,l as a,s as o,u as s}from"./index-BJKcLge7.js";import{nt as c}from"./auth-Cjcsr0GS.js";var l=`#version 300 es
+import{a as e}from"./rolldown-runtime-BWaJ3C7D.js";import{i as t,n}from"./react-3ioxnhAZ.js";import{P as r,c as i,l as a,s as o,u as s}from"./index-BWl2ermS.js";import{nt as c}from"./auth-Cjcsr0GS.js";var l=`#version 300 es
 precision mediump float;
 
 layout(location = 0) in vec4 a_position;

@@ -493,18 +493,15 @@
     text-align: right;
   }
 
-  /* These tones come from the same cover as the mesh. Keep the unplayed
-     rail quiet and use the inverse surface for the play icon. */
   #sheet-embed .audio-player {
     gap: 4px;
-    --record-colour: var(--sleeve-accent, var(--foreground));
   }
   #sheet-embed .transport [data-playback-toggle],
   #sheet-embed .playback-slider [data-slot="slider-range"],
   #sheet-embed
     .playback-slider:not([data-disabled])
     [data-slot="slider-thumb"] {
-    background: var(--record-colour);
+    background: var(--primary);
     transition: background-color var(--motion-palette) var(--ease-standard);
   }
   #sheet-embed .transport [data-playback-toggle] {
@@ -519,12 +516,12 @@
     box-shadow: none;
   }
   #sheet-embed .playback-slider [data-slot="slider-thumb"]:focus-visible {
-    outline: 2px solid var(--record-colour);
+    outline: 2px solid var(--primary);
     outline-offset: 3px;
   }
   #sheet-embed .playback-slider [data-slot="slider-track"] {
     overflow: visible;
-    background: color-mix(in srgb, var(--record-colour) 29%, var(--background));
+    background: color-mix(in srgb, var(--primary) 29%, var(--background));
   }
   #sheet-embed .playback-slider [data-slot="slider-range"] {
     border-radius: inherit;
@@ -532,6 +529,8 @@
 
   @media (prefers-reduced-motion: no-preference) {
     #sheet-embed .playback-slider:not([data-disabled]) {
+      /* The waves follow the sleeve even with a fixed app accent. */
+      --wave-colour: var(--sleeve-accent, var(--foreground));
       [data-slot="slider-track"] {
         container-type: inline-size;
       }
@@ -553,7 +552,7 @@
         /* Keep the first 4px flat, then grow over the next 60px of rail. */
         --span: clamp(0px, var(--played) - 4px, 60px);
         height: calc(var(--span) * 13.2 / 60);
-        background-color: var(--record-colour);
+        background-color: var(--wave-colour);
         /* Pin the ends and trim half the SVG's 10% headroom to hide
            a mask seam at fractional pixel heights. Keep the same slopes
            as the diagonal masks over the outer quarters of the span. */
@@ -580,7 +579,7 @@
       [data-slot="slider-range"]::after {
         --period: 76px;
         height: calc(var(--span) * 9.6 / 60);
-        background-color: var(--sleeve-primary, var(--record-colour));
+        background-color: var(--sleeve-primary, var(--wave-colour));
         animation-duration: calc(5 * var(--motion-progress));
       }
       [data-slot="slider-track"]::after {
@@ -588,7 +587,7 @@
         height: calc(var(--span) * 7.2 / 60);
         background-color: color-mix(
           in srgb,
-          var(--record-colour) 30%,
+          var(--wave-colour) 30%,
           var(--foreground)
         );
         animation-duration: calc(6 * var(--motion-progress));
