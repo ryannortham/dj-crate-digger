@@ -653,12 +653,12 @@
   }
 
   @media (orientation: portrait) {
+    #sheet-embed .review-actions[data-labelled] button {
+      min-height: calc(var(--touch-target) + var(--item-inset));
+    }
+
     #sheet-embed .player-tools .review-actions {
       margin-block-end: var(--item-gap);
-
-      & button {
-        min-height: calc(var(--touch-target) + var(--item-inset));
-      }
     }
   }
 
@@ -1202,30 +1202,27 @@
 }
 
 [data-player-scroll] {
-  scroll-snap-type: y mandatory;
   overscroll-behavior-y: contain;
   overflow-anchor: none;
   &::before {
     display: block;
     content: "";
-    height: var(--player-snap);
-    scroll-snap-align: start;
+    height: var(--player-pull-space);
   }
   & > div {
     min-height: 100%;
-    scroll-snap-align: start;
   }
   /* Pin the list at its top for capture. The shared player transition
-     supplies all motion through the snap area, including on fast flings. */
+     supplies all motion through the pull area, including on fast flings. */
   .player-scroll-content {
     animation: pin-player-list linear both;
     animation-timeline: scroll(nearest block);
-    animation-range: 0px var(--player-snap);
+    animation-range: 0px var(--player-pull-space);
   }
 }
 @keyframes pin-player-list {
   from {
-    translate: 0 calc(-1 * var(--player-snap));
+    translate: 0 calc(-1 * var(--player-pull-space));
   }
   to {
     translate: 0 0;

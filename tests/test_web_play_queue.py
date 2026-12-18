@@ -135,6 +135,12 @@ def pull_player(page, start, end, *, cancel=False):
             arg=direction,
         )
         progress.append(frame.json_value())
+        # The review strip should only move, never resize between the two screens.
+        assert (
+            page.evaluate("""getComputedStyle(document.documentElement,
+            '::view-transition-group(player-reviews)').height""")
+            == "52px"
+        )
         if origin == "player":
             # These early frames still show the full seek bar. A second one
             # inside the compact header would be visible behind the controls.
@@ -246,10 +252,10 @@ def check_player_gestures(page, player, details):
     player.get_by_role("button", name="Pause", exact=True).tap()
     pull_player(page, (210, 300), (210, 145), cancel=True)
     expect(player).to_be_visible()
-    pull_player(page, (210, 300), (210, 145))
+    pull_player(page, (210, 300), (210, 220))
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
     # Pull from the identity, leaving the seek bar to handle scrubbing.
-    pull_player(page, (130, 92), (130, 252))
+    pull_player(page, (130, 92), (130, 172))
     expect(player).to_be_visible()
     page.evaluate("document.documentElement.style.removeProperty('--motion-player')")
     page.emulate_media(reduced_motion="reduce")
@@ -280,7 +286,9 @@ def check_player_gestures(page, player, details):
                 const body = document.getAnimations().find(a => a.animationName === 'player-rise');
                 const list = window.list;
                 const distance = list.firstElementChild.offsetTop;
-                const progress = 1 - list.scrollTop / distance;
+                const travel = parseFloat(getComputedStyle(document.documentElement)
+                    .getPropertyValue("--player-travel"));
+                const progress = (distance - list.scrollTop) / travel;
                 if (body?.playState === 'paused' && list.isConnected && progress > previous
                     && Math.abs(body.effect.getComputedTiming().progress - (1 - progress)) < .01)
                     return progress;
@@ -288,20 +296,31 @@ def check_player_gestures(page, player, details):
             arg=progress[-1] if progress else 0,
         )
         progress.append(frame.json_value())
-        assert page.evaluate("history.state.player.page") == "details"
+        # The details list must move the same distance as the review strip,
+        # even when the first scroll event has already moved it down the screen.
+        assert page.evaluate("""() => {
+            const reviews = '::view-transition-group(player-reviews)';
+            const group = document.getAnimations().find(a => a.effect.pseudoElement === reviews);
+            const start = new DOMMatrix(group.effect.getKeyframes()[0].transform).m42;
+            const y = pseudo => new DOMMatrix(getComputedStyle(document.documentElement,
+                pseudo).transform).m42;
+            return history.state.player.page === 'details' &&
+                Math.abs(y(reviews) - start - y('::view-transition-old(player-body)')) < 1;
+        }""")
 
     swipe(page, (200, 310), (200, 460), on_move=held, cancel=True)
     page.wait_for_function("!document.activeViewTransition")
     expect(viewport).to_have_js_property("scrollTop", 0)
     assert viewport.evaluate("el => el === window.list")
     viewport.evaluate("el => el.scrollTop = 30")
-    swipe(page, (200, 310), (200, 740))
+    # The first 30px take the list to the top. The next 80px switch screens.
+    swipe(page, (200, 310), (200, 420))
     page.wait_for_function("history.state.player.page === 'player'")
     expect(player).to_be_visible()
     page.emulate_media(reduced_motion="reduce")
     player.locator(".player-skip").tap()
     expect(details).to_be_visible()
-    swipe(page, (210, 30), (210, 170))
+    swipe(page, (210, 30), (210, 110))
     expect(player).to_be_visible()
 
 

@@ -2,11 +2,18 @@ import { flushSync } from "react-dom";
 
 function playerPositions() {
   // The opening sheet can still have its entrance offset during capture.
-  const top =
+  let top =
     document
       .querySelector("#inspector #sheet-embed")
       ?.closest("[data-player-page]")
       ?.getBoundingClientRect().top ?? 0;
+  // A scroll event can arrive before the pin animation catches up. Measure
+  // from the pinned list position that the view transition will capture.
+  const viewport = document.querySelector("#inspector [data-player-scroll]");
+  const list = viewport?.querySelector(".player-scroll-content");
+  if (viewport && list)
+    top +=
+      list.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
   const centre = (selector: string) => {
     const rect = document
       .querySelector("#inspector #sheet-embed " + selector)
@@ -33,7 +40,7 @@ export function playerPull(cancel: () => void) {
   let progress = 0;
   let drag: number | undefined;
   let travel = 0;
-  let released: boolean | undefined;
+  let released: { commit: boolean; velocity: number } | undefined;
   let animations: Animation[] = [];
   let frame = 0;
   let active: ViewTransition | undefined;
@@ -45,12 +52,13 @@ export function playerPull(cancel: () => void) {
       animation.currentTime = progress * duration;
   }
 
-  function release(commit: boolean) {
-    released = commit;
+  function release(commit: boolean, velocity = 0) {
+    released = { commit, velocity };
     if (!active) return;
     const start = progress;
     const remaining = Number(commit) - start;
-    const time = duration * Math.sqrt(Math.abs(remaining));
+    const speed = 1 + Math.min(1, Math.abs(velocity));
+    const time = (duration * Math.sqrt(Math.abs(remaining))) / speed;
     const at = performance.now();
     function settle(now: number) {
       const t = time ? Math.min(1, Math.max(0, (now - at) / time)) : 1;
@@ -100,7 +108,7 @@ export function playerPull(cancel: () => void) {
         for (const animation of animations) animation.pause();
         if (drag === undefined) seek(progress);
         else move(drag);
-        if (released !== undefined) release(released);
+        if (released) release(released.commit, released.velocity);
       },
       () => {}, // The browser can skip capture during an interrupted navigation.
     );
@@ -113,7 +121,7 @@ export function playerPull(cancel: () => void) {
       controls.forEach((name) =>
         style.removeProperty("--player-" + name + "-shift"),
       );
-      if (!released) {
+      if (!released?.commit) {
         flushSync(cancel);
         // The scrub already restored the player. Finish the Radix sheet's
         // entrance before the library underneath can flash through.
@@ -131,5 +139,5 @@ export function playerPull(cancel: () => void) {
     // In landscape the two play buttons can be very close.
     seek(distance / Math.max(travel, Math.min(window.innerHeight * 0.4, 360)));
   }
-  return { move, seek, release, capture };
+  return { move, release, capture };
 }

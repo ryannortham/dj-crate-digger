@@ -20,7 +20,7 @@ export function usePlayerGestures(
   const wheel = useRef({ at: -Infinity, amount: 0, eligible: false });
   const scroll = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => scroll.current?.abort(), [trackId]);
-  const onTouchStart = useSwipe((view, target) => {
+  const onTouchStart = useSwipe((view, target, event) => {
     scroll.current?.abort();
     if (
       !trackId ||
@@ -36,7 +36,7 @@ export function usePlayerGestures(
       "onscrollend" in view &&
       CSS.supports("animation-timeline: scroll()")
     ) {
-      scroll.current = scrollToPlayer(view, beginPull, vertical);
+      scroll.current = scrollToPlayer(view, event, beginPull, vertical);
       return;
     }
     const pull = handle || boundary(view, details) ? vertical : undefined;
@@ -46,13 +46,12 @@ export function usePlayerGestures(
     let preview: ReturnType<typeof beginPull>;
     const accept =
       pull &&
-      (() => {
-        preview?.release(true);
+      ((velocity: number) => {
+        preview?.release(true, velocity);
         preview = undefined;
         pull();
       });
     return {
-      threshold: view.matches(".inspector-bar") ? 72 : undefined,
       directions: {
         left: horizontal ? next : undefined,
         right: horizontal ? previous : undefined,
@@ -82,8 +81,8 @@ export function usePlayerGestures(
           preview?.move(details ? distance : -distance);
         }
       },
-      reset() {
-        preview?.release(false);
+      reset(velocity) {
+        preview?.release(false, velocity);
         view.removeAttribute("data-dragging");
         view.style.removeProperty("--cover-drag");
         view.style.removeProperty("--track-drag-opacity");
