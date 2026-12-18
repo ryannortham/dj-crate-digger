@@ -31,8 +31,9 @@ performance.getEntriesByName("crate-digger:playback-start").at(-1)
 event. This includes waiting for audio to become playable. Hardware output latency,
 mute and silence in the recording are outside this measurement. The entry's `detail`
 includes the provider and whether the player started cold, reused preparation, used
-preloaded media or resumed an open session. The three intervals are `prepareMs` through
-source selection, `openMs` through player setup, and `bufferMs` from setup to playback.
+preloaded media, read the device cache (`cached`) or resumed an open session. The three
+intervals are `prepareMs` through source selection, `openMs` through player setup, and
+`bufferMs` from setup to playback.
 They include any retries. A continuous handoff or rebuffer does not start a new timer.
 The entry stays in the current page, without track names, media URLs or server telemetry.
 
@@ -78,8 +79,31 @@ previous track in memory. A file opened through Media Source Extensions can repl
 its buffered start and continue the same download. Larger files fall back to a
 fresh stream. HLS reuses its buffered prefix and requests missing segments on
 activation. Native playback can reuse a preloaded file, but the browser owns
-the bytes of a directly opened URL. Decoded media can still be evicted under
-buffer pressure, so seeking may require reopening the stream.
+the bytes of a directly opened URL. The seek slider previews movement and seeks on release.
+Forward seeks wait for the current stream to catch up. If the browser evicts earlier frames,
+the player rebuilds the timeline from the encoded buffer where available. A seek outside
+retained audio can still require streaming.
+
+## Mobile playback cache
+
+On secure mobile pages the player requests a cache key during the normal authenticated
+preparation POST. The server derives it from the instance key, track, matched recording,
+provider credential fingerprint, mode, format and codec. A change to any of these means a
+miss. An in-memory preload can still be claimed without a second POST. A skip during a
+bounded file preload can start reading the same response before the file finishes.
+
+IndexedDB holds encrypted complete files and complete supported AAC HLS recordings up to
+32 MiB each. Stored HLS contains audio parts and timing information only. The player keeps
+keys in memory and checks the authenticated ciphertext before playback. Native URL playback,
+managed players, partial audio, files without a known size and oversized files can still
+require another transfer. Fast skips can leave an incomplete recording.
+
+The player automatically limits storage to 256 MiB per origin and evicts the least
+recently used entries first. The browser may reclaim space under storage pressure.
+A blocked database, missing entry, decryption failure or quota error falls back to normal
+streaming. Sign-out and detected session expiry clear the device cache.
+
+## Fallbacks
 
 A standalone engine or an unsupported format change can replace the browser's
 underlying player. A managed SDK may also require a user gesture. Continuous

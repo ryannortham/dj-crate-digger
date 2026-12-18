@@ -33,6 +33,7 @@ class PlaybackResponse:
     attribution: dict[str, str] = field(default_factory=dict)
     complete: Callable[[], bool] | None = field(default=None, repr=False)
     codec: str | None = None
+    cache_identity: tuple[str, str] | None = field(default=None, repr=False)
 
 
 class PlaybackSource:

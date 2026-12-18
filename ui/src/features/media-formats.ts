@@ -1,11 +1,20 @@
 import type { Recording, TimelineInput } from "./audio-timeline";
-import { hlsSegments, type HlsMedia } from "./playback-preload";
+import type { DeviceCache } from "./playback-cache";
+import {
+  MAX_AUDIO_BYTES,
+  readAudioFile,
+  hlsSegments,
+  type HlsMedia,
+} from "./playback-preload";
 
 const aac = 'audio/mp4; codecs="mp4a.40.2"';
 
+type FileSource =
+  Blob | { url: string; response?: Response; device?: DeviceCache };
+
 export function fileInput(
   codec: string | undefined,
-  source: string | Blob,
+  source: FileSource,
 ): TimelineInput | undefined {
   if (codec === "mp4a.40.2")
     return {
@@ -36,7 +45,10 @@ export function fileInput(
 
 // Use only audio-only AAC. Unknown containers (including MPEG-TS) retain
 // normal HLS playback without feeding unrecognised bytes to the live buffer.
-export function hlsInput(media?: HlsMedia): TimelineInput | undefined {
+export function hlsInput(
+  media?: HlsMedia,
+  device?: DeviceCache,
+): TimelineInput | undefined {
   if (!media) return;
   const first = new Uint8Array(media.parts[0]);
   if (media.init) {
@@ -50,9 +62,14 @@ export function hlsInput(media?: HlsMedia): TimelineInput | undefined {
   } else if (first[0] !== 0xff || (first[1] & 0xf6) !== 0xf0) return;
   return {
     mime: media.init ? aac : "audio/aac",
-    parts(signal, recording, activate) {
+    async *parts(signal, recording, activate) {
       recording.duration = media.duration;
-      return hlsSegments(media, signal, activate);
+      yield* hlsSegments(media, signal, activate);
+      if (
+        media.segments.length &&
+        media.parts.length === media.segments.length + Number(media.init)
+      )
+        device?.write({ hls: media });
     },
   };
 }
@@ -60,7 +77,7 @@ export function hlsInput(media?: HlsMedia): TimelineInput | undefined {
 // Convert progressive MP4 to fragments without decoding or re-encoding AAC.
 // Deliver the first seconds while the rest of the recording downloads.
 async function* fragments(
-  source: string | Blob,
+  source: FileSource,
   signal: AbortSignal,
   recording: Recording,
 ) {
@@ -110,10 +127,10 @@ async function* fragments(
         !attempted &&
         !file.moovStartFound &&
         next > offset &&
-        typeof source === "string"
+        !(source instanceof Blob)
       ) {
         attempted = true;
-        const tail = await readIndex(source, next, size, signal);
+        const tail = await readIndex(source.url, next, size, signal);
         if (tail) {
           file.appendBuffer(MP4BoxBuffer.fromArrayBuffer(tail, next));
           end = next;
@@ -132,19 +149,34 @@ async function* fragments(
   }
 }
 
-async function readStream(input: string | Blob, signal: AbortSignal) {
+async function readStream(input: FileSource, signal: AbortSignal) {
   if (input instanceof Blob)
     return { stream: input.stream(), size: input.size };
-  const response = await fetch(input, {
-    signal,
-    headers: { "X-Crate-Digger-Web": "1" },
-  });
+  const response =
+    input.response ??
+    (await fetch(input.url, {
+      signal,
+      headers: { "X-Crate-Digger-Web": "1" },
+    }));
   if (!response.ok || !response.body)
     throw new Error("Audio stream unavailable.");
-  return {
-    stream: response.body,
-    size: Number(response.headers.get("Content-Length")),
-  };
+  const size = Number(response.headers.get("Content-Length"));
+  const device = input.device;
+  if (
+    device &&
+    response.status === 200 &&
+    size > 0 &&
+    size <= MAX_AUDIO_BYTES
+  ) {
+    // Save only complete files. Decoding starts immediately on the original
+    // branch, including when MP4Box fetches the index out of order.
+    void readAudioFile(response.clone(), signal)
+      .then((blob) => {
+        if (blob) device.write({ blob });
+      })
+      .catch(() => undefined);
+  }
+  return { stream: response.body, size };
 }
 
 // Ignore unsupported or inconsistent ranges and let the sequential parser finish.

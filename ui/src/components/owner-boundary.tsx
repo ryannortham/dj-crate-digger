@@ -26,11 +26,13 @@ import {
   expireAuth,
   type AuthState,
 } from "@/lib/auth";
+import { clearAudioCache } from "@/features/playback-cache";
 import { queryClient } from "@/lib/api";
 import { clearDrafts, suspendDrafts } from "@/lib/autosave";
 
 function hideOwnerData() {
   suspendDrafts();
+  void clearAudioCache().catch(() => undefined);
   document.querySelectorAll("audio").forEach((audio) => {
     audio.pause();
     audio.removeAttribute("src");

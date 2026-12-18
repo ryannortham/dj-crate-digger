@@ -205,6 +205,10 @@ def test_soundcloud_playback_uses_existing_authenticated_player_and_disabling_st
                 "uploader_url": "https://soundcloud.com/uploader",
             },
         }
+        mobile = web | {"X-Playback-Cache": "1"}
+        key = client.post(path, headers=mobile).json()["cache_key"]
+        assert len(bytes.fromhex(key)) == 32
+        assert client.post(path, headers=mobile).json()["cache_key"] == key
         media_headers = {"Sec-Fetch-Dest": "empty", "Sec-Fetch-Site": "same-origin"}
         response = client.get(prepared["url"], headers=media_headers)
         assert response.status_code == 200 and response.headers["cache-control"] == "no-store"

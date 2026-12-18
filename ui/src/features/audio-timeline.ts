@@ -57,6 +57,7 @@ export class AudioTimeline<T> {
   private current: Recording = { start: 0, duration: 0 };
   private upcoming?: { recording: Recording; entry: T };
   private requested?: T;
+  private appending?: Recording;
   private resumeStream?: () => void;
   private resumeAppend?: () => void;
 
@@ -90,6 +91,28 @@ export class AudioTimeline<T> {
   }
   get duration() {
     return this.current.duration;
+  }
+
+  // A forward seek can outrun the decoder even for a fully downloaded
+  // track. Let the existing writer catch up instead of reopening the URL.
+  seek(time: number) {
+    const target =
+      this.start + (this.duration ? Math.min(time, this.duration) : time);
+    const ranges = this.element.buffered;
+    let buffered = false;
+    for (let i = 0; i < ranges.length; i++) {
+      if (ranges.start(i) <= target && target <= ranges.end(i)) buffered = true;
+    }
+    if (
+      !buffered &&
+      ranges.length &&
+      (this.appending !== this.current ||
+        target < ranges.end(ranges.length - 1))
+    )
+      return false;
+    this.element.currentTime = target;
+    this.wakeWriter();
+    return true;
   }
 
   private get bufferedEnd() {
@@ -151,6 +174,7 @@ export class AudioTimeline<T> {
 
   private async append(input: TimelineInput, recording: Recording) {
     const { signal } = this.controller;
+    this.appending = recording;
     if (input.mime !== this.mime) {
       this.buffer.changeType(input.mime);
       this.mime = input.mime;
@@ -172,25 +196,27 @@ export class AudioTimeline<T> {
       if (this.stale(recording))
         throw new DOMException("Cancelled", "AbortError");
     };
-    let first = true;
+    let published = false;
     for await (const part of input.parts(signal, recording, activate)) {
       if (this.stale(recording)) return;
-      // Publish the recording length before loadedmetadata. Otherwise a
-      // restored seek is clamped to the end of the first buffered segment.
+      // Publish the track length on initial load and after an HLS handoff.
+      // Otherwise a seek is clamped to the last appended segment.
       if (
-        first &&
+        !published &&
         recording === this.current &&
         Number.isFinite(recording.duration) &&
         recording.duration > 0
-      )
+      ) {
         this.media.duration = recording.start + recording.duration;
-      first = false;
+        published = true;
+      }
       await this.appendPart(part, recording);
     }
     if (this.bufferedEnd <= recording.start)
       throw new Error("No audio appended.");
     // The actual decoded boundary accounts for AAC priming and padding.
     recording.duration = this.bufferedEnd - recording.start;
+    this.appending = undefined;
     this.media.endOfStream();
   }
 

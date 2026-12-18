@@ -5,9 +5,17 @@ import {
 } from "./audio-timeline";
 import type { PreloadedPlayback } from "./playback-source";
 import { fileInput, hlsInput } from "./media-formats";
-import { MAX_AUDIO_BYTES, preloadHls, type HlsMedia } from "./playback-preload";
+import type { DeviceCache } from "./playback-cache";
+import {
+  MAX_AUDIO_BYTES,
+  readAudioFile,
+  preloadHls,
+  type HlsMedia,
+} from "./playback-preload";
 export interface PlaybackPreparation {
   url?: string;
+  cache_key?: string;
+  device?: DeviceCache;
   media_id?: string;
   track_id?: number;
   provider?: string;
@@ -53,6 +61,7 @@ export interface PlaybackEngine {
   preload?(
     result: PlaybackPreparation,
     signal: AbortSignal,
+    entry: PreloadedPlayback,
   ): Promise<WarmMedia | undefined>;
   prepare?(
     result: PlaybackPreparation,
@@ -149,7 +158,11 @@ async function openHls(request: OpenRequest): Promise<EngineSession> {
 const fileEngine: PlaybackEngine = {
   preload: preloadFile,
   timeline: (result, warm) =>
-    warm?.replay ?? fileInput(result.codec, warm?.blob ?? relayUrl(result)),
+    warm?.replay ??
+    fileInput(
+      result.codec,
+      warm?.blob ?? { url: relayUrl(result), device: result.device },
+    ),
   open: nativeSession,
 };
 const hlsEngine: PlaybackEngine = {
@@ -163,7 +176,7 @@ const hlsEngine: PlaybackEngine = {
     return hls ? { hls } : undefined;
   },
   timeline: (result, warm) =>
-    result.codec === "aac" ? hlsInput(warm?.hls) : undefined,
+    result.codec === "aac" ? hlsInput(warm?.hls, result.device) : undefined,
   open: openHls,
 };
 
@@ -289,8 +302,12 @@ export async function openPlayback(
     },
   };
 }
-// Limit each upcoming audio file independently and keep it in memory only.
-async function preloadFile(result: PlaybackPreparation, signal: AbortSignal) {
+// Limit each upcoming audio file independently.
+async function preloadFile(
+  result: PlaybackPreparation,
+  signal: AbortSignal,
+  entry: PreloadedPlayback,
+) {
   const response = await fetch(relayUrl(result), {
     signal,
     headers: { "X-Crate-Digger-Web": "1" },
@@ -301,27 +318,26 @@ async function preloadFile(result: PlaybackPreparation, signal: AbortSignal) {
     await response.body.cancel();
     return;
   }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array<ArrayBuffer>[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_AUDIO_BYTES) {
-        await reader.cancel();
-        return;
-      }
-      chunks.push(value);
+  // A skip can start decoding the same bounded download before the blob
+  // finishes. The timeline owns the second branch only if the user skips.
+  if (length > 0 && result.device && response.status === 200) {
+    const input = fileInput(result.codec, { url: relayUrl(result), response });
+    if (supportsTimeline(input)) {
+      const copy = response.clone();
+      entry.warm = { replay: bufferFile(input, entry) };
+      return finishPreload(copy, signal, result);
     }
-    if (!signal.aborted && size > 0 && (!length || length === size))
-      return {
-        blob: new Blob(chunks, {
-          type: response.headers.get("Content-Type") || "audio/mpeg",
-        }),
-      };
-  } finally {
-    reader.releaseLock();
   }
+  return finishPreload(response, signal, result);
+}
+
+async function finishPreload(
+  response: Response,
+  signal: AbortSignal,
+  result: PlaybackPreparation,
+) {
+  const blob = await readAudioFile(response, signal);
+  if (!blob) return;
+  if (response.status === 200) result.device?.write({ blob });
+  return { blob };
 }

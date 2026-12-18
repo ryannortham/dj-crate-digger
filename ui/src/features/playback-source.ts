@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { cacheHeaders, deviceCache } from "./playback-cache";
 import { api } from "@/lib/api";
 import type { Link, Track } from "@/lib/types";
 import { canPlay } from "@/lib/providers";
@@ -73,6 +74,27 @@ export function providerKey(track?: Track | null) {
   );
 }
 
+async function prepare(url: string, signal: AbortSignal) {
+  const headers = cacheHeaders();
+  const result = await api<PlaybackPreparation>(url, {
+    method: "POST",
+    signal,
+    headers,
+  });
+  if (
+    headers &&
+    result.format !== "managed" &&
+    result.cache_key &&
+    /^[0-9a-f]{64}$/.test(result.cache_key)
+  ) {
+    result.device = deviceCache(result.cache_key);
+    const warm = await result.device.read();
+    signal.throwIfAborted();
+    return { result, warm };
+  }
+  return { result, warm: undefined };
+}
+
 async function preloadRecording(
   entry: PreloadedPlayback,
   track: Track,
@@ -83,21 +105,20 @@ async function preloadRecording(
     controller: { signal },
   } = entry;
   try {
-    const result = await api<PlaybackPreparation>(
+    const { result, warm } = await prepare(
       `/api/tracks/${id}/playback`,
-      {
-        method: "POST",
-        signal,
-      },
+      signal,
     );
     describePlayback(result, track.links!.filter(canPlay), id);
     if (signal.aborted) return;
     entry.result = result;
+    entry.warm = warm;
     // A skip can claim the preparation while the POST is pending.
-    if (cache.get(id) !== entry) return;
-    entry.warm = await engineFor(result)!.preload?.(result, signal);
+    if (warm || cache.get(id) !== entry) return;
+    entry.warm = await engineFor(result)!.preload?.(result, signal, entry);
   } catch {
-    // Speculative failures must not interrupt the current track.
+    // A failed shared download must not leave a rejected replay behind.
+    entry.warm = undefined;
   }
 }
 
@@ -194,6 +215,7 @@ export async function prepareRecording(
 ) {
   const preload = entries.get(id);
   let result: PlaybackPreparation | undefined;
+  let warm: WarmMedia | undefined;
   if (preload && !excluded.length && preload.key === key) {
     if (preload.warm && preload.result)
       return {
@@ -213,24 +235,26 @@ export async function prepareRecording(
       signal.throwIfAborted();
     } else preload.controller.abort();
     result = preload.result;
+    warm = preload.warm;
   } else if (preload) discardPlayback(entries, id);
 
   const source = result ? ("prepared" as const) : ("cold" as const);
   if (!result) {
     const params = new URLSearchParams();
     if (excluded.length) params.set("exclude", excluded.join(","));
-    result = await api<PlaybackPreparation>(
+    ({ result, warm } = await prepare(
       `/api/tracks/${id}/playback${params.size ? `?${params}` : ""}`,
-      { method: "POST", signal },
-    );
+      signal,
+    ));
   }
   const entry: PreloadedPlayback = {
     id,
     key,
     result,
+    warm,
     controller: new AbortController(),
   };
-  return { result, entry, source };
+  return { result, entry, source: warm ? ("cached" as const) : source };
 }
 
 // Keep only the last successful start in the browser's User Timing timeline.
@@ -244,7 +268,7 @@ export class PlaybackTiming {
     this.prepared = this.opened = start;
   }
 
-  resolved(source: "cold" | "prepared" | "preloaded") {
+  resolved(source: "cold" | "prepared" | "preloaded" | "cached") {
     this.source = source;
     this.prepared = this.opened = performance.now();
   }

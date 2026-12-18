@@ -163,3 +163,29 @@ export async function* hlsSegments(
     yield part;
   }
 }
+
+export async function readAudioFile(response: Response, signal: AbortSignal) {
+  if (!response.body) return;
+  const length = Number(response.headers.get("Content-Length"));
+  const reader = response.body.getReader();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_AUDIO_BYTES) {
+        void reader.cancel().catch(() => undefined);
+        return;
+      }
+      chunks.push(value);
+    }
+    if (!signal.aborted && size > 0 && (!length || length === size))
+      return new Blob(chunks, {
+        type: response.headers.get("Content-Type") || "audio/mpeg",
+      });
+  } finally {
+    reader.releaseLock();
+  }
+}

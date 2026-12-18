@@ -271,10 +271,10 @@ function usePlayback(
     window.addEventListener("pagehide", sync);
     return () => window.removeEventListener("pagehide", sync);
   }, [sync]);
-  // Retry the same pinned source through its standalone engine. A pause or
-  // newer selection always wins over an asynchronous fallback.
+  // Rebuild evicted frames or retry a failed decoder on the standalone
+  // engine. A pause or newer selection wins over an asynchronous reopen.
   const retryEngine = useCallback(
-    (seekTime?: number) => {
+    function retryEngine(seekTime?: number) {
       const retry = fallback.current;
       const element = audio.current;
       if (!retry || !element) return;
@@ -294,25 +294,35 @@ function usePlayback(
         message: "",
       }));
       fallback.current = null;
-      discardPlayback(cached.current, retry.id);
+      // Evicted MediaSource frames can be rebuilt from the encoded replay
+      // buffer. Only a decoder failure should bypass that same input.
+      const entry =
+        seekTime === undefined ? undefined : cached.current.get(retry.id);
+      const reuse = entry?.warm ? entry : undefined;
+      if (!reuse) discardPlayback(cached.current, retry.id);
       session.current?.destroy();
       session.current = null;
       preparing.current?.abort();
       const controller = new AbortController();
       preparing.current = controller;
       restore.current = { trackId: retry.id, time: position, playing: resume };
-      void openPlayback({
-        result: retry.result,
-        element,
-        signal: controller.signal,
-        startPosition: position,
-      })
+      void openPlayback(
+        {
+          result: retry.result,
+          element,
+          signal: controller.signal,
+          startPosition: position,
+          cache: reuse,
+        },
+        reuse ? () => retryEngine() : undefined,
+      )
         .then(async (opened) => {
           if (version !== generation.current) {
             opened.destroy();
             return;
           }
           session.current = opened;
+          if (opened.timeline) fallback.current = { ...retry, version };
           if (resume) await opened.media.play();
         })
         .catch((error: Error) => {
@@ -373,7 +383,7 @@ function usePlayback(
             startPosition: restoredPosition(restore.current, id),
             cache: entry,
           },
-          prepareOnly ? undefined : retryEngine,
+          prepareOnly && !entry.warm?.hls ? undefined : retryEngine,
         );
         if (version !== generation.current) {
           opened.destroy();
@@ -557,20 +567,11 @@ function usePlayback(
     const media = transport();
     if (audio.current && media) {
       const stream = session.current?.timeline;
-      const ranges = audio.current.buffered;
-      if (
-        stream &&
-        ranges.length &&
-        (stream.start + time < ranges.start(0) ||
-          stream.start + time > ranges.end(ranges.length - 1))
-      ) {
+      if (!stream) media.currentTime = time;
+      else if (!stream.seek(time)) {
         retryEngine(time);
         return;
       }
-      media.currentTime = stream
-        ? stream.start +
-          (stream.duration ? Math.min(time, stream.duration) : time)
-        : time;
     }
     sync();
   };
@@ -996,6 +997,7 @@ function PlaybackSlider({
   disabled = false,
   formatValue,
   onValueChange,
+  commitOnRelease = false,
 }: {
   label: string;
   value: number;
@@ -1004,15 +1006,18 @@ function PlaybackSlider({
   disabled?: boolean;
   formatValue: (value: number) => string;
   onValueChange: (value: number) => void;
+  commitOnRelease?: boolean;
 }) {
+  const [drag, setDrag] = useState<number | null>(null);
+  const position = drag ?? value;
   const [preview, setPreview] = useState<number | null>(null);
   return (
     <div className="playback-seek">
       <Slider
         className="playback-slider"
         aria-label={label}
-        aria-valuetext={formatValue(value)}
-        value={[value]}
+        aria-valuetext={formatValue(position)}
+        value={[position]}
         min={0}
         max={max}
         step={step}
@@ -1020,7 +1025,7 @@ function PlaybackSlider({
         style={
           {
             "--seek-preview": `${(preview ?? 0) * 100}%`,
-            "--seek-position": Math.min(1, value / max),
+            "--seek-position": Math.min(1, position / max),
           } as React.CSSProperties
         }
         onPointerMove={(event) => {
@@ -1031,8 +1036,20 @@ function PlaybackSlider({
           );
         }}
         onPointerLeave={() => setPreview(null)}
-        onPointerCancel={() => setPreview(null)}
-        onValueChange={(values) => onValueChange(values[0])}
+        onPointerCancel={() => {
+          setPreview(null);
+          setDrag(null);
+        }}
+        onLostPointerCapture={() => setDrag(null)}
+        onValueChange={([next]) => {
+          if (commitOnRelease) setDrag(next);
+          else onValueChange(next);
+        }}
+        onValueCommit={([next]) => {
+          if (commitOnRelease) onValueChange(next);
+        }}
+        onKeyUp={() => setDrag(null)}
+        onBlur={() => setDrag(null)}
       />
       {preview !== null && !disabled && (
         <span
@@ -1133,6 +1150,7 @@ export function PlaybackControls({
         <PlaybackSlider
           key={playback.trackId}
           label="Playback position"
+          commitOnRelease
           value={state.duration > 0 ? state.time : 0}
           max={state.duration || 1}
           step={0.1}

@@ -157,6 +157,10 @@ def test_playback_api_authentication_ranges_and_no_writes(tmp_path, monkeypatch)
             "mode": "full",
             "codec": "mp4a.40.2",
         }
+        mobile = web | {"X-Playback-Cache": "1"}
+        key = client.post(path, headers=mobile).json()["cache_key"]
+        assert len(bytes.fromhex(key)) == 32
+        assert client.post(path, headers=mobile).json()["cache_key"] == key
         assert calls == ["manifest"]
         response = client.get(path + "?provider=tidal", headers=media | {"Range": "bytes=0-2"})
         assert response.content == b"abc" and response.status_code == 206
@@ -169,7 +173,7 @@ def test_playback_api_authentication_ranges_and_no_writes(tmp_path, monkeypatch)
         assert client.head(path, headers={"Authorization": "Bearer secret"}).content == b""
         assert calls == ["manifest", "bytes=0-2", None]
         credentials.write_text("new account")
-        assert client.post(path, headers=web).status_code == 200
+        assert client.post(path, headers=mobile).json()["cache_key"] != key
         assert calls == ["manifest", "bytes=0-2", None, "manifest"]
         services.config.providers["tidal"].enabled = False
         assert client.get(path, headers=media).status_code == 502

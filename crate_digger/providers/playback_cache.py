@@ -71,7 +71,14 @@ class PlaybackCache:
                     while len(self.files) > self.tracks:
                         self.files.popitem(last=False)
         if prepare:
-            return PlaybackResponse(200, {}, iter(()), lambda: None, codec=file.codec)
+            return PlaybackResponse(
+                200,
+                {},
+                iter(()),
+                lambda: None,
+                codec=file.codec,
+                cache_identity=(identity, external_id) if identity is not None else None,
+            )
         try:
             return file.open(byte_range)
         except PlaybackUnavailable:
@@ -102,6 +109,8 @@ class PlaybackCache:
         if identity is not None:
             buffered = self.get(recording, resource, byte_range)
             if buffered is not None:
+                if prepare:
+                    buffered.cache_identity = (identity, external_id)
                 return buffered
         if resource is not None:
             if not isinstance(provider, HLSPlaybackSource):
@@ -113,6 +122,7 @@ class PlaybackCache:
             return stream
         wrapped = self.wrap(recording, resource, stream)
         if prepare and stream.format == "hls":
+            wrapped.cache_identity = (identity, external_id)
             # Commit the already fetched playlist to the VOD cache before POST closes it.
             try:
                 for _ in wrapped.chunks:

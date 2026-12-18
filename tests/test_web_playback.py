@@ -926,6 +926,7 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
                         "provider": "beatport",
                         "codec": "mp3",
                         "mode": "preview",
+                        **({"cache_key": "ab" * 32} if "x-playback-cache" in req.headers else {}),
                     }
                 )
             else:
@@ -986,6 +987,7 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
         };
         const append = SourceBuffer.prototype.appendBuffer;
         SourceBuffer.prototype.appendBuffer = function(bytes) {
+            window.audioBuffer = this;
             if (window.released && this.timestampOffset > 0 && !window.full) {
                 window.full = true;
                 throw new DOMException('Full', 'QuotaExceededError');
@@ -1020,6 +1022,13 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     replay("Next", 2)
     replay("Previous", 1)
     assert calls.count("POST") == 2 and calls.count("GET") == 3
+    # Seeking ahead of the decoder must not restart the held download.
+    page.evaluate("""() => {
+        window.beforeSeek = document.querySelector('audio').src;
+        mediaActions.seekto({action:'seekto', seekTime:6});
+    }""")
+    page.wait_for_function("document.querySelector('audio').currentTime >= 6")
+    assert page.evaluate("document.querySelector('audio').src === beforeSeek")
     page.evaluate("window.releaseAudio()")
     page.wait_for_function("window.full && document.querySelector('audio').currentTime > 0")
     page.evaluate("document.querySelector('audio').currentTime = 4")
@@ -1059,6 +1068,60 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     replay("Next", 3)
     assert calls.count("POST") == 2 and calls.count("GET") == 3
     assert len(hls_calls) == 7
+
+    # A secure mobile page must reauthorise after a reload, but the audio
+    # should survive losing the page and its in-memory preload window.
+    page.set_viewport_size({"width": 390, "height": 844})
+    use_css_player_backdrop(page)
+    page.route("**/api/queue?*", lambda r: r.fulfill(json={"items": [tracks[1]], "total": 1}))
+    calls.clear()
+    page.goto("https://crate.test/?view=queue#token=fixture-only")
+    page.locator(".track-select").first.click()
+    page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    page.wait_for_function("""async () => {
+        if (!(await indexedDB.databases()).some(db => db.name === 'crate-digger-playback'))
+            return false;
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open('crate-digger-playback');
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+                const db = request.result;
+                const count = db.transaction('audio').objectStore('audio').count();
+                count.onsuccess = () => resolve(count.result === 1);
+                db.close();
+            };
+        });
+    }""")
+    assert calls == ["POST", "GET"]
+    page.locator("#close-detail").click()
+    expect(page.locator("#sheet-embed")).to_be_hidden()
+    page.reload()
+    page.locator(".track-select").first.click()
+    page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    assert calls == ["POST", "GET", "POST"]
+
+    # Dragging previews the position. Only release should interrupt playback.
+    seek = page.locator("#sheet-embed .playback-slider").first.bounding_box()
+    y = seek["y"] + seek["height"] / 2
+    page.mouse.move(seek["x"] + seek["width"] * 0.4, y)
+    page.mouse.down()
+    page.mouse.move(seek["x"] + seek["width"] * 0.8, y, steps=5)
+    assert page.evaluate("document.querySelector('audio').currentTime < 3")
+    page.mouse.up()
+    page.wait_for_function("document.querySelector('audio').currentTime > 6")
+
+    # Simulate the browser reclaiming previously played frames, then seek
+    # backwards into that gap. Rebuild from the cache with no new GET.
+    page.evaluate("""() => new Promise(resolve => {
+        audioBuffer.addEventListener('updateend', resolve, {once: true});
+        audioBuffer.remove(0, 3);
+    })""")
+    page.evaluate("mediaActions.seekto({action:'seekto', seekTime:1})")
+    page.wait_for_function("""() => {
+        const audio = document.querySelector('audio');
+        return !audio.paused && audio.currentTime > 1 && audio.currentTime < 3;
+    }""")
+    assert calls == ["POST", "GET", "POST"]
 
 
 def capture_media_actions(page):

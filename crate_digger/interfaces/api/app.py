@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hmac
+import json
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -165,7 +167,7 @@ def create_app(
     _register_people(app, services)
     _register_digs(app, services, runner)
     _register_tracklists(app, services)
-    _register_playback(app, services)
+    _register_playback(app, services, key.reveal)
     _register_taste(app, services)
     _register_names(app, services)
     _register_genres(app, services)
@@ -483,10 +485,10 @@ def _register_tracklists(app: FastAPI, services: Services) -> None:
         return services.feeds_unfollow(source, feed)
 
 
-def _register_playback(app: FastAPI, services: Services) -> None:
+def _register_playback(app: FastAPI, services: Services, instance_key: Callable[[], str]) -> None:
     @app.post("/api/tracks/{track_id}/playback")
     def tracks_playback_prepare(
-        track_id: int, provider: str | None = None, exclude: str = ""
+        request: Request, track_id: int, provider: str | None = None, exclude: str = ""
     ) -> dict:
         # File providers resolve the stream without opening it. Legacy relays probe one byte.
         stream = services.tracks_playback(
@@ -504,7 +506,24 @@ def _register_playback(app: FastAPI, services: Services) -> None:
         stream.close()
         if stream.status == 416:
             raise PlaybackUnavailable("The provider returned an empty audio stream.")
+        # Only the authenticated preparation can unlock a previous browser copy.
+        # Keep both the credential fingerprint and the instance key server-side.
+        cache = {}
+        if stream.cache_identity and request.headers.get("X-Playback-Cache") == "1":
+            binding = json.dumps(
+                [
+                    "playback-cache-v1",
+                    track_id,
+                    stream.provider,
+                    stream.cache_identity,
+                    stream.mode,
+                    stream.format,
+                    stream.codec,
+                ]
+            ).encode()
+            cache["cache_key"] = hmac.digest(instance_key().encode(), binding, "sha256").hex()
         return {
+            **cache,
             "url": f"/api/tracks/{track_id}/playback?provider={stream.provider}",
             "provider": stream.provider,
             "label": stream.label,

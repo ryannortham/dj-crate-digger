@@ -214,12 +214,17 @@ While listening, the player preloads the next two playable tracks so you can ski
 For files, it buffers up to 32 MiB per track. For HLS, it buffers initialisation data and the
 first three audio segments, up to 4 MiB per track. The player also keeps buffered audio
 for the current and previous tracks in memory so Previous and Next can reuse it.
-Refreshing the page clears this browser buffer.
+Refreshing the page clears this memory buffer.
+
+On mobile over HTTPS, the player also keeps up to 256 MiB of encrypted audio on this device
+across restarts. Replaying still needs a connection to verify the source.
+The player removes older tracks as the cache fills. Signing out clears the cache, and the
+browser can reclaim space when the device is low on storage.
 
 The authenticated relay keeps complete HLS manifests and audio segments in memory for five
 minutes, limited to three recordings and 32 MiB in total. Manifests stay available while recent
 audio remains buffered, up to one hour. This cache helps restore the current track and position
-after a refresh. Nothing is written to disk. Refreshing still interrupts audio briefly, and
+after a refresh. The relay keeps its buffer in memory. Refreshing still interrupts audio briefly, and
 browser autoplay rules may require pressing Play to resume.
 Live playlists, incomplete responses and oversized resources are not cached. Session tokens are privately stored at
 `providers.soundcloud.session_path`. The account connection keeps
