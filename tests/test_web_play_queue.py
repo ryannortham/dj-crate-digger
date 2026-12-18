@@ -230,15 +230,23 @@ def check_player_gestures(page, player, details):
                     """root => {
                     const title = root.querySelector('#playing');
                     const cover = title.parentElement.querySelector('.sleeve-face');
+                    const preview = cover.querySelector('.sleeve-preview.previous');
+                    const viewport = cover.closest('[data-slot=scroll-area-viewport]');
                     return [new DOMMatrix(getComputedStyle(cover).transform).m41,
-                        +getComputedStyle(title).opacity, title.getBoundingClientRect().left];
+                        +getComputedStyle(title).opacity, title.getBoundingClientRect().left,
+                        cover.getBoundingClientRect().left - preview.getBoundingClientRect().left,
+                        viewport.scrollWidth - viewport.clientWidth];
                 }"""
                 )
             )
 
-        swipe(page, (120, 230), (280, 230), on_move=held, cancel=cancel)
+        # A small first move precedes Chromium's touchmove threshold.
+        distance = 6 if cancel else 80
+        swipe(page, (120, 230), (280, 230), via=(120 + distance, 230), on_move=held, cancel=cancel)
         first, last = frames
-        assert abs(first[0] - origin - 80) < 1
+        if not origin:
+            assert all(frame[3:] == [page.viewport_size["width"], 0] for frame in frames)
+        assert abs(first[0] - origin - distance) < 1
         assert abs(last[0] - origin - 160) < 1
         assert first[2] == last[2]
         assert 1 > first[1] > last[1] > 0

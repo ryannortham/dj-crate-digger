@@ -1,3 +1,4 @@
+import { useTrackSteps } from "@/hooks/use-track-steps";
 import { BrandMark } from "@/components/brand-mark";
 import { LoaderCircle } from "lucide-react";
 import { Hint } from "@/components/ui/tooltip";
@@ -124,12 +125,37 @@ function useImageRequest(
   };
 }
 
+// Adjacent sleeves are display-only. Only the live cover publishes a palette.
+function NeighbouringArtwork() {
+  const { previousTrack, nextTrack } = useTrackSteps();
+  return (
+    <>
+      {previousTrack && (
+        <Artwork
+          cover
+          url={coverSource(previousTrack)}
+          className="sleeve-preview previous"
+        />
+      )}
+      {nextTrack && (
+        <Artwork
+          cover
+          url={coverSource(nextTrack)}
+          className="sleeve-preview next"
+        />
+      )}
+    </>
+  );
+}
+
 export function PlayingArtwork({
   track,
   player,
+  swipeable,
 }: {
   track: Track;
   player?: boolean;
+  swipeable?: boolean;
 }) {
   return (
     <div className="playing-art">
@@ -142,6 +168,7 @@ export function PlayingArtwork({
         <div className="record-sleeve" aria-hidden="true">
           <BrandMark centered className="playing-art-mark" />
         </div>
+        {swipeable && <NeighbouringArtwork />}
       </div>
     </div>
   );

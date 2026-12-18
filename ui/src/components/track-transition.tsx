@@ -17,7 +17,19 @@ export function PlayerTrackTransition({
   );
 }
 
-type SleeveFrame = { offset: number; opacity: number };
+type SleeveFrame = { offset: number; opacity: number; bounds: DOMRect };
+
+// The new title and genre can change the space available to the sleeve.
+// Start from the size and centre the listener was holding.
+function coverStart(cover: HTMLElement, x: number, frame?: SleeveFrame) {
+  const horizontal = `translateX(${x}px)`;
+  if (!frame?.offset || !frame.bounds.width) return horizontal;
+  const held = frame.bounds;
+  const target = cover.getBoundingClientRect();
+  if (!target.width) return horizontal;
+  const y = held.top - target.top + (held.height - target.height) / 2;
+  return `${horizontal} translateY(${y}px) scale(${held.width / target.width})`;
+}
 
 // Move the sleeve independently of the metadata. Keep the live controls,
 // backdrop and audio element outside the snapshot.
@@ -26,9 +38,14 @@ function slideTrack(
   outgoing: HTMLElement,
   direction: number,
   style: CSSStyleDeclaration,
-  { offset, opacity }: SleeveFrame = { offset: 0, opacity: 1 },
+  frame?: SleeveFrame,
 ) {
-  const options = trackTiming(style, "--motion-player");
+  const { offset, opacity } = frame ?? { offset: 0, opacity: 1 };
+  const options = trackTiming(
+    style,
+    "--motion-player",
+    offset ? "--ease-sleeve" : "--ease-standard",
+  );
   const animations: Animation[] = [];
   for (const root of [current, outgoing]) {
     const entering = root === current;
@@ -44,7 +61,7 @@ function slideTrack(
       const slide = cover.animate(
         [
           {
-            transform: `translateX(${start}px)`,
+            transform: coverStart(cover, start, frame),
             opacity: entering && !full ? 0 : 1,
           },
           {
@@ -267,11 +284,12 @@ export function TrackTransition({
 function trackTiming(
   style: CSSStyleDeclaration,
   token: "--motion-player" | "--motion-content",
+  easing = "--ease-standard",
 ) {
   const duration = style.getPropertyValue(token).trim();
   return {
     duration: parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000),
-    easing: style.getPropertyValue("--ease-standard").trim(),
+    easing: style.getPropertyValue(easing).trim(),
     fill: "both",
   } satisfies KeyframeAnimationOptions;
 }
@@ -311,6 +329,7 @@ function captureTrack(
       cover && title
         ? {
             offset: new DOMMatrix(getComputedStyle(cover).transform).m41,
+            bounds: cover.getBoundingClientRect(),
             opacity: Number(getComputedStyle(title).opacity),
           }
         : undefined;

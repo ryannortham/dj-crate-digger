@@ -21,6 +21,14 @@ function direction(axis: Axis, distance: number): Direction {
   return distance < 0 ? "up" : "down";
 }
 
+function canStartSlide(gesture: Gesture, dx: number, dy: number) {
+  return (
+    Math.abs(dx) >= 4 &&
+    axisFor(dx, dy) === "horizontal" &&
+    gesture.directions[direction("horizontal", dx)]
+  );
+}
+
 // React delegates passive touchmove events. Bind a cancellable listener only
 // for the duration of a candidate swipe, leaving ordinary scrolling native.
 export function useSwipe(
@@ -46,12 +54,15 @@ export function useSwipe(
     const at = event.timeStamp;
     const pull = gesture.threshold === undefined ? trackPull(at) : undefined;
     const sign = gesture.directions.up ? -1 : 1;
+    const slide =
+      gesture.directions.left || gesture.directions.right
+        ? trackPull(at)
+        : undefined;
     const controller = new AbortController();
     const { signal } = controller;
     let axis: Axis | undefined;
     // The source viewport can be detached while previewing a page.
-    const threshold =
-      gesture.threshold ?? Math.min(100, view.clientWidth * 0.2);
+    const width = view.clientWidth;
     const reset = (velocity = 0) => {
       controller.abort();
       gesture.reset?.(velocity);
@@ -61,10 +72,23 @@ export function useSwipe(
     clear.current = cancel;
     window.addEventListener("blur", cancel, { signal });
     view.addEventListener("touchcancel", cancel, { signal });
+    // Before the first touchmove, pointer events already report small drags.
+    // Hand over to the cancellable listener as soon as touch moves arrive.
+    const earlySlide = (move: PointerEvent) => {
+      if (move.pointerType !== "touch" || !move.isPrimary) return;
+      const dx = move.clientX - x;
+      if (!axis && !canStartSlide(gesture, dx, move.clientY - y)) return;
+      axis = "horizontal";
+      slide?.move(dx, move.timeStamp);
+      gesture.drag?.(axis, dx);
+    };
+    if (slide && event.target.closest(".playing-art"))
+      view.addEventListener("pointermove", earlySlide, { signal });
     view.addEventListener(
       "touchmove",
       (move) => {
         if (!move.cancelable || move.touches.length !== 1) return reset();
+        view.removeEventListener("pointermove", earlySlide);
         const dx = move.touches[0].clientX - x;
         const dy = move.touches[0].clientY - y;
         if (axis !== "horizontal") pull?.move(sign * dy, move.timeStamp);
@@ -85,6 +109,7 @@ export function useSwipe(
             return reset();
         }
         move.preventDefault();
+        if (axis === "horizontal") slide?.move(dx, move.timeStamp);
         gesture.drag?.(axis, axis === "horizontal" ? dx : dy);
       },
       { passive: false, signal },
@@ -99,14 +124,12 @@ export function useSwipe(
         const delta = horizontal ? touch.clientX - x : touch.clientY - y;
         const action = gesture.directions[direction(axis, delta)];
         const release = horizontal
-          ? undefined
+          ? slide?.releaseSlide(delta, end.timeStamp, width)
           : pull?.release(sign * delta, end.timeStamp);
-        const flick =
-          horizontal &&
-          Math.abs(delta) >= 26 &&
-          Math.abs(delta) >= (end.timeStamp - at) * 0.5;
         const commit =
-          release?.commit ?? (Math.abs(delta) >= threshold || flick);
+          release?.commit ??
+          (gesture.threshold !== undefined &&
+            Math.abs(delta) >= gesture.threshold);
         if (!action || !commit) return reset(release?.velocity);
         // Keep the release position until the destination captures the old frame.
         controller.abort();

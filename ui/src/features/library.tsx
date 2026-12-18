@@ -1266,7 +1266,7 @@ export function TrackHeading({
   const heading = (
     <div id="detail-heading" className="detail-heading">
       {onPlayingTrack ? (
-        <PlayingArtwork track={track} player />
+        <PlayingArtwork track={track} player swipeable />
       ) : (
         <Cover track={track} className="hero-cover" />
       )}

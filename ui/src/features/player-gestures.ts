@@ -13,7 +13,7 @@ function boundary(view: HTMLElement, details: boolean) {
 // Add the drag to both sleeves' current transforms. A cancelled swipe
 // resumes the interrupted slide as the CSS drag offset returns to zero.
 function holdSlide(view: HTMLElement) {
-  const track = view.querySelector("[data-player-transition]");
+  const track = view.querySelector<HTMLElement>("[data-player-transition]");
   const title = track?.querySelector("#playing");
   const opacity = title ? Number(getComputedStyle(title).opacity) : 1;
   const slides: Animation[] = [];
@@ -29,8 +29,17 @@ function holdSlide(view: HTMLElement) {
   }
   view.setAttribute("data-dragging", "");
   return {
-    opacity,
+    move(distance: number, fadeDistance: number) {
+      track?.style.setProperty("--cover-drag", distance + "px");
+      track?.style.setProperty(
+        "--track-drag-opacity",
+        String(opacity * Math.max(0, 1 - Math.abs(distance) / fadeDistance)),
+      );
+    },
     resume() {
+      view.removeAttribute("data-dragging");
+      track?.style.removeProperty("--cover-drag");
+      track?.style.removeProperty("--track-drag-opacity");
       for (const slide of slides)
         if (slide.playState === "paused") slide.play();
     },
@@ -84,13 +93,7 @@ export function usePlayerGestures(
         if (reduced) return;
         if (axis === "horizontal") {
           drag ??= holdSlide(view);
-          view.style.setProperty("--cover-drag", distance + "px");
-          view.style.setProperty(
-            "--track-drag-opacity",
-            String(
-              drag.opacity * Math.max(0, 1 - Math.abs(distance) / fadeDistance),
-            ),
-          );
+          drag.move(distance, fadeDistance);
         } else {
           preview ??= beginPull();
           preview?.move(details ? distance : -distance);
@@ -98,9 +101,6 @@ export function usePlayerGestures(
       },
       reset(velocity) {
         preview?.release(false, velocity);
-        view.removeAttribute("data-dragging");
-        view.style.removeProperty("--cover-drag");
-        view.style.removeProperty("--track-drag-opacity");
         drag?.resume();
       },
     };

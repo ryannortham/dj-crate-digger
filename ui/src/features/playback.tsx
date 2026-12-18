@@ -881,6 +881,8 @@ export function PlaybackProvider({
   const steps = useMemo<React.ContextType<typeof TrackSteps>>(
     () => ({
       direction: backwards ? -1 : 1,
+      previousTrack: onPrevious ? previousTrack : undefined,
+      nextTrack: onAdvance ? nextTrack : undefined,
       previous:
         previousTrack && onPrevious
           ? () => {
