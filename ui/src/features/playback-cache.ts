@@ -1,5 +1,6 @@
 import { mobileQuery } from "@/hooks/use-mobile";
 import { readStorage, writeStorage } from "@/lib/api";
+import { authEpoch, hasOwnerSession } from "@/lib/auth";
 import type { HlsMedia } from "./playback-preload";
 
 const maxBytes = 256 * 1024 * 1024;
@@ -104,9 +105,14 @@ const encode = (value: string) => new TextEncoder().encode(value);
 // persist it, the relay URL or any HLS resource identifiers.
 export function deviceCache(secret: string) {
   const version = generation;
+  const epoch = authEpoch();
+  const expires = Date.now() + 30 * 60_000;
   const stamp = readStorage(cleared);
   const current = () =>
-    version === generation && stamp === readStorage(cleared);
+    version === generation &&
+    epoch === authEpoch() &&
+    hasOwnerSession() &&
+    stamp === readStorage(cleared);
   const raw = Uint8Array.from(secret.match(/../g)!, (pair) =>
     parseInt(pair, 16),
   );
@@ -164,6 +170,7 @@ export function deviceCache(secret: string) {
   }
 
   return {
+    reusable: () => current() && Date.now() < expires,
     // A blocked database or a full disk must never hold up playback.
     read: () =>
       Promise.race([

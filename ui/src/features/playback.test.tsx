@@ -11,6 +11,11 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Track } from "@/lib/types";
 import type { LibraryState } from "./library";
 import { useTrackSteps } from "@/hooks/use-track-steps";
+import {
+  PlaybackEntries,
+  prepareRecording,
+  providerKey,
+} from "./playback-source";
 import { readPlaybackSession } from "./playback-session";
 import {
   adjacentPlayableTrack,
@@ -390,6 +395,86 @@ it("buffers both upcoming tracks and reuses them through a quick skip", async ()
   expect(revoke).toHaveBeenCalledWith("blob:third");
   unmount();
   expect(revoke).toHaveBeenCalledWith("blob:second-replay");
+});
+
+it("replays multiple skips from memory and then disk, rechecking changed or expired matches", async () => {
+  const entries = new PlaybackEntries();
+  const key = providerKey(preloadTrack(1));
+  const signal = new AbortController().signal;
+  const warm = { blob: new Blob(["audio"]) };
+  const read = vi.fn().mockResolvedValue(warm);
+  const reusable = vi.fn().mockReturnValue(true);
+  const fetch = vi.fn(async (url: string) =>
+    Response.json({ url, provider: "beatport" }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  for (let id = 1; id <= 23; id++) {
+    entries.set(id, {
+      id,
+      key,
+      controller: new AbortController(),
+      result: {
+        url: `/api/tracks/${id}/playback`,
+        device: { read, reusable, write: vi.fn() },
+      },
+      warm,
+    });
+    entries.trim(id, preloadTrack(id - 1), []);
+  }
+  expect(entries.size).toBe(18);
+  for (let id = 22; id >= 1; id--) {
+    const replay = await prepareRecording(id, key, [], entries, signal);
+    expect(replay.result.url).toBe(`/api/tracks/${id}/playback`);
+    expect(replay.entry.warm).toBe(warm);
+    entries.set(id, replay.entry);
+    entries.trim(id, preloadTrack(id - 1), [
+      preloadTrack(id + 1),
+      preloadTrack(id + 2),
+    ]);
+  }
+  expect(read).toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  await prepareRecording(2, "different", [], entries, signal);
+  await prepareRecording(3, key, ["beatport"], entries, signal);
+  read.mockResolvedValueOnce(undefined);
+  await prepareRecording(23, key, [], entries, signal);
+  reusable.mockReturnValue(false);
+  await prepareRecording(4, key, [], entries, signal);
+  await prepareRecording(22, key, [], entries, signal);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    "/api/tracks/2/playback",
+    "/api/tracks/3/playback?exclude=beatport",
+    "/api/tracks/23/playback",
+    "/api/tracks/4/playback",
+    "/api/tracks/22/playback",
+  ]);
+});
+
+it("bounds partial streams outside the immediate playback window by bytes", () => {
+  const entries = new PlaybackEntries();
+  const device = { read: vi.fn(), write: vi.fn(), reusable: () => true };
+  const controllers = [
+    new AbortController(),
+    new AbortController(),
+    new AbortController(),
+  ];
+  for (const [id, controller] of controllers.entries()) {
+    entries.set(id, {
+      id,
+      key: "link",
+      controller,
+      played: true,
+      result: { device },
+      warm: { replayBytes: 24 * 1024 * 1024 },
+    });
+  }
+  entries.trim(4, undefined, []);
+  expect([...entries.keys()]).toEqual([1, 2]);
+  expect(controllers[0].signal.aborted).toBe(true);
+  entries.clear();
+  expect(controllers.every((controller) => controller.signal.aborted)).toBe(
+    true,
+  );
 });
 
 it("cancels stale preparation and reuses a pending request across a natural pause", async () => {

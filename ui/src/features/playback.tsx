@@ -44,7 +44,6 @@ import {
 } from "./playback-session";
 import {
   describePlayback,
-  discardPlayback,
   PlaybackTiming,
   prepareRecording,
   providerKey,
@@ -299,7 +298,7 @@ function usePlayback(
       const entry =
         seekTime === undefined ? undefined : cached.current.get(retry.id);
       const reuse = entry?.warm ? entry : undefined;
-      if (!reuse) discardPlayback(cached.current, retry.id);
+      if (!reuse) cached.current.discard(retry.id);
       session.current?.destroy();
       session.current = null;
       preparing.current?.abort();
@@ -507,7 +506,7 @@ function usePlayback(
         sources.some((link) => link.provider === preparedSource.current)
       )
         return;
-      if (id) discardPlayback(cached.current, id);
+      if (id) cached.current.discard(id);
       invalidate();
       audio.current?.pause();
       audio.current?.removeAttribute("src");
@@ -603,7 +602,7 @@ function usePlayback(
     syncVolume();
   };
   const failed = () => {
-    if (id) discardPlayback(cached.current, id);
+    if (id) cached.current.discard(id);
     if (fallback.current) {
       retryEngine();
       return;

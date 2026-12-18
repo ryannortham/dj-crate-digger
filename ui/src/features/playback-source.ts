@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { cacheHeaders, deviceCache } from "./playback-cache";
+import { MAX_AUDIO_BYTES } from "./playback-preload";
 import { api } from "@/lib/api";
 import type { Link, Track } from "@/lib/types";
 import { canPlay } from "@/lib/providers";
@@ -54,13 +55,111 @@ export interface PreloadedPlayback {
   warm?: WarmMedia;
   controller: AbortController;
   ready?: Promise<void>;
+  played?: boolean;
 }
-export function discardPlayback(
-  entries: Map<number, PreloadedPlayback>,
-  id: number,
-) {
-  entries.get(id)?.controller.abort();
-  entries.delete(id);
+
+function matches(entry: PreloadedPlayback, key: string) {
+  return entry.key === key && entry.result?.device?.reusable() !== false;
+}
+
+function retainedBytes(warm: WarmMedia) {
+  if (warm.blob) return warm.blob.size;
+  if (warm.hls)
+    return warm.hls.parts.reduce((sum, part) => sum + part.byteLength, 0);
+  // Reserve the full per-file allowance until a live download has a known size.
+  return warm.replayBytes ?? MAX_AUDIO_BYTES;
+}
+
+type Prepared = { key: string; result: PlaybackPreparation };
+
+// Owned by one player. Keep the immediate neighbours as before, then a
+// byte-bounded history in both directions. Evict audio before discarding the
+// in-memory keys needed to read older completed recordings from IndexedDB.
+export class PlaybackEntries extends Map<number, PreloadedPlayback> {
+  private recent = new Map<number, Prepared>();
+
+  discard(id: number) {
+    this.recent.delete(id);
+    this.get(id)?.controller.abort();
+    this.delete(id);
+  }
+
+  override clear() {
+    for (const entry of this.values()) entry.controller.abort();
+    this.recent.clear();
+    super.clear();
+  }
+
+  trim(
+    id: number | undefined,
+    previous: Track | undefined,
+    upcoming: (Track | undefined)[],
+  ) {
+    const active = id === undefined ? undefined : this.get(id);
+    if (active) {
+      active.played = true;
+      this.delete(active.id);
+      this.set(active.id, active);
+    }
+    let remaining = 48 * 1024 * 1024;
+    let slots = 16;
+    for (const entry of [...this.values()].reverse()) {
+      if (entry.id === id) continue;
+      const neighbour =
+        upcoming.find((track) => track?.track_id === entry.id) ??
+        (previous?.track_id === entry.id && entry.warm ? previous : undefined);
+      if (neighbour) {
+        if (!matches(entry, providerKey(neighbour))) this.discard(entry.id);
+        continue;
+      }
+      const { result, warm, key } = entry;
+      if (
+        !warm ||
+        !result?.device?.reusable() ||
+        (!entry.played && warm.replay)
+      ) {
+        this.discard(entry.id);
+        continue;
+      }
+      const bytes = retainedBytes(warm);
+      if (slots && bytes <= remaining) {
+        remaining -= bytes;
+        slots--;
+        continue;
+      }
+      this.discard(entry.id);
+      this.recent.set(entry.id, { key, result });
+      if (this.recent.size > 128)
+        this.recent.delete(this.recent.keys().next().value!);
+    }
+  }
+
+  async resolve(
+    id: number,
+    key: string,
+    signal: AbortSignal,
+    excluded: string[] = [],
+  ) {
+    const saved = this.recent.get(id);
+    if (
+      !excluded.length &&
+      saved?.key === key &&
+      saved.result.device?.reusable()
+    ) {
+      const warm = await saved.result.device.read();
+      signal.throwIfAborted();
+      if (warm && saved.result.device.reusable())
+        return { result: saved.result, warm };
+    }
+    // A miss must go through normal preparation before any network transfer.
+    this.recent.delete(id);
+    const params = new URLSearchParams();
+    if (excluded.length) params.set("exclude", excluded.join(","));
+    return prepare(
+      `/api/tracks/${id}/playback${params.size ? `?${params}` : ""}`,
+      signal,
+    );
+  }
 }
 
 export function providerKey(track?: Track | null) {
@@ -98,17 +197,14 @@ async function prepare(url: string, signal: AbortSignal) {
 async function preloadRecording(
   entry: PreloadedPlayback,
   track: Track,
-  cache: Map<number, PreloadedPlayback>,
+  cache: PlaybackEntries,
 ) {
   const {
     id,
     controller: { signal },
   } = entry;
   try {
-    const { result, warm } = await prepare(
-      `/api/tracks/${id}/playback`,
-      signal,
-    );
+    const { result, warm } = await cache.resolve(id, entry.key, signal);
     describePlayback(result, track.links!.filter(canPlay), id);
     if (signal.aborted) return;
     entry.result = result;
@@ -130,34 +226,16 @@ export function useNextPlayback(
   id?: number,
   previous?: Track,
 ) {
-  const cached = useRef(new Map<number, PreloadedPlayback>());
+  const cached = useRef(new PlaybackEntries());
   useEffect(() => {
     const entries = cached.current;
-    return () => {
-      for (const entry of entries.values()) entry.controller.abort();
-      entries.clear();
-    };
+    return () => entries.clear();
   }, []);
 
   useEffect(() => {
     const entries = cached.current;
     const upcoming = [next, following];
-    for (const entry of entries.values()) {
-      // Keep the last play's bytes as well as the two upcoming selections.
-      // Going backwards makes the track we just left the next preload.
-      if (
-        entry.id === id ||
-        (entry.warm &&
-          previous?.track_id === entry.id &&
-          providerKey(previous) === entry.key) ||
-        upcoming.some(
-          (track) =>
-            track?.track_id === entry.id && providerKey(track) === entry.key,
-        )
-      )
-        continue;
-      discardPlayback(entries, entry.id);
-    }
+    entries.trim(id, previous, upcoming);
     if (!playing) return;
     for (const track of upcoming) {
       if (!track || entries.has(track.track_id)) continue;
@@ -210,13 +288,13 @@ export async function prepareRecording(
   id: number,
   key: string,
   excluded: string[],
-  entries: Map<number, PreloadedPlayback>,
+  entries: PlaybackEntries,
   signal: AbortSignal,
 ) {
   const preload = entries.get(id);
   let result: PlaybackPreparation | undefined;
   let warm: WarmMedia | undefined;
-  if (preload && !excluded.length && preload.key === key) {
+  if (preload && !excluded.length && matches(preload, key)) {
     if (preload.warm && preload.result)
       return {
         result: preload.result,
@@ -236,17 +314,11 @@ export async function prepareRecording(
     } else preload.controller.abort();
     result = preload.result;
     warm = preload.warm;
-  } else if (preload) discardPlayback(entries, id);
+  } else if (preload || excluded.length) entries.discard(id);
 
   const source = result ? ("prepared" as const) : ("cold" as const);
-  if (!result) {
-    const params = new URLSearchParams();
-    if (excluded.length) params.set("exclude", excluded.join(","));
-    ({ result, warm } = await prepare(
-      `/api/tracks/${id}/playback${params.size ? `?${params}` : ""}`,
-      signal,
-    ));
-  }
+  if (!result)
+    ({ result, warm } = await entries.resolve(id, key, signal, excluded));
   const entry: PreloadedPlayback = {
     id,
     key,

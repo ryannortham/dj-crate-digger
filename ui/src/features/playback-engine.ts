@@ -49,6 +49,7 @@ export interface WarmMedia {
   blob?: Blob;
   hls?: HlsMedia;
   replay?: TimelineInput;
+  replayBytes?: number;
 }
 interface OpenRequest {
   result: PlaybackPreparation;
@@ -226,6 +227,7 @@ function bufferFile(
           pending = undefined;
           if (next.done) {
             complete = true;
+            if (entry.warm?.replay) entry.warm.replayBytes = size;
             return;
           }
           recording.duration = metadata.duration;
@@ -324,7 +326,7 @@ async function preloadFile(
     const input = fileInput(result.codec, { url: relayUrl(result), response });
     if (supportsTimeline(input)) {
       const copy = response.clone();
-      entry.warm = { replay: bufferFile(input, entry) };
+      entry.warm = { replay: bufferFile(input, entry), replayBytes: length };
       return finishPreload(copy, signal, result);
     }
   }

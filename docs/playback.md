@@ -92,6 +92,17 @@ provider credential fingerprint, mode, format and codec. A change to any of thes
 miss. An in-memory preload can still be claimed without a second POST. A skip during a
 bounded file preload can start reading the same response before the file finishes.
 
+For mobile recordings with a cache key, the player keeps up to 16 more recent entries
+within a shared 48 MiB audio allowance outside the current, previous and two upcoming
+tracks. Partially played files and HLS segments can resume from this history. Moving in
+either direction refreshes the selected track's place in the history.
+
+When the player releases audio from memory, it retains up to 128 recent preparations
+for the current owner session. For 30 minutes from preparation, a matching source can
+reopen a complete recording from IndexedDB without another preparation request.
+A changed link, provider exclusion, expired preparation or missing recording requires
+normal preparation. Reloading the app drops all in-memory preparations.
+
 IndexedDB holds encrypted complete files and complete supported AAC HLS recordings up to
 32 MiB each. Stored HLS contains audio parts and timing information only. The player keeps
 keys in memory and checks the authenticated ciphertext before playback. Native URL playback,

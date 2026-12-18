@@ -216,8 +216,9 @@ first three audio segments, up to 4 MiB per track. The player also keeps buffere
 for the current and previous tracks in memory so Previous and Next can reuse it.
 Refreshing the page clears this memory buffer.
 
-On mobile over HTTPS, the player also keeps up to 256 MiB of encrypted audio on this device
-across restarts. Replaying still needs a connection to verify the source.
+On mobile over HTTPS, the player also keeps recent audio in memory for repeated skips
+in either direction. Up to 256 MiB of encrypted audio stays on this device across restarts.
+After a restart or when a source needs rechecking, playback needs a connection.
 The player removes older tracks as the cache fills. Signing out clears the cache, and the
 browser can reclaim space when the device is low on storage.
 
