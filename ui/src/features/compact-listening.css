@@ -1190,3 +1190,34 @@
     grid-area: tabs;
   }
 }
+
+[data-player-scroll] {
+  scroll-snap-type: y mandatory;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+  &::before {
+    display: block;
+    content: "";
+    height: var(--player-snap);
+    scroll-snap-align: start;
+  }
+  & > div {
+    min-height: 100%;
+    scroll-snap-align: start;
+  }
+  /* Pin the list at its top for capture. The shared player transition
+     supplies all motion through the snap area, including on fast flings. */
+  .player-scroll-content {
+    animation: pin-player-list linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: 0px var(--player-snap);
+  }
+}
+@keyframes pin-player-list {
+  from {
+    translate: 0 calc(-1 * var(--player-snap));
+  }
+  to {
+    translate: 0 0;
+  }
+}

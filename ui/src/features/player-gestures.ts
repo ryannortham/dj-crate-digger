@@ -1,5 +1,6 @@
-import { useRef, type WheelEvent } from "react";
+import { useEffect, useRef, type WheelEvent } from "react";
 import type { usePlayerNavigation } from "@/hooks/use-phone-navigation";
+import { scrollToPlayer } from "./player-scroll";
 import { useSwipe } from "@/hooks/use-swipe";
 import { useTrackSteps } from "@/hooks/use-track-steps";
 
@@ -17,14 +18,28 @@ export function usePlayerGestures(
 ) {
   const { previous, next } = useTrackSteps();
   const wheel = useRef({ at: -Infinity, amount: 0, eligible: false });
+  const scroll = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => scroll.current?.abort(), [trackId]);
   const onTouchStart = useSwipe((view, target) => {
+    scroll.current?.abort();
     if (
       !trackId ||
       target.closest("input, textarea, [role=slider], .playback-slider")
     )
       return;
     const horizontal = !details && !target.closest("a, button");
-    const pull = boundary(view, details) ? vertical : undefined;
+    const handle = target.closest(".inspector-bar, .detail-dock");
+    if (
+      details &&
+      vertical &&
+      !handle &&
+      "onscrollend" in view &&
+      CSS.supports("animation-timeline: scroll()")
+    ) {
+      scroll.current = scrollToPlayer(view, beginPull, vertical);
+      return;
+    }
+    const pull = handle || boundary(view, details) ? vertical : undefined;
     if (!horizontal && !pull) return;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fadeDistance = view.clientWidth / 2;

@@ -1,4 +1,5 @@
 import {
+  Activity,
   useLayoutEffect,
   ViewTransition,
   useCallback,
@@ -84,12 +85,14 @@ function PlayerHeader({
 
 function ListeningPage({
   covered,
+  expanding,
   onPull,
   page,
   children,
 }: {
   page: "queue" | "details";
   covered: boolean;
+  expanding: boolean;
   onPull?: PlayerGestures["onTouchStart"];
   children: ReactNode;
 }) {
@@ -104,11 +107,11 @@ function ListeningPage({
       inert={covered}
       aria-label={titles[page]}
       tabIndex={-1}
-      className="absolute inset-0 flex min-h-0 flex-col bg-background outline-none inert:invisible"
-      id="inspector"
-      data-player-page={page}
+      className={`absolute inset-0 flex min-h-0 flex-col bg-background outline-none ${expanding ? "opacity-0" : "inert:invisible"}`}
+      id={expanding ? undefined : "inspector"}
+      data-player-page={expanding ? "scroll" : page}
     >
-      <PlayerHeader page={page} onPull={onPull} />
+      {!expanding && <PlayerHeader page={page} onPull={onPull} />}
       {children}
     </div>
   );
@@ -207,25 +210,17 @@ type ListeningProps = {
   openPlayingTrack: (track: Track) => void;
 };
 
-function TrackContent({
-  library,
-  navigation,
-  actions,
-  selectPerson,
-  inspectTrack,
+function TrackViewport({
+  detailsOpen,
   gestures,
-  openPlayer,
-  docked,
-  openPlayingTrack,
-}: ListeningProps & { gestures: PlayerGestures }) {
-  const palette = useContext(PlayerPaletteContext);
-  const detailsOpen = navigation.destination === "details";
-  const { playInspected, playRelated } = actions;
-  const currentTrack = detailsOpen ? library.selected : library.playbackTrack;
-  const currentDetail = detailsOpen ? library.detail : library.playbackDetail;
-  const trackId = currentTrack?.track_id;
-  const showDetails =
-    currentTrack && !detailsOpen ? () => inspectTrack(currentTrack) : undefined;
+  retaining,
+  children,
+}: {
+  detailsOpen: boolean;
+  gestures: PlayerGestures;
+  retaining?: boolean;
+  children: ReactNode;
+}) {
   const restoreDetails = useCallback(
     (viewport: HTMLDivElement | null) => {
       if (!viewport) return;
@@ -248,79 +243,114 @@ function TrackContent({
   );
   return (
     <ViewTransition
-      name="player-body"
+      name={retaining ? "outgoing-scroll" : "player-body"}
       default="none"
       share={detailsOpen ? "body-collapse" : "body-expand"}
     >
       <ScrollArea
-        id="sheet-detail"
+        id={retaining ? undefined : "sheet-detail"}
         type="scroll"
         viewportProps={{ ...gestures, ref: restoreDetails }}
         className="min-h-0 flex-1"
         viewportClassName="px-5"
       >
-        <div
-          id="sheet-embed"
-          className="mobile-now-playing"
-          style={
-            docked && palette
-              ? ({
-                  "--sleeve-accent": rgb(palette.control),
-                  "--sleeve-primary": rgb(palette.mesh[0]),
-                } as React.CSSProperties)
-              : undefined
-          }
-        >
-          {currentTrack && (
-            <TrackHeading
-              track={currentTrack}
-              detail={currentDetail.data}
-              error={currentDetail.error}
-              phone={
-                detailsOpen
-                  ? {
-                      library,
-                      docked,
-                      play: () => playInspected(currentTrack),
-                      expand: openPlayer,
-                    }
-                  : undefined
-              }
-              onPlayingTrack={detailsOpen ? undefined : openPlayingTrack}
-              onPerson={selectPerson}
-            />
-          )}
-          {detailsOpen ? (
-            currentTrack &&
-            !currentTrack.owned &&
-            !library.detail.data?.owned && (
-              <ReviewActions track={currentTrack} library={library} labelled />
-            )
-          ) : (
-            <Player library={library} />
-          )}
-          {showDetails && (
-            <button
-              type="button"
-              className="player-skip"
-              aria-label="Track details"
-              onClick={showDetails}
-            >
-              <ChevronUp aria-hidden />
-            </button>
-          )}
+        <div className="player-scroll-content">
+          <Activity mode={retaining ? "hidden" : "visible"}>
+            {children}
+          </Activity>
         </div>
-        {detailsOpen && (
-          <ErrorBoundary scope="track details" resetKey={trackId}>
-            <Inspector
-              library={library}
-              onPerson={selectPerson}
-              play={playRelated}
-            />
-          </ErrorBoundary>
-        )}
       </ScrollArea>
     </ViewTransition>
+  );
+}
+
+function TrackContent({
+  library,
+  navigation,
+  actions,
+  selectPerson,
+  inspectTrack,
+  gestures,
+  retaining,
+  openPlayer,
+  docked,
+  openPlayingTrack,
+}: ListeningProps & { gestures: PlayerGestures; retaining?: boolean }) {
+  const palette = useContext(PlayerPaletteContext);
+  const detailsOpen = retaining || navigation.destination === "details";
+  const { playInspected, playRelated } = actions;
+  const currentTrack = detailsOpen ? library.selected : library.playbackTrack;
+  const currentDetail = detailsOpen ? library.detail : library.playbackDetail;
+  const trackId = currentTrack?.track_id;
+  const showDetails =
+    currentTrack && !detailsOpen ? () => inspectTrack(currentTrack) : undefined;
+  return (
+    <TrackViewport
+      detailsOpen={detailsOpen}
+      gestures={gestures}
+      retaining={retaining}
+    >
+      <div
+        id={retaining ? undefined : "sheet-embed"}
+        className="mobile-now-playing"
+        style={
+          docked && palette
+            ? ({
+                "--sleeve-accent": rgb(palette.control),
+                "--sleeve-primary": rgb(palette.mesh[0]),
+              } as React.CSSProperties)
+            : undefined
+        }
+      >
+        {currentTrack && (
+          <TrackHeading
+            track={currentTrack}
+            detail={currentDetail.data}
+            error={currentDetail.error}
+            phone={
+              detailsOpen
+                ? {
+                    library,
+                    docked,
+                    play: () => playInspected(currentTrack),
+                    expand: openPlayer,
+                  }
+                : undefined
+            }
+            onPlayingTrack={detailsOpen ? undefined : openPlayingTrack}
+            onPerson={selectPerson}
+          />
+        )}
+        {detailsOpen ? (
+          currentTrack &&
+          !currentTrack.owned &&
+          !library.detail.data?.owned && (
+            <ReviewActions track={currentTrack} library={library} labelled />
+          )
+        ) : (
+          <Player library={library} />
+        )}
+        {showDetails && (
+          <button
+            type="button"
+            className="player-skip"
+            aria-label="Track details"
+            onClick={showDetails}
+          >
+            <ChevronUp aria-hidden />
+          </button>
+        )}
+      </div>
+      {detailsOpen && (
+        <ErrorBoundary scope="track details" resetKey={trackId}>
+          <Inspector
+            library={library}
+            onPerson={selectPerson}
+            play={playRelated}
+          />
+        </ErrorBoundary>
+      )}
+    </TrackViewport>
   );
 }
 
@@ -335,8 +365,10 @@ export function PhoneListening({
   container: HTMLDivElement | null;
 }) {
   const { navigation, actions, library } = props;
-  const { destination, modal } = navigation;
-  // The gesture outlives the outgoing scroll viewport during a shared transition.
+  const { destination, modal, expanding } = navigation;
+  const visible = expanding ? "details" : destination;
+  // Native momentum needs the original scroll viewport through scrollend.
+  // Hide its contents during the preview, keeping expanded lists on cancel.
   const track = library.playbackTrack;
   const details = destination === "details";
   const expand = props.docked ? props.openPlayer : undefined;
@@ -358,14 +390,19 @@ export function PhoneListening({
           >
             {children}
           </div>
-          {destination && (
+          {visible && (
             <ListeningPage
-              page={destination}
+              page={visible}
+              expanding={expanding}
               covered={modal}
               onPull={pullHeader ? gestures.onTouchStart : undefined}
             >
-              {destination === "details" ? (
-                <TrackContent {...props} gestures={gestures} />
+              {visible === "details" ? (
+                <TrackContent
+                  {...props}
+                  gestures={gestures}
+                  retaining={expanding}
+                />
               ) : (
                 <PlaybackQueue
                   library={library}

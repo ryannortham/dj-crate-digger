@@ -257,13 +257,49 @@ def check_player_gestures(page, player, details):
     sleeve.hover()
     page.mouse.wheel(0, 100)
     expect(details).to_be_visible()
-    # Scroll back to the boundary without closing details. Wait for the native
-    # scroll to finish before starting a separate gesture on the header.
+    # A gesture within a long list must keep its native momentum.
     viewport = details.locator("#sheet-detail [data-slot=scroll-area-viewport]").first
     details.locator("#detail-content").evaluate("el => el.style.minHeight = '2000px'")
-    assert viewport.evaluate("el => { el.scrollTop = 90; return el.scrollTop }") == 90
+    viewport.evaluate("el => el.scrollTop = 1100")
     swipe(page, (200, 275), (200, 425))
+    page.wait_for_function(
+        "document.querySelector('#sheet-detail [data-slot=scroll-area-viewport]').scrollTop < 1000"
+    )
+    expect(details).to_be_visible()
+
+    # From just below the top, the same touch can cross the boundary. Check
+    # that the original list stays mounted and the transition follows the
+    # native scroll offset before history changes.
+    page.emulate_media(reduced_motion="no-preference")
+    viewport.evaluate("el => { window.list = el; el.scrollTop = 30 }")
+    progress = []
+
+    def held():
+        frame = page.wait_for_function(
+            """previous => {
+                const body = document.getAnimations().find(a => a.animationName === 'player-rise');
+                const list = window.list;
+                const distance = list.firstElementChild.offsetTop;
+                const progress = 1 - list.scrollTop / distance;
+                if (body?.playState === 'paused' && list.isConnected && progress > previous
+                    && Math.abs(body.effect.getComputedTiming().progress - (1 - progress)) < .01)
+                    return progress;
+            }""",
+            arg=progress[-1] if progress else 0,
+        )
+        progress.append(frame.json_value())
+        assert page.evaluate("history.state.player.page") == "details"
+
+    swipe(page, (200, 310), (200, 460), on_move=held, cancel=True)
+    page.wait_for_function("!document.activeViewTransition")
     expect(viewport).to_have_js_property("scrollTop", 0)
+    assert viewport.evaluate("el => el === window.list")
+    viewport.evaluate("el => el.scrollTop = 30")
+    swipe(page, (200, 310), (200, 740))
+    page.wait_for_function("history.state.player.page === 'player'")
+    expect(player).to_be_visible()
+    page.emulate_media(reduced_motion="reduce")
+    player.locator(".player-skip").tap()
     expect(details).to_be_visible()
     swipe(page, (210, 30), (210, 170))
     expect(player).to_be_visible()

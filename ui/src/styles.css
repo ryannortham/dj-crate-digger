@@ -2439,6 +2439,17 @@ main:has(#workspace[data-view="dig"]) {
 /* Keep the cover, title and timeline together in the scrolling snapshot.
    Only the controls that have to change position leave that surface. */
 :root:active-view-transition-type(pull) {
+  /* The outgoing scroller stays mounted while the browser snaps. Pair its
+     visible body with the sheet even when React retains the old viewport. */
+  &:has([data-player-scroll]) {
+    [data-player-scroll] ~ [data-slot="scroll-area-scrollbar"] {
+      opacity: 0;
+    }
+    #sheet-detail {
+      view-transition-name: player-body;
+      view-transition-class: body-expand;
+    }
+  }
   /* The gesture already drives the sheet. Its entrance translation would
      put the buttons below their track on the return trip. */
   .now-playing-sheet[data-state] {

@@ -4,12 +4,12 @@ function playerPositions() {
   // The opening sheet can still have its entrance offset during capture.
   const top =
     document
-      .querySelector("#sheet-embed")
+      .querySelector("#inspector #sheet-embed")
       ?.closest("[data-player-page]")
       ?.getBoundingClientRect().top ?? 0;
   const centre = (selector: string) => {
     const rect = document
-      .querySelector("#sheet-embed " + selector)
+      .querySelector("#inspector #sheet-embed " + selector)
       ?.getBoundingClientRect();
     return rect && rect.top - top + rect.height / 2;
   };
@@ -17,7 +17,7 @@ function playerPositions() {
     play: centre("[data-playback-toggle]"),
     reviews: centre(".review-actions"),
     controls: Array.from(
-      document.querySelectorAll("#sheet-embed .transport button"),
+      document.querySelectorAll("#inspector #sheet-embed .transport button"),
       (button) => {
         const rect = button.getBoundingClientRect();
         return rect.left + rect.width / 2;
@@ -31,7 +31,7 @@ function playerPositions() {
 export function playerPull(cancel: () => void) {
   const source = playerPositions();
   let progress = 0;
-  let drag = 0;
+  let drag: number | undefined;
   let travel = 0;
   let released: boolean | undefined;
   let animations: Animation[] = [];
@@ -98,7 +98,8 @@ export function playerPull(cancel: () => void) {
           animations[0]?.effect?.getComputedTiming().duration ?? 0,
         );
         for (const animation of animations) animation.pause();
-        move(drag);
+        if (drag === undefined) seek(progress);
+        else move(drag);
         if (released !== undefined) release(released);
       },
       () => {}, // The browser can skip capture during an interrupted navigation.
@@ -130,5 +131,5 @@ export function playerPull(cancel: () => void) {
     // In landscape the two play buttons can be very close.
     seek(distance / Math.max(travel, Math.min(window.innerHeight * 0.4, 360)));
   }
-  return { move, release, capture };
+  return { move, seek, release, capture };
 }
