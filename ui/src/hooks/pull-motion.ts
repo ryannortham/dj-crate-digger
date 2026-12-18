@@ -1,3 +1,18 @@
+const flickSpeed = 0.55;
+
+// With control points at thirds of the duration, the initial slope is
+// 3 * y1. Match the release speed in px/ms, then coast to a stop without
+// overshooting, even if only a sliver of the next cover remains to travel.
+export function flickEasing(
+  velocity: number,
+  remaining: number,
+  duration: number,
+) {
+  if (velocity < flickSpeed || remaining <= 0 || !duration) return;
+  const slope = Math.min(3, (velocity * duration) / remaining);
+  return `cubic-bezier(0.333333, ${slope / 3}, 0.666667, 1)`;
+}
+
 // Vertical distances are positive towards the destination. Horizontal slides
 // keep the signed offset until release, so reversing direction cancels a skip.
 export function trackPull(start: number) {
@@ -45,7 +60,7 @@ export function trackPull(start: number) {
     const commit =
       velocity > -0.5 &&
       (distance >= Math.min(144, width * 0.3) ||
-        (distance >= 40 && velocity >= 0.55));
+        (distance >= 40 && velocity >= flickSpeed));
     return { commit, velocity };
   }
 

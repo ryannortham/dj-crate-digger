@@ -1,6 +1,7 @@
 import { revealCards } from "./card-entrance";
 import { useCallback, useLayoutEffect, useRef, type ReactElement } from "react";
 import { useTrackSteps } from "@/hooks/use-track-steps";
+import { flickEasing } from "@/hooks/pull-motion";
 
 export function PlayerTrackTransition({
   trackId,
@@ -17,7 +18,12 @@ export function PlayerTrackTransition({
   );
 }
 
-type SleeveFrame = { offset: number; opacity: number; bounds: DOMRect };
+type SleeveFrame = {
+  offset: number;
+  opacity: number;
+  bounds: DOMRect;
+  velocity: number;
+};
 
 // The new title and genre can change the space available to the sleeve.
 // Start from the size and centre the listener was holding.
@@ -31,6 +37,26 @@ function coverStart(cover: HTMLElement, x: number, frame?: SleeveFrame) {
   return `${horizontal} translateY(${y}px) scale(${held.width / target.width})`;
 }
 
+function slideTiming(
+  style: CSSStyleDeclaration,
+  direction: number,
+  frame?: SleeveFrame,
+) {
+  const { offset = 0, velocity = 0 } = frame ?? {};
+  const options = trackTiming(
+    style,
+    "--motion-player",
+    offset ? "--ease-sleeve" : "--ease-standard",
+  );
+  const flick = flickEasing(
+    velocity,
+    window.innerWidth + direction * offset,
+    options.duration,
+  );
+  if (flick) options.easing = flick;
+  return { options, flick };
+}
+
 // Move the sleeve independently of the metadata. Keep the live controls,
 // backdrop and audio element outside the snapshot.
 function slideTrack(
@@ -41,11 +67,7 @@ function slideTrack(
   frame?: SleeveFrame,
 ) {
   const { offset, opacity } = frame ?? { offset: 0, opacity: 1 };
-  const options = trackTiming(
-    style,
-    "--motion-player",
-    offset ? "--ease-sleeve" : "--ease-standard",
-  );
+  const { options, flick } = slideTiming(style, direction, frame);
   const animations: Animation[] = [];
   for (const root of [current, outgoing]) {
     const entering = root === current;
@@ -72,6 +94,9 @@ function slideTrack(
         options,
       );
       slide.id = entering ? "cover-in" : "cover-out";
+      // Count the frame spent switching tracks instead of holding the
+      // release position again while the browser schedules the animation.
+      if (flick) slide.startTime = document.timeline.currentTime;
       animations.push(slide);
     }
     for (const text of root.querySelectorAll(
@@ -329,6 +354,7 @@ function captureTrack(
       cover && title
         ? {
             offset: new DOMMatrix(getComputedStyle(cover).transform).m41,
+            velocity: Number(element.parentElement?.dataset.slideVelocity ?? 0),
             bounds: cover.getBoundingClientRect(),
             opacity: Number(getComputedStyle(title).opacity),
           }

@@ -188,6 +188,16 @@ def pull_player(page, start, end, *, cancel=False):
 
 
 def check_player_gestures(page, player, details):
+    def check_edge(x):
+        assert player.evaluate(
+            """(root, x) => {
+                const art = root.querySelector('#playing').parentElement.querySelector('.sleeve-face');
+                const rect = art.getBoundingClientRect();
+                return document.elementsFromPoint(x, rect.top + rect.height / 2).includes(art);
+            }""",
+            x,
+        )
+
     def check_slide(track, direction, opacity=1):
         expect(player.locator("#playing strong")).to_have_text(f"Discovery {track}")
         assert player.evaluate(
@@ -225,6 +235,8 @@ def check_player_gestures(page, player, details):
         frames = []
 
         def held():
+            if not origin and frames:
+                check_edge(page.viewport_size["width"] - 1)
             frames.append(
                 player.evaluate(
                     """root => {
@@ -242,7 +254,15 @@ def check_player_gestures(page, player, details):
 
         # A small first move precedes Chromium's touchmove threshold.
         distance = 6 if cancel else 80
-        swipe(page, (120, 230), (280, 230), via=(120 + distance, 230), on_move=held, cancel=cancel)
+        swipe(
+            page,
+            (120, 230),
+            (280, 230),
+            via=(120 + distance, 230),
+            on_move=held,
+            cancel=cancel,
+            flick=not cancel,
+        )
         first, last = frames
         if not origin:
             assert all(frame[3:] == [page.viewport_size["width"], 0] for frame in frames)
@@ -278,7 +298,7 @@ def check_player_gestures(page, player, details):
     previous.tap()
     check_slide(1, -1)
     # Swipe back before the next slide has finished.
-    swipe(page, (290, 230), (130, 230))
+    swipe(page, (290, 230), (130, 230), on_move=lambda: check_edge(0), flick=True)
     expect(player.locator("#playing strong")).to_have_text("Discovery 2")
     # Freeze the incoming cover partway through the slide. The next drag
     # must add to this position and the release must start at the same point.
@@ -291,7 +311,9 @@ def check_player_gestures(page, player, details):
         const cover = root.querySelector('[data-player-transition] > .track-transition-content .sleeve-face');
         return new DOMMatrix(getComputedStyle(cover).transform).m41;
     }""")
-    assert 10 < origin < 200
+    # At this speed the slide coasts out from release. At 40% of its
+    # duration, the remaining distance follows (1 - 0.4) cubed.
+    assert abs(origin - (page.viewport_size["width"] - 160) * 0.6**3) < 1
     opacity = drag_back(origin=origin)
     expect(player.locator("#playing strong")).to_have_text("Discovery 1")
     assert player.evaluate(

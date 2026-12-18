@@ -474,7 +474,6 @@
   #sheet-embed [data-player-transition] {
     --ease-sleeve: cubic-bezier(0.32, 0.15, 0.42, 1);
     overflow-x: clip;
-    overflow-clip-margin: max(16px, (100vw - 400px) / 2);
     display: flex;
     flex-direction: column;
     flex: 1 0 auto;
@@ -489,6 +488,17 @@
     display: flex;
     flex-direction: column;
     overflow: visible;
+  }
+  /* Clip both covers at the screen edge. The live heading and its snapshot
+     keep the same inset as the controls, including on wide phones. */
+  @media (orientation: portrait), (min-height: 541px) {
+    #sheet-embed [data-player-transition] {
+      width: 100vw;
+      align-self: center;
+    }
+    #sheet-embed [data-player-transition] .track-transition-content {
+      padding-inline: max(16px, (100% - 400px) / 2);
+    }
   }
   #sheet-embed .transport {
     --play-diameter: 64;

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { trackPull } from "./pull-motion";
+import { flickEasing, trackPull } from "./pull-motion";
 
 it("commits a deliberate pull at 80px and ignores old momentum", () => {
   const pull = trackPull(0);
@@ -30,8 +30,14 @@ it("recognises a short flick after holding but ignores small movements", () => {
     const slide = trackPull(0);
     slide.move(48 * sign, 500);
     slide.move(48 * sign, 500);
-    expect(slide.releaseSlide(48 * sign, 510, 390).commit).toBe(true);
-    expect(slide.releaseSlide(48 * sign, 650, 390).commit).toBe(false);
+    const flick = slide.releaseSlide(48 * sign, 510, 390);
+    expect(flick.commit).toBe(true);
+    expect(flickEasing(flick.velocity, 320, 320)).toBe(
+      "cubic-bezier(0.333333, 0.5, 0.666667, 1)",
+    );
+    const held = slide.releaseSlide(48 * sign, 650, 390);
+    expect(held.commit).toBe(false);
+    expect(flickEasing(held.velocity, 320, 320)).toBeUndefined();
   }
 });
 

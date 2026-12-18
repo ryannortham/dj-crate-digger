@@ -1,6 +1,7 @@
 """Review-control acceptance with fixture tracks and every browser request intercepted."""
 
 import json
+import time
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
@@ -234,10 +235,16 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
     assert errors == []
 
 
-def swipe(page, start, end, *, on_move=None, cancel=False, via=None):
+def swipe(page, start, end, *, on_move=None, cancel=False, via=None, flick=False):
     """Dispatch real touch input, including the moves used to distinguish scrolling."""
     session = page.context.new_cdp_session(page)
     try:
+        # Keep flick speed independent of CDP latency and any layout checks.
+        start_time = time.time() - 0.06
+
+        def timestamp(step):
+            return {"timestamp": start_time + step * 0.02} if flick else {}
+
         midpoint = via or tuple((a + b) / 2 for a, b in zip(start, end, strict=True))
         for step, (x, y) in enumerate((start, midpoint, end)):
             session.send(
@@ -245,13 +252,14 @@ def swipe(page, start, end, *, on_move=None, cancel=False, via=None):
                 {
                     "type": "touchStart" if step == 0 else "touchMove",
                     "touchPoints": [{"x": x, "y": y}],
+                    **timestamp(step),
                 },
             )
             if step and on_move:
                 on_move()
         session.send(
             "Input.dispatchTouchEvent",
-            {"type": "touchCancel" if cancel else "touchEnd", "touchPoints": []},
+            {"type": "touchCancel" if cancel else "touchEnd", "touchPoints": [], **timestamp(3)},
         )
     finally:
         session.detach()

@@ -36,8 +36,12 @@ function holdSlide(view: HTMLElement) {
         String(opacity * Math.max(0, 1 - Math.abs(distance) / fadeDistance)),
       );
     },
+    release(velocity: number) {
+      if (track) track.dataset.slideVelocity = String(velocity);
+    },
     resume() {
       view.removeAttribute("data-dragging");
+      if (track) delete track.dataset.slideVelocity;
       track?.style.removeProperty("--cover-drag");
       track?.style.removeProperty("--track-drag-opacity");
       for (const slide of slides)
@@ -75,6 +79,13 @@ export function usePlayerGestures(
     const fadeDistance = view.clientWidth / 2;
     let preview: ReturnType<typeof beginPull>;
     let drag: ReturnType<typeof holdSlide> | undefined;
+    const skip = (step?: () => void) =>
+      horizontal && step
+        ? (velocity: number) => {
+            drag?.release(velocity);
+            step();
+          }
+        : undefined;
     const accept =
       pull &&
       ((velocity: number) => {
@@ -84,8 +95,8 @@ export function usePlayerGestures(
       });
     return {
       directions: {
-        left: horizontal ? next : undefined,
-        right: horizontal ? previous : undefined,
+        left: skip(next),
+        right: skip(previous),
         down: details ? accept : undefined,
         up: details ? undefined : accept,
       },
