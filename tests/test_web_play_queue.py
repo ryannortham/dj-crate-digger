@@ -148,11 +148,21 @@ def check_player_gestures(page, player, details):
             const slide = id => animations.find(a => a.id === id);
             const offset = (id, index) =>
                 new DOMMatrix(slide(id).effect.getKeyframes()[index].transform).m41;
+            const fades = animations.filter(a => a.id === 'track-crossfade');
+            const fadesInPlace = (target, from, to) => {
+                const effect = fades.find(a => a.effect.target === target)?.effect;
+                if (!effect) return false;
+                const {duration, delay} = effect.getTiming();
+                const frames = effect.getKeyframes();
+                return duration === (to ? 5000 : 2500) && delay === (to ? 2500 : 0) &&
+                    frames.every(frame => !frame.transform && !frame.translate) &&
+                    +frames[0].opacity === from && +frames.at(-1).opacity === to;
+            };
             const correct = slide('cover-in').effect.getTiming().duration === 10000 &&
                 direction * offset('cover-in', 0) > 0 &&
                 direction * offset('cover-out', 1) < 0 &&
-                animations.some(a => a.id === 'track-crossfade' &&
-                    a.effect.target === root.querySelector('#playing'));
+                fadesInPlace(root.querySelector('#playing'), 0, 1) &&
+                fadesInPlace(root.querySelector('.track-transition-snapshot .detail-identity'), 1, 0);
             slide('cover-in').finish();
             return correct;
         }""",
@@ -172,12 +182,14 @@ def check_player_gestures(page, player, details):
     # Leave time to inspect the actual keyframes even on busy workers. Finish each
     # transition explicitly so none of that duration is added to the test.
     page.evaluate("document.documentElement.style.setProperty('--motion-player', '10s')")
+    player.evaluate("el => el.style.setProperty('--motion-content', '5s')")
     swipe(page, (120, 230), (285, 230))
     check_slide(1, -1)
     player.get_by_role("button", name="Next track").tap()
     check_slide(2, 1)
     player.get_by_role("button", name="Previous track").tap()
     check_slide(1, -1)
+    player.evaluate("el => el.style.removeProperty('--motion-content')")
     player.get_by_role("button", name="Pause", exact=True).tap()
     pull_player(page, (210, 300), (210, 145), cancel=True)
     expect(player).to_be_visible()

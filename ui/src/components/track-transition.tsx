@@ -23,17 +23,18 @@ function slideTrack(
   current: HTMLElement,
   outgoing: HTMLElement,
   direction: number,
-  options: KeyframeAnimationOptions,
-  drag: number,
+  style: CSSStyleDeclaration,
 ) {
+  const options = trackTiming(style, "--motion-player");
+  const drag = parseFloat(style.getPropertyValue("--cover-drag")) || 0;
   const animations: Animation[] = [];
   for (const root of [current, outgoing]) {
     const entering = root === current;
     const cover = root.querySelector<HTMLElement>(
       '[data-track-motion="sleeve"], [data-track-motion="cover"]',
     );
+    const full = cover?.dataset.trackMotion === "sleeve";
     if (cover) {
-      const full = cover.dataset.trackMotion === "sleeve";
       const distance = full ? window.innerWidth : cover.offsetWidth + 8;
       const start = entering ? direction * distance + drag : drag;
       const end = entering ? 0 : -direction * distance;
@@ -56,6 +57,18 @@ function slideTrack(
     for (const text of root.querySelectorAll(
       '[data-track-motion="metadata"]',
     )) {
+      if (full) {
+        // Clear the old lettering before fading the new title into the same space.
+        const timing = trackTiming(style, "--motion-content");
+        const exit = timing.duration / 2;
+        const fade = text.animate(
+          { opacity: entering ? [0, 1] : [1, 0] },
+          entering ? { ...timing, delay: exit } : { ...timing, duration: exit },
+        );
+        fade.id = "track-crossfade";
+        animations.push(fade);
+        continue;
+      }
       const hidden = {
         opacity: 0,
         transform: `translateX(${(entering ? 1 : -1) * direction * 14}px)`,
@@ -223,26 +236,32 @@ export function TrackTransition({
   );
 }
 
+function trackTiming(
+  style: CSSStyleDeclaration,
+  token: "--motion-player" | "--motion-content",
+) {
+  const duration = style.getPropertyValue(token).trim();
+  return {
+    duration: parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000),
+    easing: style.getPropertyValue("--ease-standard").trim(),
+    fill: "both",
+  } satisfies KeyframeAnimationOptions;
+}
+
 function animateTrack(
   element: HTMLElement,
   outgoing: HTMLElement,
   direction?: 1 | -1,
 ) {
   const style = getComputedStyle(element);
-  const duration = style
-    .getPropertyValue(direction ? "--motion-player" : "--motion-content")
-    .trim();
-  const options: KeyframeAnimationOptions = {
-    duration: parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000),
-    easing: style.getPropertyValue("--ease-standard").trim(),
-    fill: "both",
-  };
   if (direction) {
-    const drag = parseFloat(style.getPropertyValue("--cover-drag")) || 0;
-    const animations = slideTrack(element, outgoing, direction, options, drag);
+    const animations = slideTrack(element, outgoing, direction, style);
     if (animations.length) return animations;
   }
-  const fade = element.animate([{ opacity: 0 }, { opacity: 1 }], options);
+  const fade = element.animate(
+    [{ opacity: 0 }, { opacity: 1 }],
+    trackTiming(style, "--motion-content"),
+  );
   fade.id = "track-crossfade";
   revealCards(element);
   return [fade];
