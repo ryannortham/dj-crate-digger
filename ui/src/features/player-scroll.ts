@@ -29,15 +29,18 @@ export function scrollToPlayer(
   window.addEventListener("resize", cancel, { signal });
 
   let pull = 0;
+  let vertical = false;
   function distance(touch: Touch) {
     const dy = touch.clientY - y;
-    return dy > Math.abs(touch.clientX - x) ? Math.max(0, dy - start) : 0;
+    // Once a downward pull starts, sideways drift cannot rewind it.
+    if (!vertical && dy >= 8 && dy > Math.abs(touch.clientX - x))
+      vertical = true;
+    return vertical ? Math.max(0, dy - start) : 0;
   }
   // The compositor may report reaching the top just after touchmove.
   // Stop observing on lift-off so momentum can never trigger a pull.
   function follow() {
-    if (!reduced && pull && view.scrollTop <= 0)
-      preview ??= beginPull("scroll");
+    if (!reduced && pull && view.scrollTop <= 0) preview ??= beginPull();
     preview?.move(pull);
   }
   view.addEventListener("scroll", follow, { signal });

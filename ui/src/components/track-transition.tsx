@@ -17,6 +17,8 @@ export function PlayerTrackTransition({
   );
 }
 
+type SleeveFrame = { offset: number; opacity: number };
+
 // Move the sleeve independently of the metadata. Keep the live controls,
 // backdrop and audio element outside the snapshot.
 function slideTrack(
@@ -24,23 +26,21 @@ function slideTrack(
   outgoing: HTMLElement,
   direction: number,
   style: CSSStyleDeclaration,
+  { offset, opacity }: SleeveFrame = { offset: 0, opacity: 1 },
 ) {
   const options = trackTiming(style, "--motion-player");
-  const drag = parseFloat(style.getPropertyValue("--cover-drag")) || 0;
-  const opacity = parseFloat(
-    style.getPropertyValue("--track-drag-opacity") || "1",
-  );
   const animations: Animation[] = [];
   for (const root of [current, outgoing]) {
     const entering = root === current;
-    const cover = root.querySelector<HTMLElement>(
+    const covers = root.querySelectorAll<HTMLElement>(
       '[data-track-motion="sleeve"], [data-track-motion="cover"]',
     );
-    const full = cover?.dataset.trackMotion === "sleeve";
-    if (cover) {
-      const distance = full ? window.innerWidth : cover.offsetWidth + 8;
-      const start = entering ? direction * distance + drag : drag;
-      const end = entering ? 0 : -direction * distance;
+    const full = covers[0]?.dataset.trackMotion === "sleeve";
+    for (const [index, cover] of covers.entries()) {
+      const step =
+        direction * (full ? window.innerWidth : cover.offsetWidth + 8);
+      const start = offset + (entering ? step : -index * step);
+      const end = entering ? 0 : -(index + 1) * step;
       const slide = cover.animate(
         [
           {
@@ -90,6 +90,32 @@ function slideTrack(
   return animations;
 }
 
+type ActiveTransition = {
+  animation: Animation;
+  direction?: 1 | -1;
+  node: HTMLDivElement;
+  cancel: () => void;
+};
+
+// A second skip in the same direction can leave the previous sleeve
+// partly visible. Keep just that neighbour until it clears the edge.
+function retainTrailingSleeve(
+  interrupted: ActiveTransition,
+  outgoing: { node: HTMLDivElement; sleeve?: SleeveFrame },
+  direction: 1 | -1,
+) {
+  if (
+    interrupted.direction !== direction ||
+    !outgoing.sleeve ||
+    outgoing.sleeve.offset * direction <= 0
+  )
+    return;
+  const trailing = interrupted.node.querySelector(
+    '[data-track-motion="sleeve"]',
+  );
+  if (trailing) outgoing.node.querySelector(".playing-art")?.append(trailing);
+}
+
 export function TrackTransition({
   children,
   trackId,
@@ -108,15 +134,12 @@ export function TrackTransition({
   const previous = useRef<{
     trackId: number | string;
     node: HTMLDivElement;
+    sleeve?: SleeveFrame;
     top: number;
     left: number;
     width: number;
   } | null>(null);
-  const active = useRef<{
-    animation: Animation;
-    node: HTMLDivElement;
-    cancel: () => void;
-  } | null>(null);
+  const active = useRef<ActiveTransition | null>(null);
 
   // Only snapshot a player's outgoing frame when React detaches it. Progress
   // updates should not repeatedly clone the cover, or miss a late image load.
@@ -160,6 +183,8 @@ export function TrackTransition({
     const interrupted = active.current;
     const node = document.createElement("div");
     node.className = "track-transition-snapshot";
+    if (interrupted && direction)
+      retainTrailingSleeve(interrupted, outgoing, direction);
     if (interrupted && !player) {
       // Freeze the visible blend when another selection interrupts the fade.
       node.append(interrupted.node);
@@ -200,10 +225,10 @@ export function TrackTransition({
       .querySelectorAll("[data-artwork-reveal]")
       .forEach((child) => child.removeAttribute("data-artwork-reveal"));
     (overlay ?? host.current).prepend(node);
-    const animations = animateTrack(element, node, direction);
+    const animations = animateTrack(element, node, direction, outgoing.sleeve);
     const animation = animations[0];
     const cancel = () => animations.forEach((item) => item.cancel());
-    active.current = { animation, node, cancel };
+    active.current = { animation, node, cancel, direction };
     const finish = () => {
       if (active.current?.animation !== animation) return;
       cancel();
@@ -255,10 +280,11 @@ function animateTrack(
   element: HTMLElement,
   outgoing: HTMLElement,
   direction?: 1 | -1,
+  sleeve?: SleeveFrame,
 ) {
   const style = getComputedStyle(element);
   if (direction) {
-    const animations = slideTrack(element, outgoing, direction, style);
+    const animations = slideTrack(element, outgoing, direction, style, sleeve);
     if (animations.length) return animations;
   }
   const fade = element.animate(
@@ -276,7 +302,20 @@ function captureTrack(
   trackId: number | string,
 ) {
   const node = element.cloneNode(true) as HTMLDivElement;
-  if (!viewport) return { trackId, node, top: 0, left: 0, width: 0 };
+  if (!viewport) {
+    // Read the visible position before React removes the old track, including
+    // any slide still in flight when the next swipe began.
+    const cover = element.querySelector('[data-track-motion="sleeve"]');
+    const title = element.querySelector('[data-track-motion="metadata"]');
+    const sleeve =
+      cover && title
+        ? {
+            offset: new DOMMatrix(getComputedStyle(cover).transform).m41,
+            opacity: Number(getComputedStyle(title).opacity),
+          }
+        : undefined;
+    return { trackId, node, sleeve, top: 0, left: 0, width: 0 };
+  }
   const rect = element.getBoundingClientRect();
   const viewportRect = viewport.getBoundingClientRect();
   return {

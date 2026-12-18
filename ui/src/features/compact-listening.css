@@ -287,6 +287,7 @@
   }
 
   .sleeve-face {
+    grid-area: 1 / 1;
     width: min(100cqw, 100cqh);
     max-width: 360px;
     aspect-ratio: 1;
@@ -461,7 +462,7 @@
     overflow: visible;
   }
   #sheet-embed .transport {
-    --play-diameter: 64px;
+    --play-diameter: 64;
   }
   #sheet-embed .player-queue-action {
     margin-inline-start: auto;
@@ -484,13 +485,28 @@
   }
 
   .mobile-now-playing .transport [data-playback-toggle] {
-    width: var(--play-diameter);
-    height: var(--play-diameter);
+    width: calc(var(--play-diameter) * 1px);
+    height: calc(var(--play-diameter) * 1px);
   }
 
   .mobile-now-playing .transport [data-playback-toggle] svg {
     width: 26px;
     height: 26px;
+  }
+
+  /* Keep the captured box the same size at both ends. Scaling lets the
+     browser move Play on the same timeline as Previous and Next. */
+  :root:active-view-transition-type(pull)
+    #sheet-embed
+    .transport
+    [data-playback-toggle] {
+    width: 64px;
+    height: 64px;
+    margin: calc((var(--play-diameter) - 64) * 0.5px);
+    scale: calc(var(--play-diameter) / 64);
+    svg {
+      scale: calc(64 / var(--play-diameter));
+    }
   }
 
   #sheet-embed .playback-slider {
@@ -941,7 +957,7 @@
     display: contents;
   }
   #sheet-embed .dock-row .transport {
-    --play-diameter: 44px;
+    --play-diameter: 44;
     gap: 0;
     flex-wrap: nowrap;
   }
@@ -1081,7 +1097,7 @@
     margin-block-start: var(--item-inset);
   }
   #sheet-embed .transport {
-    --play-diameter: 56px;
+    --play-diameter: 56;
   }
 }
 
@@ -1137,7 +1153,7 @@
     gap: 6px;
   }
   #sheet-embed .transport {
-    --play-diameter: 46px;
+    --play-diameter: 46;
   }
   #inspector[data-player-page="player"] .player-skip {
     position: absolute;

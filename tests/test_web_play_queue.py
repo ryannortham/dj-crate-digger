@@ -121,10 +121,8 @@ def pull_player(page, start, end, *, cancel=False):
                 const rise = animations.find(a => a.animationName === 'player-rise'
                     && a.effect.getTiming().direction === direction);
                 if (!body || body.playState !== 'paused') return;
-                const align = animations.filter(a => a.animationName === 'player-align'
-                    && a.effect.getTiming().direction === direction);
-                if (align.length !== 3 || group('sleeve-1')) return;
-                const parts = [rise, ...align, group('player-toggle'), group('player-previous'),
+                if (group('sleeve-1')) return;
+                const parts = [rise, group('player-toggle'), group('player-previous'),
                     group('player-next'), group('player-reviews'),
                     ...['details-rise', 'dock-rise', 'identity-rise', 'summary-rise'].map(name =>
                         animations.find(a => a.animationName === name))];
@@ -161,12 +159,25 @@ def pull_player(page, start, end, *, cancel=False):
         "parseFloat(document.documentElement.style.getPropertyValue('--player-travel'))"
     )
     assert abs(travel * progress[-1] / 10000 - abs(end[1] - start[1])) < 1
-    # The browser should play the rest of the transition from the held position.
+    # A second translation inside the moving group can jump sideways on release.
     assert page.evaluate(
         """cancel => {
-        const toggle = document.getAnimations().find(a =>
-            a.effect.pseudoElement === '::view-transition-group(player-toggle)');
-        return toggle.playState === 'running' && (toggle.playbackRate < 0) === cancel;
+        const animations = document.getAnimations();
+        const centres = [];
+        const moving = ['previous', 'toggle', 'next'].every(button => {
+            const group = animations.find(a =>
+                a.effect.pseudoElement === '::view-transition-group(player-' + button + ')');
+            const pair = getComputedStyle(document.documentElement,
+                '::view-transition-image-pair(player-' + button + ')');
+            const box = getComputedStyle(document.documentElement, group.effect.pseudoElement);
+            centres.push(new DOMMatrix(box.transform).m42 + parseFloat(box.height) / 2);
+            // Resizing a capture can leave it a frame behind its neighbours.
+            const [from, to] = group.effect.getKeyframes();
+            return group.playState === 'running' && (group.playbackRate < 0) === cancel
+                && from.width === to.width && from.height === to.height
+                && pair.translate === 'none' && pair.transform === 'none';
+        });
+        return moving && Math.max(...centres) - Math.min(...centres) < 1;
     }""",
         cancel,
     )
@@ -210,7 +221,7 @@ def check_player_gestures(page, player, details):
         expect(player.locator(".track-transition-snapshot")).to_have_count(0)
         page.wait_for_function("document.querySelector('audio').currentTime > 0")
 
-    def drag_back(*, cancel=False):
+    def drag_back(*, cancel=False, origin=0):
         frames = []
 
         def held():
@@ -227,7 +238,8 @@ def check_player_gestures(page, player, details):
 
         swipe(page, (120, 230), (280, 230), on_move=held, cancel=cancel)
         first, last = frames
-        assert [first[0], last[0]] == [80, 160]
+        assert abs(first[0] - origin - 80) < 1
+        assert abs(last[0] - origin - 160) < 1
         assert first[2] == last[2]
         assert 1 > first[1] > last[1] > 0
         return last[1]
@@ -260,7 +272,28 @@ def check_player_gestures(page, player, details):
     # Swipe back before the next slide has finished.
     swipe(page, (290, 230), (130, 230))
     expect(player.locator("#playing strong")).to_have_text("Discovery 2")
-    check_slide(1, -1, drag_back())
+    # Freeze the incoming cover partway through the slide. The next drag
+    # must add to this position and the release must start at the same point.
+    origin = player.evaluate("""root => {
+        for (const animation of root.getAnimations({subtree:true})) {
+            if (!['cover-in', 'cover-out', 'track-crossfade'].includes(animation.id)) continue;
+            animation.pause();
+            animation.currentTime = 4000;
+        }
+        const cover = root.querySelector('[data-player-transition] > .track-transition-content .sleeve-face');
+        return new DOMMatrix(getComputedStyle(cover).transform).m41;
+    }""")
+    assert 10 < origin < 200
+    opacity = drag_back(origin=origin)
+    expect(player.locator("#playing strong")).to_have_text("Discovery 1")
+    assert player.evaluate(
+        """(root, x) => {
+        const slide = root.getAnimations({subtree:true}).find(a => a.id === 'cover-out');
+        return Math.abs(new DOMMatrix(slide.effect.getKeyframes()[0].transform).m41 - x) < 1;
+    }""",
+        origin + 160,
+    )
+    check_slide(1, -1, opacity)
     player.evaluate("el => el.style.removeProperty('--motion-content')")
     player.get_by_role("button", name="Pause", exact=True).tap()
     pull_player(page, (210, 300), (210, 145), cancel=True)
@@ -298,6 +331,12 @@ def check_player_gestures(page, player, details):
     # that the original list stays mounted and the transition follows the
     # finger past the top without adding scroll space or changing history.
     page.emulate_media(reduced_motion="no-preference")
+    # A cancelled pull on the sticky panel must retain the expanded content
+    # and position even though the preview temporarily hides the list.
+    viewport.evaluate("el => el.scrollTop = 420")
+    swipe(page, (130, 92), (130, 147), cancel=True)
+    page.wait_for_function("!document.activeViewTransition")
+    assert viewport.evaluate("el => el === window.list && el.scrollTop === 420")
     viewport.evaluate("el => el.scrollTop = 30")
     progress = []
 
@@ -329,7 +368,8 @@ def check_player_gestures(page, player, details):
                 Math.abs(y(reviews) - start - y('::view-transition-old(player-body)')) < 1;
         }""")
 
-    swipe(page, (200, 310), (200, 460), on_move=held, cancel=True)
+    # Drift past 45 degrees after the list has handed off the vertical drag.
+    swipe(page, (120, 310), (280, 460), via=(120, 385), on_move=held, cancel=True)
     page.wait_for_function("!document.activeViewTransition")
     expect(viewport).to_have_js_property("scrollTop", 0)
     assert viewport.evaluate("el => el === window.list")

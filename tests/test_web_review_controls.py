@@ -234,12 +234,12 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
     assert errors == []
 
 
-def swipe(page, start, end, *, on_move=None, cancel=False):
+def swipe(page, start, end, *, on_move=None, cancel=False, via=None):
     """Dispatch real touch input, including the moves used to distinguish scrolling."""
     session = page.context.new_cdp_session(page)
     try:
-        for step in range(3):
-            x, y = (a + (b - a) * step / 2 for a, b in zip(start, end, strict=True))
+        midpoint = via or tuple((a + b) / 2 for a, b in zip(start, end, strict=True))
+        for step, (x, y) in enumerate((start, midpoint, end)):
             session.send(
                 "Input.dispatchTouchEvent",
                 {

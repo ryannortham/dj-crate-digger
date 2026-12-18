@@ -16,13 +16,6 @@ function playerPositions() {
   return {
     play: centre("[data-playback-toggle]"),
     reviews: centre(".review-actions"),
-    controls: Array.from(
-      document.querySelectorAll("#inspector #sheet-embed .transport button"),
-      (button) => {
-        const rect = button.getBoundingClientRect();
-        return rect.left + rect.width / 2;
-      },
-    ),
   };
 }
 
@@ -30,6 +23,11 @@ function playerPositions() {
 // to the outgoing viewport, even after the new page has been rendered.
 export function playerPull(cancel: () => void) {
   const source = playerPositions();
+  // React keeps the details state, but hiding its content clamps scrollTop.
+  const list = document.querySelector<HTMLElement>(
+    '[data-player-page="details"] #sheet-detail [data-slot="scroll-area-viewport"]',
+  );
+  const scrollTop = list?.scrollTop;
   let progress = 0;
   let drag: number | undefined;
   let travel = 0;
@@ -75,15 +73,6 @@ export function playerPull(cancel: () => void) {
       travel = Math.abs(target.play - source.play);
       style.setProperty("--player-travel", travel + "px");
     }
-    // Complete the horizontal part first to clear space for the incoming title.
-    const controls = ["previous", "toggle", "next"];
-    controls.forEach((name, i) => {
-      if (source.controls[i] !== undefined && target.controls[i] !== undefined)
-        style.setProperty(
-          "--player-" + name + "-shift",
-          Math.abs(target.controls[i] - source.controls[i]) + "px",
-        );
-    });
     if (source.reviews !== undefined && target.reviews !== undefined)
       style.setProperty(
         "--review-travel",
@@ -114,9 +103,6 @@ export function playerPull(cancel: () => void) {
       animations = [];
       style.removeProperty("--player-travel");
       style.removeProperty("--review-travel");
-      controls.forEach((name) =>
-        style.removeProperty("--player-" + name + "-shift"),
-      );
       if (!released?.commit) {
         flushSync(cancel);
         // The swipe already returned these elements to their final positions.
@@ -126,6 +112,7 @@ export function playerPull(cancel: () => void) {
         );
         for (const element of restored)
           for (const animation of element.getAnimations()) animation.finish();
+        if (scrollTop && list?.isConnected) list.scrollTop = scrollTop;
       }
     });
     return () => {

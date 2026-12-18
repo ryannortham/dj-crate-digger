@@ -172,7 +172,6 @@ type Preview = {
   from: PlayerEntry;
   to: PlayerEntry;
   pull: ReturnType<typeof playerPull>;
-  scrolling: boolean;
 };
 
 function usePlayerScreens() {
@@ -195,7 +194,7 @@ function usePlayerScreens() {
     setPreview(undefined);
   }, [preview]);
 
-  function beginPull(source?: "scroll") {
+  function beginPull() {
     if (
       !target ||
       preview ||
@@ -210,7 +209,7 @@ function usePlayerScreens() {
     const pull = playerPull(() =>
       setPreview((p) => (p?.pull === pull ? undefined : p)),
     );
-    stage({ from: target, to, pull, scrolling: source === "scroll" });
+    stage({ from: target, to, pull });
     return pull;
   }
   const current = preview?.to ?? screens.current;
@@ -219,7 +218,7 @@ function usePlayerScreens() {
     current,
     previous,
     beginPull,
-    expanding: preview?.scrolling ?? false,
+    expanding: preview?.from.page === "details",
   };
 }
 

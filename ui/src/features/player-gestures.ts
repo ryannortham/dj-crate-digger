@@ -10,6 +10,33 @@ function boundary(view: HTMLElement, details: boolean) {
     : view.scrollTop + view.clientHeight >= view.scrollHeight - 1;
 }
 
+// Add the drag to both sleeves' current transforms. A cancelled swipe
+// resumes the interrupted slide as the CSS drag offset returns to zero.
+function holdSlide(view: HTMLElement) {
+  const track = view.querySelector("[data-player-transition]");
+  const title = track?.querySelector("#playing");
+  const opacity = title ? Number(getComputedStyle(title).opacity) : 1;
+  const slides: Animation[] = [];
+  for (const animation of track?.getAnimations({ subtree: true }) ?? []) {
+    const effect = animation.effect as KeyframeEffect;
+    if (animation.id === "track-crossfade" && effect.target === title)
+      animation.cancel();
+    if (animation.id === "cover-in" || animation.id === "cover-out") {
+      animation.pause();
+      effect.composite = "add";
+      slides.push(animation);
+    }
+  }
+  view.setAttribute("data-dragging", "");
+  return {
+    opacity,
+    resume() {
+      for (const slide of slides)
+        if (slide.playState === "paused") slide.play();
+    },
+  };
+}
+
 export function usePlayerGestures(
   trackId: number | undefined,
   details: boolean,
@@ -38,6 +65,7 @@ export function usePlayerGestures(
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fadeDistance = view.clientWidth / 2;
     let preview: ReturnType<typeof beginPull>;
+    let drag: ReturnType<typeof holdSlide> | undefined;
     const accept =
       pull &&
       ((velocity: number) => {
@@ -55,20 +83,13 @@ export function usePlayerGestures(
       drag(axis, distance) {
         if (reduced) return;
         if (axis === "horizontal") {
-          if (!view.hasAttribute("data-dragging")) {
-            // Release the previous slide's animated transform and opacity
-            // before handing control back to the finger.
-            view
-              .querySelector("[data-player-transition]")
-              ?.getAnimations({ subtree: true })
-              .find((animation) => animation.id === "cover-in")
-              ?.finish();
-            view.setAttribute("data-dragging", "");
-          }
+          drag ??= holdSlide(view);
           view.style.setProperty("--cover-drag", distance + "px");
           view.style.setProperty(
             "--track-drag-opacity",
-            String(Math.max(0, 1 - Math.abs(distance) / fadeDistance)),
+            String(
+              drag.opacity * Math.max(0, 1 - Math.abs(distance) / fadeDistance),
+            ),
           );
         } else {
           preview ??= beginPull();
@@ -80,6 +101,7 @@ export function usePlayerGestures(
         view.removeAttribute("data-dragging");
         view.style.removeProperty("--cover-drag");
         view.style.removeProperty("--track-drag-opacity");
+        drag?.resume();
       },
     };
   }, trackId);

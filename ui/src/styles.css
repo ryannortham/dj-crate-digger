@@ -2630,15 +2630,16 @@ main:has(#workspace[data-view="dig"]) {
     opacity: 1;
   }
 }
+/* Clear the compact title as soon as Previous moves into its space. */
 @keyframes identity-rise {
   from {
     transform: translateY(var(--player-travel, 32dvh));
   }
   0%,
-  72% {
+  86% {
     opacity: 0;
   }
-  81%,
+  99%,
   100% {
     opacity: 1;
   }
@@ -2685,43 +2686,12 @@ main:has(#workspace[data-view="dig"]) {
   }
 }
 :root:active-view-transition-type(pull) {
-  @media (orientation: portrait) {
-    &::view-transition-image-pair(player-previous) {
-      --shift: var(--player-previous-shift);
-    }
-    &::view-transition-image-pair(player-toggle) {
-      --shift: var(--player-toggle-shift);
-    }
-    &::view-transition-image-pair(player-next) {
-      --shift: var(--player-next-shift);
-    }
-    &::view-transition-image-pair(player-previous),
-    &::view-transition-image-pair(player-toggle),
-    &::view-transition-image-pair(player-next) {
-      animation: player-align var(--motion-player) linear both;
-    }
-    &:has([data-player-page="player"])::view-transition-image-pair(*) {
-      animation-direction: reverse;
-    }
-  }
+  /* Let each native transition group carry its button for the entire pull.
+     A second translation on the image pair can advance a frame ahead on release. */
   &::view-transition-group(*),
   &::view-transition-old(*),
   &::view-transition-new(*) {
     animation-timing-function: linear;
-  }
-}
-/* Cancel the native horizontal interpolation for the first 44% of the
-   scroll. Finish it at 75% as the compact title takes the space on the left. */
-@keyframes player-align {
-  0%,
-  100% {
-    translate: 0;
-  }
-  44% {
-    translate: calc(var(--shift) * -0.44) 0;
-  }
-  75% {
-    translate: calc(var(--shift) * 0.25) 0;
   }
 }
 /* A tap or Back uses the standard fade, without any drag measurements. */
