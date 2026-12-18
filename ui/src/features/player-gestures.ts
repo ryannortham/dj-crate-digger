@@ -27,7 +27,6 @@ export function usePlayerGestures(
     const pull = boundary(view, details) ? vertical : undefined;
     if (!horizontal && !pull) return;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const travel = Math.min(window.innerHeight * 0.4, 360);
     const fadeDistance = view.clientWidth / 2;
     let preview: ReturnType<typeof beginPull>;
     const accept =
@@ -64,8 +63,8 @@ export function usePlayerGestures(
             String(Math.max(0, 1 - Math.abs(distance) / fadeDistance)),
           );
         } else {
-          preview ??= beginPull(trackId);
-          preview?.seek((details ? distance : -distance) / travel);
+          preview ??= beginPull();
+          preview?.move(details ? distance : -distance);
         }
       },
       reset() {

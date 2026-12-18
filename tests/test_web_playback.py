@@ -604,7 +604,7 @@ def check_mobile_playback_icons(page):
     page.emulate_media(reduced_motion="no-preference")
     pending = []
     page.route("**/api/tracks/1/playback", lambda route: pending.append(route))
-    row = page.locator("#tracks button.track-number").first
+    row = page.locator("#tracks .track-select").first
     mini = page.locator(".mobile-mini [data-playback-toggle]")
     full = page.locator("#sheet-embed [data-playback-toggle]")
 
@@ -621,18 +621,18 @@ def check_mobile_playback_icons(page):
             .every(delta => Math.abs(delta) < 1)
         }""")
 
-    check_icon(row, "play")
+    expect(row.locator(".track-play")).to_have_count(0)
     row.click()
     player = page.get_by_role("dialog", name="Now playing", exact=True)
     expect(player).to_be_visible()
     check_icon(full, "loader-circle")
     player.get_by_role("button", name="Close", exact=True).click()
     expect(player).to_be_hidden()
-    for button in (row, mini):
-        check_icon(button, "loader-circle")
-        expect(button).to_be_disabled()
-        expect(button).to_have_css("opacity", "1")
-        expect(button.locator("svg")).to_have_css("animation-name", "spin")
+    expect(row).to_have_attribute("aria-busy", "true")
+    check_icon(mini, "loader-circle")
+    expect(mini).to_be_disabled()
+    expect(mini).to_have_css("opacity", "1")
+    expect(mini.locator("svg")).to_have_css("animation-name", "spin")
     anchor = mini.bounding_box()
     page.locator(".mini-identity").click()
     check_icon(full, "loader-circle")
@@ -701,11 +701,13 @@ def check_mobile_playback_icons(page):
     check_icon(full, "pause")
     page.emulate_media(reduced_motion="reduce")
     page.locator("#close-detail").click()
-    for button in (mini, row):
-        check_icon(button, "pause")
+    check_icon(mini, "pause")
+    expect(row.locator(".track-meter")).to_be_visible()
+    expect(row).to_have_attribute("data-playing", "true")
     mini.click()
-    for button in (mini, row):
-        check_icon(button, "play")
+    check_icon(mini, "play")
+    expect(row).to_have_attribute("data-playing", "false")
+    expect(row.locator(".track-meter")).to_be_visible()
     assert mini.bounding_box() == anchor
 
 

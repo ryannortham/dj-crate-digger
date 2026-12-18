@@ -539,7 +539,7 @@ function usePlayback(
         document.querySelector('[data-player-page="genre"]') ||
         (event.target instanceof Element &&
           event.target.closest(
-            "input,textarea,select,[contenteditable],a,[role=combobox],[role=slider],[role=radio],[role=tab],[role=checkbox],[role=switch],button:not(.track-select):not([data-playback-toggle]):not([data-playback-shortcuts]),[role=button]",
+            ".cover-card .track-select,input,textarea,select,[contenteditable],a,[role=combobox],[role=slider],[role=radio],[role=tab],[role=checkbox],[role=switch],button:not(.track-select):not([data-playback-toggle]):not([data-playback-shortcuts]),[role=button]",
           )) ||
         document.querySelector(
           '[role="dialog"]:not([data-slot="sheet-content"]):not([data-slot="toast"]):not([data-slot="play-queue"]),[role="alertdialog"]:not([data-slot="toast"])',
@@ -705,7 +705,7 @@ const RowPlaybackContext = createContext<{
   selectForPlay: PlaybackState["selectForPlay"];
 } | null>(null);
 
-function useTrackPlayback(track: Track, onPlay: (id: number) => void) {
+export function useTrackPlayback(track: Track, onPlay: (id: number) => void) {
   const playback = useContext(RowPlaybackContext);
   const source = useContext(PlayingProviderContext);
   if (!playback) throw new Error("Track playback requires PlaybackProvider");
@@ -720,14 +720,26 @@ function useTrackPlayback(track: Track, onPlay: (id: number) => void) {
         ? source.mode
         : primaryProviderLink(track)?.playback_mode) === "preview",
     showCurrent: current && playback.showCurrent,
-    action: loading ? "Loading" : playing ? "Pause" : "Play",
+    action:
+      playback.onArtworkPlay && (playing || loading)
+        ? "Now playing:"
+        : loading
+          ? "Loading"
+          : playing
+            ? "Pause"
+            : "Play",
     toggle: () => {
-      if (playing || (current && playback.showCurrent)) void playback.play();
-      else {
+      if (playing && playback.onArtworkPlay) {
+        playback.onArtworkPlay();
+        return;
+      }
+      if (playing || (current && playback.showCurrent)) {
+        if (!loading) void playback.play();
+      } else {
         playback.selectForPlay(track.track_id);
         onPlay(track.track_id);
       }
-      if (!playing) playback.onArtworkPlay?.();
+      playback.onArtworkPlay?.();
     },
   };
 }

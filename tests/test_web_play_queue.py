@@ -110,29 +110,47 @@ def pull_player(page, start, end, *, cancel=False):
     progress = []
 
     def check_held_frame():
-        # Check both intermediate frames before touchend. The sleeve, title
-        # and controls must advance together without committing navigation.
+        # Artwork and metadata scroll together. Controls, reviews and the
+        # incoming details must all follow the same finger before touchend.
         frame = page.wait_for_function(
             """direction => {
                 const animations = document.getAnimations();
                 const group = name => animations.find(a =>
                     a.effect.pseudoElement === '::view-transition-group(' + name + ')');
-                const sleeve = group('sleeve-1');
-                const rises = animations.filter(a => a.animationName === 'player-rise'
+                const body = group('player-body');
+                const rise = animations.find(a => a.animationName === 'player-rise'
                     && a.effect.getTiming().direction === direction);
-                if (!sleeve || rises.length !== 2 || sleeve.playState !== 'paused') return;
-                const parts = [group('player-body'), group('player-card'), ...rises];
+                if (!body || body.playState !== 'paused') return;
+                const align = animations.filter(a => a.animationName === 'player-align'
+                    && a.effect.getTiming().direction === direction);
+                if (align.length !== 3 || group('sleeve-1')) return;
+                const parts = [rise, ...align, group('player-toggle'), group('player-previous'),
+                    group('player-next'), group('player-reviews'),
+                    ...['details-rise', 'dock-rise', 'identity-rise', 'summary-rise'].map(name =>
+                        animations.find(a => a.animationName === name))];
                 if (parts.every(a => a?.playState === 'paused' &&
-                    a.currentTime === sleeve.currentTime && a.effect.getTiming().duration === 10000))
-                    return sleeve.currentTime;
+                    a.currentTime === body.currentTime && a.effect.getTiming().duration === 10000))
+                    return body.currentTime;
             }""",
             arg=direction,
         )
         progress.append(frame.json_value())
+        if origin == "player":
+            # These early frames still show the full seek bar. A second one
+            # inside the compact header would be visible behind the controls.
+            assert (
+                page.evaluate("""getComputedStyle(document.documentElement,
+                '::view-transition-new(player-dock)').opacity""")
+                == "0"
+            )
         assert page.evaluate("history.state.player.page") == origin
 
     swipe(page, start, end, on_move=check_held_frame, cancel=cancel)
     assert 0 < progress[0] < progress[1] < 10000
+    travel = page.evaluate(
+        "parseFloat(document.documentElement.style.getPropertyValue('--player-travel'))"
+    )
+    assert abs(travel * progress[-1] / 10000 - abs(end[1] - start[1])) < 1
     page.evaluate("document.activeViewTransition?.skipTransition()")
     page.wait_for_function("!document.activeViewTransition")
     if cancel:
@@ -230,7 +248,8 @@ def check_player_gestures(page, player, details):
     expect(player).to_be_visible()
     pull_player(page, (210, 300), (210, 145))
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
-    pull_player(page, (200, 135), (200, 295))
+    # Pull from the identity, leaving the seek bar to handle scrubbing.
+    pull_player(page, (130, 92), (130, 252))
     expect(player).to_be_visible()
     page.evaluate("document.documentElement.style.removeProperty('--motion-player')")
     page.emulate_media(reduced_motion="reduce")
@@ -266,7 +285,7 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     # Opening details on the last row must not resize the list and clamp its scroll.
     main = page.locator("main")
     bottom = main.evaluate("el => { el.scrollTop = el.scrollHeight; return el.scrollTop }")
-    page.locator(".track-select").last.tap()
+    page.locator(".row-details").last.tap()
     details = page.get_by_role("main", name="Track details", exact=True)
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 20")
     check_phone_navigation(page)
@@ -276,7 +295,7 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(details).to_be_hidden()
     expect(main).to_have_js_property("scrollTop", bottom)
     # Two history entries for Track details must retain separate identities.
-    page.locator(".track-select").nth(1).tap()
+    page.locator(".row-details").nth(1).tap()
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 2")
     page.go_back()
     expect(details).to_be_hidden()
@@ -287,6 +306,14 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     page.get_by_role("button", name="Play Discovery 3", exact=True).tap()
     player = page.get_by_role("dialog", name="Now playing", exact=True)
     expect(player.locator("#playing strong")).to_have_text("Discovery 3")
+    page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    player.get_by_role("button", name="Close", exact=True).tap()
+    current = page.locator(".track-select[data-current]")
+    expect(current.locator(".track-meter")).to_be_visible()
+    position = page.locator("audio").evaluate("el => el.currentTime")
+    current.tap()
+    expect(player.locator("#playing strong")).to_have_text("Discovery 3")
+    assert page.locator("audio").evaluate("(el,t) => !el.paused && el.currentTime >= t", position)
     player.get_by_role("button", name="Pause", exact=True).tap()
     audio = page.locator("audio").element_handle()
     for width, height in [(320, 568), (390, 844), (932, 430), (430, 932)]:
@@ -296,6 +323,9 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
         expect(page.locator("#nav")).to_have_count(0)
         expect(page.get_by_role("tooltip")).to_have_count(0)
         check_phone_transport(page)
+        review = player.locator(".review-actions").bounding_box()
+        details_button = player.get_by_role("button", name="Track details", exact=True)
+        assert details_button.bounding_box()["y"] >= review["y"] + review["height"]
         expect(player.get_by_role("button", name="Enable sound")).to_have_count(0)
         queue = player.get_by_role("button", name="Play queue", exact=True)
         expect(queue).to_be_in_viewport(ratio=1)
@@ -395,9 +425,9 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
     assert audio.evaluate("node => node === document.querySelector('audio') && node.paused")
     audio.evaluate("node => node.dispatchEvent(new Event('ended'))")
-    expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Discovery 2")
-    expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
-    expect(details.get_by_role("button", name="Like Discovery 1", exact=True)).to_be_visible()
+    expect(page.locator(".mobile-mini")).to_have_count(0)
+    expect(details.locator("#detail-heading h2")).to_have_text("Discovery 2")
+    expect(details.get_by_role("button", name="Like Discovery 2", exact=True)).to_be_visible()
     page.go_back()
     expect(player.locator("#playing strong")).to_have_text("Discovery 2")
     player.get_by_role("button", name="Pause", exact=True).tap()

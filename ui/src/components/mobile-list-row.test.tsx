@@ -80,12 +80,12 @@ it("keeps playback separate from opening a track with a verdict", () => {
   const playback = screen.getByRole("button", { name: "Play Diggy" });
   const details = screen.getByRole("button", { name: "Track details: Diggy" });
   expect(details).not.toContainElement(playback);
-  expect(details).toHaveTextContent("Sammy Virji");
-  expect(details).not.toHaveTextContent(/Preview|·/);
-  fireEvent.click(playback);
+  expect(playback).toHaveTextContent("Sammy Virji");
+  expect(playback).not.toHaveTextContent(/Preview|·/);
+  fireEvent.click(screen.getByText("Diggy"));
   expect(play).toHaveBeenCalledOnce();
   expect(inspect).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Diggy"));
+  fireEvent.click(details);
   expect(inspect).toHaveBeenCalledOnce();
   expect(play).toHaveBeenCalledOnce();
 });

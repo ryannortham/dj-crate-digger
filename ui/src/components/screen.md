@@ -85,16 +85,14 @@ same variant. Desktop keeps its grid and sidebar layout.
   rows when fetching another page. Keep skeletons for fixed-size content.
 - Pass the same `mobile` flag to [`LibraryTrackRow` and
   `LibraryTrackHeading`](library-track-row.tsx). The mobile row uses
-  `MediaCard layout="cover"`. Pass `onPlay` for the artwork and `onSelect` for
-  details. Use `actions` for an independent progress target and `footer` for
-  full-width job details. Set `showVerdict={false}` where every row has the same
-  verdict.
-- For a track heading, use `MediaCard layout="cover" data-size="featured"`.
-  Pass `PlayingArtwork` as `artwork`, a single title and artist block as `identity`,
-  and the genre and provider controls as `summary`. The card makes space for
-  metadata below the cover on narrow screens. Put `TrackPlaybackButton` alongside
-  `PlayingArtwork` in the artwork slot when the selection is playable and the
-  transport is controlling a different track or is hidden.
+  `MediaCard layout="cover"`. Pass `onPlay` for the card and `onSelect` for
+  the separate details chevron. Without a playable link the card opens details.
+  Keep independent actions and full-width job details in the footer. Set
+  `showVerdict={false}` where every row has the same verdict.
+- On phones, `TrackHeading` uses `DetailDock` for the sticky cover, identity and
+  controls. Show the shared transport for the current track or a separate Play
+  button for another playable selection. Keep genre and provider controls in
+  the scrolling content, clear of the artwork.
 - [`InspectorSection`](inspector-section.tsx) owns the card, heading, optional
   help button and disclosure at every width. Use a stable `value` for saved
   state, `count` for totals and `subtitle` for context visible when collapsed.

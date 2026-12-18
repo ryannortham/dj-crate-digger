@@ -17,6 +17,8 @@
 
   .cover-card .track-title {
     display: block;
+    flex: 1;
+    min-width: 0;
   }
 
   .cover-card .track-title > :is(strong, span) {
@@ -29,12 +31,72 @@
   }
 
   .cover-card .row-details {
-    display: inline-flex;
+    position: relative;
     flex: none;
-    align-items: center;
-    gap: var(--item-inset);
-    padding-right: 2px;
+    display: grid;
+    place-items: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
     color: var(--muted-foreground);
+    margin-inline-end: -4px;
+    padding: 0;
+    &:is(button)::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      height: 24px;
+      width: 1px;
+      background: var(--border);
+    }
+    &:active {
+      background: var(--muted);
+    }
+  }
+  .cover-card:has(.track-select:active) {
+    background: var(--muted);
+  }
+  .track-meter {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 16px;
+    color: var(--primary);
+    i {
+      width: 2px;
+      height: 100%;
+      border-radius: 2px;
+      background: currentColor;
+      transform: scaleY(0.45);
+      &:nth-child(2) {
+        transform: scaleY(0.9);
+        animation-delay: -360ms;
+      }
+      &:nth-child(3) {
+        transform: scaleY(0.65);
+        animation-delay: -120ms;
+      }
+      &:nth-child(4) {
+        animation-delay: -485ms;
+      }
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    [data-playing="true"] .track-meter i {
+      animation-name: meter-pulse;
+      animation-duration: calc(2 * var(--motion-player));
+      animation-iteration-count: infinite;
+      animation-direction: alternate;
+      animation-timing-function: var(--ease-standard);
+    }
+    @keyframes meter-pulse {
+      from {
+        transform: scaleY(0.22);
+      }
+      to {
+        transform: scaleY(1);
+      }
+    }
   }
 
   .cover-card .track-select::before {
@@ -43,7 +105,7 @@
     inset: 0;
   }
 
-  /* One whole-card detail target behind the independent play and progress controls. */
+  /* Stretch the primary hit area behind the separate details and download buttons. */
   .cover-card {
     position: relative;
   }
@@ -221,15 +283,16 @@
     transform: translateX(var(--cover-drag, 0px));
   }
   .player-skip {
-    position: absolute;
-    inset: auto 0 0;
-    margin-inline: auto;
-    background: var(--card);
-    color: var(--primary);
-  }
-  .player-skip:not(:focus-visible) {
-    clip-path: inset(50%);
-    pointer-events: none;
+    display: grid;
+    place-items: center;
+    align-self: center;
+    width: 80px;
+    min-height: var(--touch-target);
+    color: var(--muted-foreground);
+    border-radius: var(--radius-lg);
+    &:active {
+      background: var(--muted);
+    }
   }
   [data-slot="scroll-area-viewport"]:not([data-dragging]) .sleeve-face {
     transition: transform var(--motion-panel) var(--ease-standard);
@@ -401,7 +464,7 @@
 
   #sheet-embed .player-sheet {
     gap: clamp(12px, 2.5dvh, 24px);
-    padding: 0 0 8px;
+    padding: 0;
   }
 
   .mobile-now-playing .transport > button svg {
@@ -673,7 +736,7 @@
     overflow-wrap: anywhere;
   }
 }
-/* The play target is the cover. Text and chevron always open the track. */
+/* Artist and dig rows use the same card within an inset list. */
 @media (max-width: 850px),
   (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
   .phone-song {
@@ -681,13 +744,6 @@
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
     padding: var(--item-inset) 0;
-  }
-  .phone-song .track-title {
-    display: block;
-  }
-  .phone-song .track-title strong {
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
   .phone-track-dates {
     display: flex;
@@ -697,42 +753,15 @@
     color: var(--muted-foreground);
     font-size: 12px;
   }
-  .phone-song > span.track-number {
+  .phone-song .row-details {
+    margin-inline-end: 0;
+  }
+  .phone-song .cover-card {
+    --cover-size: var(--touch-target);
+    padding: 0;
+  }
+  .related-track .profile-playback-overlay {
     display: none;
-  }
-  /* Centre Play with the cover as titles wrap. Dates occupy their own row. */
-  .phone-song > :is(.track-select, button.track-number) {
-    grid-area: 1 / 1;
-    align-self: center;
-  }
-  .cover-card-artwork:has(button.track-number) .playing-art-mark,
-  :is(.phone-song, .cover-card-artwork):has(button.track-number)
-    .row-cover
-    > span:first-child {
-    visibility: hidden;
-  }
-  :is(.phone-song, .cover-card-artwork) > button.track-number,
-  :is(.phone-song, .cover-card-artwork) > button.track-number:hover {
-    display: grid;
-    place-items: center;
-    width: var(--cover-size, var(--touch-target));
-    height: var(--cover-size, var(--touch-target));
-    z-index: 2;
-    border-radius: 7px;
-    background: transparent;
-  }
-  :is(.phone-song, .cover-card-artwork) button.track-number .track-position {
-    display: none;
-  }
-  :is(.phone-song, .cover-card-artwork) button.track-number .track-play {
-    opacity: 1;
-    color: white;
-    filter: drop-shadow(0 1px 3px rgb(0 0 0 / 85%))
-      drop-shadow(0 0 1px rgb(0 0 0 / 60%));
-  }
-  :is(.phone-song, .cover-card-artwork)
-    button.track-number[data-playing="true"] {
-    outline: 2px solid var(--primary);
   }
   .cover-card:has(button[data-current="true"]) {
     background: color-mix(in srgb, var(--primary) 10%, var(--card));
@@ -829,49 +858,154 @@
     touch-action: none;
   }
   #inspector[data-player-page="details"] #sheet-embed {
-    min-height: 0;
-    gap: var(--item-inset);
+    display: contents;
   }
-  #sheet-detail .cover-card .playing-art {
-    width: 100%;
-    height: 100%;
+  #sheet-embed .detail-dock {
+    position: sticky;
+    z-index: 3;
+    top: 0;
+    padding-block: 4px;
+    background: var(--background);
+    container-type: inline-size;
+  }
+  .dock-row {
+    display: grid;
+    grid-template-columns: var(--cover-size) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 var(--item-gap);
+    padding: var(--item-inset);
+    border-radius: var(--radius-lg);
+    background: var(--card);
+    --cover-size: 56px;
+  }
+  .dock-cover {
+    position: relative;
+  }
+  .dock-cover button {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-md);
+  }
+  .dock-row .playing-art {
+    width: var(--cover-size);
+    height: var(--cover-size);
     min-height: 0;
   }
-  #sheet-detail .cover-card :is(.hero-cover, .record-sleeve) {
+  .dock-row :is(.hero-cover, .record-sleeve) {
     border-radius: var(--radius-md);
     box-shadow: none;
   }
-  #sheet-detail .cover-card h2 {
-    font-size: var(--screen-title);
+  .dock-identity h2 {
+    font-size: var(--item-title);
     font-weight: 700;
-    line-height: 1.15;
-    letter-spacing: -0.025em;
+    line-height: 1.25;
     overflow-wrap: anywhere;
   }
-  #sheet-detail .cover-card .player-artist {
-    margin-top: 2px;
-    line-height: 1.35;
+  .dock-identity .player-artist {
     white-space: normal;
+    display: inline;
   }
-  #sheet-detail .cover-card .track-primary-genre {
+  .dock-identity p {
+    font-size: var(--item-subtitle);
+    margin-top: 2px;
+    overflow-wrap: anywhere;
+  }
+  .dock-identity :is(h2, p) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  #sheet-embed .dock-row .audio-player {
+    display: contents;
+  }
+  #sheet-embed .dock-row .transport {
+    --play-diameter: 44px;
+    gap: 0;
+    flex-wrap: nowrap;
+  }
+  #sheet-embed .dock-row .transport [data-playback-toggle] svg {
+    width: 20px;
+    height: 20px;
+  }
+  #sheet-embed .dock-row .playback-progress {
+    grid-area: 2 / 1 / 3 / -1;
+    padding-inline: 5px;
+    margin-bottom: -9px;
+  }
+  #sheet-embed .dock-row :is(.elapsed, .duration) {
+    display: none;
+  }
+  #sheet-embed .dock-play {
+    width: 44px;
+    height: 44px;
+  }
+  #sheet-embed .dock-play svg {
+    width: 20px;
+    height: 20px;
+  }
+  .detail-summary {
+    display: flex;
+    align-items: center;
+    gap: var(--item-inset);
+    flex-wrap: wrap;
+    margin-block: 0 var(--item-inset);
+  }
+  .detail-summary > .track-primary-genre {
     min-width: 0;
     max-width: 100%;
   }
-  #sheet-detail .cover-card .detail-providers {
+  #sheet-detail .detail-summary .detail-providers {
     margin-left: auto;
-    color: var(--foreground);
-    flex-shrink: 0;
   }
-  #sheet-detail .detail-providers small {
-    padding-left: var(--item-inset);
-    font-size: var(--caption);
-  }
-  #sheet-detail .cover-card .detail-providers nav {
+  .detail-summary .detail-providers nav {
     gap: 0;
   }
-  #sheet-detail .cover-card [data-provider-icon] {
+  .detail-summary [data-provider-icon] {
     width: 20px;
     height: 20px;
+  }
+  @container (max-width: 370px) {
+    .dock-row {
+      --cover-size: 48px;
+      column-gap: 8px;
+    }
+    .dock-identity h2 {
+      font-size: 15px;
+    }
+    .dock-identity p {
+      font-size: 13px;
+    }
+  }
+  @container (max-width: 320px) {
+    .dock-row {
+      --cover-size: 44px;
+      column-gap: 5px;
+    }
+    .dock-identity p {
+      -webkit-line-clamp: 1;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .dock-row :is(.transport, .dock-play, .playback-progress) {
+      transition: opacity var(--motion-panel) var(--ease-standard);
+      @starting-style {
+        opacity: 0;
+      }
+    }
+    .dock-row .playback-progress {
+      max-height: 44px;
+      transition-property: max-height, opacity;
+      @starting-style {
+        max-height: 0;
+      }
+    }
+    /* The swipe already moves these controls with the artwork. */
+    :root:active-view-transition
+      .dock-row
+      :is(.transport, .dock-play, .playback-progress) {
+      transition: none;
+    }
   }
   .phone-sheet-heading {
     display: grid;
@@ -920,9 +1054,6 @@
   #sheet-embed .detail-heading,
   #sheet-embed .player-sheet {
     gap: var(--item-inset);
-  }
-  #sheet-embed .player-sheet {
-    padding-block-end: 0;
   }
   /* Keep reviews visibly separate from the transport when the stack tightens. */
   #sheet-embed .player-sheet > .player-tools {
@@ -987,14 +1118,10 @@
   #sheet-embed .transport {
     --play-diameter: 46px;
   }
-  @media (min-width: 680px) {
-    #inspector[data-player-page="details"] #sheet-embed {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(280px, 40%);
-      gap: var(--item-inset) calc(2 * var(--item-gap));
-      padding-block: var(--item-inset);
-      align-items: center;
-    }
+  #inspector[data-player-page="player"] .player-skip {
+    position: absolute;
+    bottom: 0;
+    right: calc(30% - 40px);
   }
   #inspector #sheet-detail > [data-slot="scroll-area-viewport"] {
     padding-inline: 24px;

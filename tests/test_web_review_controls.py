@@ -307,7 +307,7 @@ def test_phone_reviews_are_explicit_and_can_be_cleared(web_browser):
     assert verdicts[1] is None
     expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
     page.locator("#close-detail").click()
-    expect(page.locator(".row-details").nth(1).get_by_role("img", name="Liked")).to_be_visible()
+    expect(page.locator(".track-select").nth(1).get_by_role("img", name="Liked")).to_be_visible()
     assert errors == []
 
 
@@ -349,7 +349,7 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     expect(page.locator("#inspector")).to_be_hidden()
     expect(first).to_be_focused()
 
-    # Tapping a phone row background opens track details without stealing playback controls.
+    # The chevron opens independent details without interrupting playback.
     row = page.locator(".track-row").nth(1)
     selected = page.locator(".track-row.selected").first
     cover = selected.locator(".row-cover").bounding_box()
@@ -358,18 +358,14 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     assert cover["y"] - highlight["y"] >= 8
     assert highlight["y"] - page.locator("main").bounding_box()["y"] >= 8
     assert cover["x"] == row.locator(".row-cover").bounding_box()["x"]
-    overlay = """button => {
-        const style = getComputedStyle(button);
-        const icon = getComputedStyle(button.querySelector('.track-play'));
-        return [style.backgroundImage, style.backgroundColor, icon.color, icon.fill];
-    }"""
     listen = row.get_by_role("button", name="Play Track 2", exact=True)
     expect(listen).to_have_accessible_description("Preview")
     expect(row).not_to_contain_text("Preview")
-    listen_style = listen.evaluate(overlay)
-    # The rounded corner is outside the row's hit area; use its left padding.
+    expect(row.locator(".track-play")).to_have_count(0)
     assert row.evaluate("node => node.scrollWidth <= node.clientWidth")
-    row.click(position={"x": 2, "y": row.bounding_box()["height"] / 2})
+    inspect = row.get_by_role("button", name="Track details: Track 2", exact=True)
+    assert min(inspect.bounding_box()[k] for k in ("width", "height")) >= 44
+    inspect.click()
     sheet = page.get_by_role("main", name="Track details", exact=True)
     expect(sheet).to_be_visible()
     expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
@@ -380,31 +376,37 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     expect(sheet.get_by_text("Preview", exact=True)).to_have_count(0)
     bounds = play.bounding_box()
     assert bounds["width"] == bounds["height"] >= 44
-    assert bounds == sheet.locator("#detail-heading .cover-card-artwork").bounding_box()
-    artist = sheet.locator("#detail-heading p").bounding_box()
-    assert artist["x"] >= bounds["x"] + bounds["width"]
-    assert artist["y"] < bounds["y"] + bounds["height"]
-    expect(play.locator(".track-play")).to_be_visible()
-    assert play.evaluate(overlay) == listen_style
+    cover = sheet.locator("#detail-heading .playing-art").bounding_box()
+    assert bounds["x"] >= cover["x"] + cover["width"]
     assert audio.evaluate("node => node.paused && node.src") == original
     page.emulate_media(reduced_motion="no-preference")
     sheet.evaluate("node => window.detailsPage = node")
     page.locator("#close-detail").click()
-    expect(page.locator('[data-track-id="2"]')).to_be_focused()
+    expect(inspect).to_be_focused()
     assert page.evaluate("""() => !window.detailsPage.isConnected &&
         window.detailsPage.querySelector('#detail-heading h2').textContent === 'Track 2'""")
     page.emulate_media(reduced_motion="reduce")
-    row.get_by_role("button", name="Track details: Track 2", exact=True).tap()
-    play.tap()
+    inspect.tap()
     player = page.get_by_role("dialog", name="Now playing", exact=True)
-    expect(player.locator("#playing strong")).to_have_text("Track 2")
-    page.go_back()
-    expect(sheet).to_be_visible()
-    expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 2")
-    sheet.get_by_role("button", name="Pause this track", exact=True).tap()
-    page.wait_for_function("document.querySelector('audio').paused")
-    expect(player).to_be_hidden()
+    viewport = sheet.locator("#sheet-detail [data-slot=scroll-area-viewport]").first
+    sheet.locator("#detail-content").evaluate("el => el.style.minHeight = '1400px'")
+    viewport.evaluate("el => el.scrollTop=180")
+    content = sheet.locator("#detail-content")
+    reading_position = content.bounding_box()["y"]
+    top = play.bounding_box()["y"]
     play.tap()
+    expect(sheet).to_be_visible()
+    expect(player).to_be_hidden()
+    expect(page.locator(".mobile-mini")).to_have_count(0)
+    pause = sheet.get_by_role("button", name="Pause", exact=True)
+    expect(pause).to_be_visible()
+    # The new seek bar changes the header height. Preserve the visible content.
+    assert abs(content.bounding_box()["y"] - reading_position) <= 1
+    assert abs(pause.bounding_box()["y"] - top) <= 8
+    pause.tap()
+    page.wait_for_function("document.querySelector('audio').paused")
+    sheet.get_by_role("button", name="Play", exact=True).tap()
+    sheet.locator(".dock-cover button").tap()
     expect(player.locator("#playing strong")).to_have_text("Track 2")
     page.wait_for_function("!document.querySelector('audio').paused")
     expect(page.locator("audio")).to_have_count(1)
@@ -412,9 +414,13 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     assert audio.evaluate("node => node.src") != original
     player.get_by_role("button", name="Close", exact=True).click()
     expect(sheet).to_be_visible()
+    sheet.get_by_role("button", name="Previous track").tap()
+    expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
+    expect(sheet.locator("#detail-heading h2")).to_have_text("Track 2")
+    expect(play).to_be_visible()
     page.locator("#close-detail").click()
 
-    page.locator('[data-track-id="1"]').click()
+    page.locator(".row-details").first.click()
     expect(sheet).to_be_visible()
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(page.get_by_role("main")).to_have_count(1)

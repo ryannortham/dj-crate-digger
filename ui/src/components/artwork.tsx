@@ -7,7 +7,6 @@ import {
   useArtworkPending,
 } from "@/lib/artwork-pending";
 import {
-  ViewTransition,
   createContext,
   useContext,
   memo,
@@ -134,22 +133,16 @@ export function PlayingArtwork({
 }) {
   return (
     <div className="playing-art">
-      <ViewTransition
-        name={`sleeve-${track.track_id}`}
-        share="player-cover"
-        default="none"
-      >
-        <div className="sleeve-face" data-track-motion="sleeve">
-          <Cover
-            track={track}
-            className="hero-cover"
-            player={player ? "full" : undefined}
-          />
-          <div className="record-sleeve" aria-hidden="true">
-            <BrandMark centered className="playing-art-mark" />
-          </div>
+      <div className="sleeve-face" data-track-motion="sleeve">
+        <Cover
+          track={track}
+          className="hero-cover"
+          player={player ? "full" : undefined}
+        />
+        <div className="record-sleeve" aria-hidden="true">
+          <BrandMark centered className="playing-art-mark" />
         </div>
-      </ViewTransition>
+      </div>
     </div>
   );
 }

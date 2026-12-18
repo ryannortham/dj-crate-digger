@@ -13,7 +13,7 @@ type PlayerPage = "player" | "details" | "queue" | "genre";
 type PlayerEntry = {
   page: PlayerPage;
   parent?: PlayerPage;
-  detailTrack?: number;
+  detailTrack?: number | "playing";
   genreTrack?: number;
 };
 type PageState = {
@@ -135,7 +135,14 @@ export function openPlayerPage(page: PlayerPage, trackId?: number) {
   const player: PlayerEntry = {
     page,
     parent: current?.page,
-    detailTrack: page === "details" ? trackId : current?.detailTrack,
+    // Only details opened from Now Playing follow the transport. A card's
+    // chevron keeps its recording even when playback moves on.
+    detailTrack:
+      page === "details"
+        ? current?.page === "player"
+          ? "playing"
+          : trackId
+        : current?.detailTrack,
     genreTrack: page === "genre" ? trackId : undefined,
   };
   history.pushState(
@@ -187,7 +194,7 @@ function usePlayerScreens() {
     setPreview(undefined);
   }, [preview]);
 
-  function beginPull(trackId: number) {
+  function beginPull() {
     if (
       !target ||
       preview ||
@@ -197,7 +204,7 @@ function usePlayerScreens() {
       return;
     const to: PlayerEntry =
       target.page === "player"
-        ? { page: "details", detailTrack: trackId, parent: "player" }
+        ? { page: "details", detailTrack: "playing", parent: "player" }
         : { page: "player", parent: "details" };
     const pull = playerPull(() =>
       setPreview((p) => (p?.pull === pull ? undefined : p)),

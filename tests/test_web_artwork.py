@@ -171,7 +171,12 @@ def _check_artwork_bounds(page, width, url, sets):
         assert card["height"] == expected_width + 16
         play = track.get_by_role("button", name="Play Discovery", exact=True)
         play.click(trial=True)
-        assert play.bounding_box() == artwork
+        assert play.bounding_box()["width"] > artwork["width"]
+        assert row.evaluate("""el => {
+            const rect = el.getBoundingClientRect();
+            return document.elementFromPoint(rect.x+10,rect.y+10).closest('button')
+                .matches('.track-select')
+        }""")
         details = track.get_by_role("button", name="Track details: Discovery", exact=True)
         details.click(trial=True)
         assert details.bounding_box()["height"] >= 44
@@ -209,11 +214,11 @@ def _check_artwork_bounds(page, width, url, sets):
         expect(page.locator(".player-backdrop")).to_have_count(0)
         expect(page.get_by_role("main", name="Track details", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="Play queue", exact=True)).to_have_count(0)
-        expect(page.locator("#sheet-embed .transport")).to_have_count(0)
-        expect(page.locator(".mini-identity")).to_be_visible()
+        expect(page.locator("#sheet-embed .transport")).to_be_visible()
+        expect(page.locator(".mobile-mini")).to_have_count(0)
         expect(page.locator("#detail-content")).to_be_in_viewport()
-        expect(page.locator("#detail-heading")).to_have_attribute("data-media-card", "cover")
-        expect(genre).to_have_text("House")
+        expect(page.locator("#detail-heading")).to_have_attribute("data-docked", "true")
+        expect(page.locator(".detail-summary [data-genre-tag]")).to_have_text("House")
         assert cover.bounding_box()["width"] < bounds["width"]
         related = page.get_by_role("button", name="Sets · 4")
         expect(related).to_contain_text("Sets · 4")

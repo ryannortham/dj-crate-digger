@@ -182,10 +182,10 @@ it("keeps playback and details independent on a compact track card", () => {
   expect(card).toContainElement(artwork);
   expect(card).toContainElement(details);
   expect(card).not.toHaveTextContent(/Club Night|Yesterday/);
-  expect(details).toHaveAttribute("aria-current", "true");
-  expect(details).toHaveTextContent("Producer");
-  expect(details).not.toHaveTextContent(/Preview|·/);
-  expect(details).toContainElement(screen.getByRole("img", { name: "Liked" }));
+  expect(artwork).toHaveAttribute("aria-current", "true");
+  expect(artwork).toHaveTextContent("Producer");
+  expect(artwork).not.toHaveTextContent(/Preview|·/);
+  expect(artwork).toContainElement(screen.getByRole("img", { name: "Liked" }));
   fireEvent.click(artwork);
   expect(play).toHaveBeenCalledWith(2);
   expect(select).not.toHaveBeenCalled();

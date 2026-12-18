@@ -2,11 +2,12 @@ import {
   useLayoutEffect,
   ViewTransition,
   useCallback,
+  useContext,
   useRef,
   type ReactElement,
   type ReactNode,
 } from "react";
-import { ChevronDown, ChevronLeft } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp } from "lucide-react";
 import { ScreenBrandMark } from "@/components/brand-mark";
 import {
   Sheet,
@@ -27,6 +28,8 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { Track } from "@/lib/types";
 import { useSwipeDismiss } from "@/hooks/use-swipe";
+import { PlayerPaletteContext } from "./player-colours";
+import { rgb } from "./player-palette";
 import { usePlayerGestures } from "./player-gestures";
 import {
   Inspector,
@@ -194,6 +197,7 @@ function PlayerSheet({
 }
 
 type ListeningProps = {
+  docked: boolean;
   library: LibraryState;
   navigation: Navigation;
   actions: ReturnType<typeof usePlaybackActions>;
@@ -210,8 +214,11 @@ function TrackContent({
   selectPerson,
   inspectTrack,
   gestures,
+  openPlayer,
+  docked,
   openPlayingTrack,
 }: ListeningProps & { gestures: PlayerGestures }) {
+  const palette = useContext(PlayerPaletteContext);
   const detailsOpen = navigation.destination === "details";
   const { playInspected, playRelated } = actions;
   const currentTrack = detailsOpen ? library.selected : library.playbackTrack;
@@ -252,24 +259,36 @@ function TrackContent({
         className="min-h-0 flex-1"
         viewportClassName="px-5"
       >
-        <div id="sheet-embed" className="mobile-now-playing">
+        <div
+          id="sheet-embed"
+          className="mobile-now-playing"
+          style={
+            docked && palette
+              ? ({
+                  "--sleeve-accent": rgb(palette.control),
+                  "--sleeve-primary": rgb(palette.mesh[0]),
+                } as React.CSSProperties)
+              : undefined
+          }
+        >
           {currentTrack && (
-            <ViewTransition
-              name="player-card"
-              default="none"
-              share={detailsOpen ? "card-collapse" : "card-expand"}
-            >
-              <TrackHeading
-                track={currentTrack}
-                detail={currentDetail.data}
-                error={currentDetail.error}
-                onPlayTrack={
-                  detailsOpen ? () => playInspected(currentTrack) : undefined
-                }
-                onPlayingTrack={detailsOpen ? undefined : openPlayingTrack}
-                onPerson={selectPerson}
-              />
-            </ViewTransition>
+            <TrackHeading
+              track={currentTrack}
+              detail={currentDetail.data}
+              error={currentDetail.error}
+              phone={
+                detailsOpen
+                  ? {
+                      library,
+                      docked,
+                      play: () => playInspected(currentTrack),
+                      expand: openPlayer,
+                    }
+                  : undefined
+              }
+              onPlayingTrack={detailsOpen ? undefined : openPlayingTrack}
+              onPerson={selectPerson}
+            />
           )}
           {detailsOpen ? (
             currentTrack &&
@@ -280,12 +299,17 @@ function TrackContent({
           ) : (
             <Player library={library} />
           )}
+          {showDetails && (
+            <button
+              type="button"
+              className="player-skip"
+              aria-label="Track details"
+              onClick={showDetails}
+            >
+              <ChevronUp aria-hidden />
+            </button>
+          )}
         </div>
-        {showDetails && (
-          <button type="button" className="player-skip" onClick={showDetails}>
-            Track details
-          </button>
-        )}
         {detailsOpen && (
           <ErrorBoundary scope="track details" resetKey={trackId}>
             <Inspector
@@ -315,10 +339,7 @@ export function PhoneListening({
   // The gesture outlives the outgoing scroll viewport during a shared transition.
   const track = library.playbackTrack;
   const details = destination === "details";
-  const expand =
-    track && library.selected?.track_id === track.track_id
-      ? props.openPlayer
-      : undefined;
+  const expand = props.docked ? props.openPlayer : undefined;
   const collapse = track ? () => props.inspectTrack(track) : undefined;
   const gestures = usePlayerGestures(
     track?.track_id,
@@ -326,7 +347,7 @@ export function PhoneListening({
     navigation.beginPull,
     details ? expand : collapse,
   );
-  const pullHeader = details && expand && navigation.parent === "player";
+  const pullHeader = details && expand;
   return (
     <>
       <ScreenTransition>

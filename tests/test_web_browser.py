@@ -254,7 +254,7 @@ def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
     page.go_back()
     expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
     card.evaluate("node => window.relatedCard = node")
-    card.get_by_role("button", name=f"Pause {related['title']}", exact=True).click()
+    page.locator(".mobile-mini").get_by_role("button", name="Pause", exact=True).click()
     page.wait_for_function("document.querySelector('audio').paused")
     assert page.evaluate("window.relatedCard === document.querySelector('.related-track')")
     card.get_by_role("button", name=f"Play {related['title']}", exact=True).click()

@@ -104,7 +104,7 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
         suggestion.bounding_box()["y"] + suggestion.bounding_box()["height"]
         <= rows.first.bounding_box()["y"]
     )
-    rows.first.locator(".track-select").click()
+    rows.first.locator(".row-details").click()
     expect(page.get_by_role("main", name="Track details")).to_be_visible()
     page.go_back()
     expect(rows.first).to_be_visible()

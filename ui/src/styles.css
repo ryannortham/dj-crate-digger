@@ -2436,59 +2436,90 @@ main:has(#workspace[data-view="dig"]) {
 ::view-transition-old(.player-back) {
   --player-offset: -24px;
 }
-::view-transition-group(.player-cover) {
+/* Keep the cover, title and timeline together in the scrolling snapshot.
+   Only the controls that have to change position leave that surface. */
+:root:active-view-transition-type(pull) {
+  /* The gesture already drives the sheet. Its entrance translation would
+     put the buttons below their track on the return trip. */
+  .now-playing-sheet[data-state] {
+    transition: none;
+  }
+  #sheet-embed {
+    .transport button:first-child {
+      view-transition-name: player-previous;
+    }
+    [data-playback-toggle] {
+      view-transition-name: player-toggle;
+    }
+    .transport button:last-child {
+      view-transition-name: player-next;
+    }
+    .player-queue-action {
+      view-transition-name: player-queue-icon;
+    }
+    .player-skip {
+      view-transition-name: player-skip-icon;
+    }
+  }
+  .mobile-body:has([data-player-page="details"]) .mobile-tabs {
+    view-transition-name: player-tabs;
+  }
+  /* Landscape switches from two columns to one. Crossfade the two layouts
+     intact instead of stretching the review row across the artwork. */
+  @media (orientation: portrait) {
+    #sheet-embed .review-actions {
+      view-transition-name: player-reviews;
+    }
+    #sheet-embed .dock-row {
+      view-transition-name: player-dock;
+    }
+    #sheet-embed .detail-dock {
+      background: transparent;
+    }
+    #sheet-embed .dock-identity {
+      view-transition-name: player-identity;
+    }
+    #sheet-embed .detail-summary {
+      view-transition-name: player-summary;
+    }
+  }
+}
+::view-transition-group(player-body),
+::view-transition-group(player-dock),
+::view-transition-group(player-summary),
+::view-transition-group(player-previous),
+::view-transition-group(player-toggle),
+::view-transition-group(player-next),
+::view-transition-group(player-reviews),
+::view-transition-group(player-queue-icon),
+::view-transition-group(player-skip-icon) {
   z-index: 2;
   animation-duration: var(--motion-player);
   animation-timing-function: var(--ease-standard);
 }
-/* Keep the chrome and backdrop in place. The two scroll areas travel
-   independently below the sleeve, with the compact title entering beside it. */
-::view-transition-old(.player-collapse),
-::view-transition-new(.player-expand),
-::view-transition-new(.player-collapse),
-::view-transition-old(.player-expand) {
-  animation-name: player-fade;
-  animation-duration: var(--motion-player);
+::view-transition-group(player-body) {
+  z-index: 1;
+  overflow: clip;
 }
-::view-transition-new(.player-collapse),
-::view-transition-old(.player-expand) {
-  animation-name: details-fade;
+::view-transition-group(player-dock),
+::view-transition-group(player-summary) {
+  z-index: 1;
+}
+::view-transition-group(player-tabs) {
+  z-index: 3;
 }
 ::view-transition-group(.player-expand),
 ::view-transition-group(.player-collapse) {
   background: var(--background);
 }
-@keyframes player-fade {
-  0%,
-  40% {
-    opacity: 1;
-  }
-  52%,
-  100% {
-    opacity: 0;
-  }
+::view-transition-old(.player-collapse),
+::view-transition-new(.player-expand) {
+  animation: player-fade var(--motion-player) var(--ease-standard) both;
 }
-@keyframes details-fade {
-  0%,
-  50% {
-    opacity: 0;
-  }
-  64%,
-  100% {
-    opacity: 1;
-  }
+::view-transition-new(.player-collapse),
+::view-transition-old(.player-expand) {
+  animation: details-fade var(--motion-player) var(--ease-standard) both;
 }
-::view-transition-group(player-body),
-::view-transition-group(player-card) {
-  z-index: 1;
-  animation-duration: var(--motion-player);
-  animation-timing-function: var(--ease-standard);
-}
-::view-transition-group(player-body) {
-  overflow: clip;
-}
-::view-transition-old(.card-collapse),
-::view-transition-new(.card-expand),
 ::view-transition-old(.body-collapse),
 ::view-transition-new(.body-expand) {
   animation: player-rise var(--motion-player) var(--ease-standard) both;
@@ -2497,25 +2528,69 @@ main:has(#workspace[data-view="dig"]) {
 ::view-transition-old(.body-expand) {
   animation: details-rise var(--motion-player) var(--ease-standard) both;
 }
-::view-transition-new(.card-collapse),
-::view-transition-old(.card-expand) {
-  transform-origin: top right;
-  animation: card-reveal var(--motion-player) var(--ease-standard) both;
+::view-transition-new(player-dock),
+::view-transition-old(player-dock) {
+  animation: dock-rise var(--motion-player) var(--ease-standard) both;
+}
+::view-transition-group(player-identity) {
+  z-index: 2;
+}
+::view-transition-new(player-identity),
+::view-transition-old(player-identity) {
+  animation: identity-rise var(--motion-player) linear both;
+}
+::view-transition-new(player-summary),
+::view-transition-old(player-summary) {
+  animation: summary-rise var(--motion-player) var(--ease-standard) both;
+}
+::view-transition-new(player-tabs),
+::view-transition-old(player-tabs) {
+  animation: tabs-rise var(--motion-player) var(--ease-standard) both;
+}
+::view-transition-new(player-queue-icon),
+::view-transition-old(player-queue-icon),
+::view-transition-new(player-skip-icon),
+::view-transition-old(player-skip-icon) {
+  animation: player-tools-out var(--motion-player) var(--ease-standard) both;
 }
 ::view-transition-new(.body-expand),
 ::view-transition-old(.body-expand),
-::view-transition-old(.card-expand),
-::view-transition-new(.card-expand),
 ::view-transition-new(.player-expand),
-::view-transition-old(.player-expand) {
+::view-transition-old(.player-expand),
+::view-transition-old(player-dock),
+::view-transition-old(player-identity),
+::view-transition-old(player-summary),
+::view-transition-old(player-tabs),
+::view-transition-new(player-queue-icon),
+::view-transition-new(player-skip-icon) {
   animation-direction: reverse;
+}
+@keyframes player-fade {
+  0%,
+  61% {
+    opacity: 1;
+  }
+  71%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes details-fade {
+  0%,
+  71% {
+    opacity: 0;
+  }
+  81%,
+  100% {
+    opacity: 1;
+  }
 }
 @keyframes player-rise {
   0%,
-  30% {
+  62% {
     opacity: 1;
   }
-  54%,
+  73%,
   100% {
     opacity: 0;
   }
@@ -2525,38 +2600,146 @@ main:has(#workspace[data-view="dig"]) {
 }
 @keyframes details-rise {
   from {
+    transform: translateY(var(--review-travel, var(--player-travel, 32dvh)));
+  }
+  0% {
+    opacity: 0;
+  }
+  22%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes dock-rise {
+  from {
     transform: translateY(var(--player-travel, 32dvh));
   }
   0%,
-  54% {
+  68% {
     opacity: 0;
   }
-  75%,
+  78%,
   100% {
     opacity: 1;
   }
 }
-@keyframes card-reveal {
+@keyframes identity-rise {
   from {
-    transform: scale(0);
+    transform: translateY(var(--player-travel, 32dvh));
   }
   0%,
-  36% {
+  72% {
     opacity: 0;
   }
-  58%,
+  81%,
   100% {
     opacity: 1;
+  }
+}
+@keyframes summary-rise {
+  from {
+    transform: translateY(var(--review-travel, var(--player-travel, 32dvh)));
+  }
+  0%,
+  81% {
+    opacity: 0;
+  }
+  96%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes tabs-rise {
+  0%,
+  8% {
+    transform: translateY(100%);
+  }
+  28%,
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes player-tools-out {
+  0% {
+    opacity: 1;
+  }
+  12%,
+  100% {
+    opacity: 0;
+  }
+  to {
+    transform: translateY(calc(-1 * var(--player-travel, 32dvh)));
+  }
+}
+@media (orientation: landscape) {
+  ::view-transition-new(.body-collapse),
+  ::view-transition-old(.body-expand) {
+    animation-name: dock-rise;
   }
 }
 :root:active-view-transition-type(pull) {
+  @media (orientation: portrait) {
+    &::view-transition-image-pair(player-previous) {
+      --shift: var(--player-previous-shift);
+    }
+    &::view-transition-image-pair(player-toggle) {
+      --shift: var(--player-toggle-shift);
+    }
+    &::view-transition-image-pair(player-next) {
+      --shift: var(--player-next-shift);
+    }
+    &::view-transition-image-pair(player-previous),
+    &::view-transition-image-pair(player-toggle),
+    &::view-transition-image-pair(player-next) {
+      animation: player-align var(--motion-player) linear both;
+    }
+    &:has([data-player-page="player"])::view-transition-image-pair(*) {
+      animation-direction: reverse;
+    }
+  }
   &::view-transition-group(*),
   &::view-transition-old(*),
   &::view-transition-new(*) {
     animation-timing-function: linear;
   }
-  #sheet-detail .cover-card-artwork > button.track-number {
-    visibility: hidden;
+}
+/* Cancel the native horizontal interpolation for the first 44% of the
+   scroll. Finish it at 75% as the compact title takes the space on the left. */
+@keyframes player-align {
+  0%,
+  100% {
+    translate: 0;
+  }
+  44% {
+    translate: calc(var(--shift) * -0.44) 0;
+  }
+  75% {
+    translate: calc(var(--shift) * 0.25) 0;
+  }
+}
+/* A tap or Back uses the standard fade, without any drag measurements. */
+:root:not(:active-view-transition-type(pull)) {
+  &::view-transition-old(.body-collapse),
+  &::view-transition-new(.body-expand),
+  &::view-transition-old(.player-collapse),
+  &::view-transition-new(.player-expand) {
+    animation: player-tap var(--motion-content) var(--ease-standard) both;
+  }
+  &::view-transition-new(.body-collapse),
+  &::view-transition-old(.body-expand),
+  &::view-transition-new(.player-collapse),
+  &::view-transition-old(.player-expand) {
+    animation: player-tap var(--motion-content) var(--ease-standard) reverse
+      both;
+  }
+}
+@keyframes player-tap {
+  from {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
   }
 }
 @keyframes player-in {

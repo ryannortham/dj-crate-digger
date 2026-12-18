@@ -442,6 +442,7 @@ function usePlayerVisibility(
   selected: Track | null,
   autoplay: number,
   hasSession: boolean,
+  inspecting: Track | null,
 ) {
   const [started, setStarted] = useState(false);
   const [closedPlayer, setClosedPlayer] = useState<number | null>(null);
@@ -451,7 +452,14 @@ function usePlayerVisibility(
       (isPlayable(selected) &&
         closedPlayer !== autoplay &&
         (autoplay > 0 || started || hasSession)));
-  return { showPlayer, setStarted, setClosedPlayer };
+  const docked = showPlayer && selected.track_id === inspecting?.track_id;
+  return {
+    showPlayer,
+    docked,
+    footerVisible: showPlayer && !docked,
+    setStarted,
+    setClosedPlayer,
+  };
 }
 function hasOwnHeading(view: View, mobile: boolean, person?: number) {
   return view === "dig" || (view === "people" && !!person && mobile);
@@ -920,15 +928,17 @@ function Workspace({
       else navigate(target);
     } else navigate(target);
   };
-  const { showPlayer, setStarted, setClosedPlayer } = usePlayerVisibility(
-    mobile,
-    library.playbackTrack,
-    autoplay,
-    library.hasSession,
-  );
+  const { showPlayer, docked, footerVisible, setStarted, setClosedPlayer } =
+    usePlayerVisibility(
+      mobile,
+      library.playbackTrack,
+      autoplay,
+      library.hasSession,
+      detailsOpen ? library.selected : null,
+    );
   const openPlayer = () => openTrackPage("player");
   const player =
-    showPlayer &&
+    footerVisible &&
     (mobile ? (
       <MiniPlayback
         library={library}
@@ -1063,7 +1073,7 @@ function Workspace({
   }
   const playerLoading = isPlayerLoading();
   const renderPlayer = () => (
-    <div className="player-slot" data-open={showPlayer || playerLoading}>
+    <div className="player-slot" data-open={footerVisible || playerLoading}>
       <div className="player-clip">
         <footer
           ref={playerFooter}
@@ -1304,6 +1314,7 @@ function Workspace({
           container={mobileBody}
           library={library}
           navigation={playerNavigation}
+          docked={docked}
           actions={playbackActions}
           selectPerson={selectPerson}
           inspectTrack={inspectTrack}

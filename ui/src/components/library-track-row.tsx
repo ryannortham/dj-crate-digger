@@ -7,7 +7,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { Cover, Portrait } from "@/components/artwork";
 import { ReviewIcon } from "@/components/feedback-actions";
 import { MediaCard } from "@/components/media-card";
-import { MobileListRow } from "@/components/mobile-list-row";
+
 import { TrackIdentity, TrackTitle } from "@/components/track-title";
 import { TrackGenreLabel } from "@/components/track-genre";
 import { ProviderIcon } from "@/components/provider-icon";
@@ -16,6 +16,7 @@ import {
   isPlayable,
   primaryProviderLink,
   TrackPlaybackButton,
+  useTrackPlayback,
 } from "@/features/playback";
 
 type LibraryTrackRowProps = {
@@ -35,69 +36,92 @@ type LibraryTrackRowProps = {
 
 function MobileTrackCard({
   track,
-  index,
   selected,
   onSelect,
   footer,
   showVerdict = true,
   onPlay,
   actions,
-}: LibraryTrackRowProps) {
+}: Pick<
+  LibraryTrackRowProps,
+  "track" | "onSelect" | "onPlay" | "footer" | "showVerdict"
+> & { selected?: boolean; actions?: ReactNode }) {
   const verdict = showVerdict && track.verdict;
+  const { toggle, showCurrent, playing, loading, preview, action } =
+    useTrackPlayback(track, onPlay);
+  const playable = isPlayable(track);
+  const label = `Track details: ${track.title}`;
   return (
     <MediaCard
       layout="cover"
       className={selected ? "track-row selected" : "track-row"}
       data-outcome-track-id={track.track_id}
       data-selected={!!footer || undefined}
-      artwork={
-        <>
-          <Cover track={track} className="row-cover" />
-          {isPlayable(track) && (
-            <TrackPlaybackButton
-              track={track}
-              position={index + 1}
-              onPlay={onPlay}
-            />
-          )}
-        </>
-      }
+      artwork={<Cover track={track} className="row-cover" />}
       identity={
         <Button
           variant="ghost"
           className="track-select"
           data-track-id={track.track_id}
           aria-current={selected}
-          aria-label={`Track details: ${track.title}`}
-          onClick={onSelect}
+          aria-label={playable ? `${action} ${track.title}` : label}
+          // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- ARIA 1.3 global description.
+          aria-description={preview ? "Preview" : undefined}
+          aria-busy={loading}
+          data-current={showCurrent || undefined}
+          data-playing={playing}
+          onClick={playable ? toggle : onSelect}
         >
+          {showCurrent && (
+            <span className="track-meter" aria-hidden>
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+          )}
           <TrackTitle track={track} />
-          {!actions && (
-            <span className="row-details">
-              {verdict && (
-                <span
-                  role="img"
-                  aria-label={
-                    { up: "Liked", down: "Disliked", dismiss: "Passed" }[
-                      verdict
-                    ]
-                  }
-                  className="text-primary"
-                >
-                  <ReviewIcon verdict={verdict} />
-                </span>
-              )}
-              <ChevronRight aria-hidden />
+          {verdict && (
+            <span
+              role="img"
+              aria-label={
+                { up: "Liked", down: "Disliked", dismiss: "Passed" }[verdict]
+              }
+              className="text-primary"
+            >
+              <ReviewIcon verdict={verdict} />
+            </span>
+          )}
+          {!playable && (
+            <span className="row-details" aria-hidden>
+              <ChevronRight />
             </span>
           )}
         </Button>
       }
       actions={
-        actions
-          ? (className) => <span className={className}>{actions}</span>
+        playable
+          ? (className) => (
+              <Button
+                variant="ghost"
+                size="icon"
+                className={className + " row-details"}
+                aria-label={label}
+                onClick={onSelect}
+              >
+                <ChevronRight aria-hidden />
+              </Button>
+            )
           : undefined
       }
-      footer={footer}
+      footer={
+        actions || footer ? (
+          <>
+            {actions}
+            {footer}
+          </>
+        ) : undefined
+      }
     />
   );
 }
@@ -292,22 +316,11 @@ export function PhoneTrackRow({
 }) {
   return (
     <div className="phone-song">
-      <TrackPlaybackButton track={track} position={0} onPlay={play} />
-      <MobileListRow
-        variant="cover"
-        className="track-select"
-        onClick={inspect}
-        aria-label={`Track details: ${track.title}`}
-        leading={<Cover track={track} className="row-cover" />}
-        trailing={track.verdict && <ReviewIcon verdict={track.verdict} />}
-      >
-        <TrackTitle track={track} />
-      </MobileListRow>
+      <MobileTrackCard track={track} onPlay={play} onSelect={inspect} />
       {children}
     </div>
   );
 }
-
 export function LibraryTrackHeading({
   mobile = false,
   dateHeading = "Last played",

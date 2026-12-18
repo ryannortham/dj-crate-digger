@@ -11,7 +11,7 @@ import {
   LibraryTrackHeading,
 } from "@/components/library-track-row";
 import { useTrackFilterWorkflow, trackFilterParams } from "./track-filters";
-import { MediaCard } from "@/components/media-card";
+import { Play } from "lucide-react";
 import { TrackGenre } from "@/components/track-genre";
 import { showErrorToast } from "@/components/error-toast";
 import { ArtistLinks } from "@/components/artist-links";
@@ -30,7 +30,8 @@ import { useQuery, type InfiniteData } from "@tanstack/react-query";
 import {
   isPlayable,
   PlayerProviderLink,
-  TrackPlaybackButton,
+  PlaybackControls,
+  primaryProviderLink,
   usePlayerLink,
 } from "./playback";
 import { DownloadShortcut } from "@/components/download-shortcut";
@@ -289,7 +290,7 @@ function usePlaybackTracks(
     playingRelated: lostPlaybackContext || (selection?.related ?? false),
   };
 }
-export function useLibrary(view: View, detailTrack?: number) {
+export function useLibrary(view: View, detailTrack?: number | "playing") {
   const mobile = useMobile();
   const [savedPlayback] = useState(readPlaybackSession);
   const restoredTrack = useTrackDetail(savedPlayback?.trackId);
@@ -362,9 +363,11 @@ export function useLibrary(view: View, detailTrack?: number) {
   records.current = tracks;
   const { selected, detail } = useSelectedTrack(
     tracks,
-    selection,
+    detailTrack === "playing"
+      ? (playbackSelection?.track ?? selection)
+      : selection,
     view === "queue" ? query.data?.hidden : undefined,
-    detailTrack,
+    detailTrack === "playing" ? playbackSelection?.track.track_id : detailTrack,
   );
   const playbackDetail = useTrackDetail(playbackSelection?.track.track_id);
   useEffect(() => {
@@ -1095,12 +1098,71 @@ function DetailHeadingSkeleton() {
   );
 }
 
+type PhoneDetails = {
+  library: LibraryState;
+  docked: boolean;
+  play: () => void;
+  expand: () => void;
+};
+
+function DetailDock({
+  track,
+  phone,
+  children,
+}: {
+  track: Track;
+  phone: PhoneDetails;
+  children: React.ReactNode;
+}) {
+  return (
+    <div id="detail-heading" className="detail-dock" data-docked={phone.docked}>
+      <div className="dock-row">
+        <div className="dock-cover">
+          <PlayingArtwork
+            key={String(phone.docked)}
+            track={track}
+            player={phone.docked}
+          />
+          {phone.docked && (
+            <button
+              type="button"
+              onClick={phone.expand}
+              aria-label={`Now playing: ${track.title}`}
+            />
+          )}
+        </div>
+        <div className="dock-identity">{children}</div>
+        {phone.docked ? (
+          <PlaybackControls library={phone.library} />
+        ) : (
+          isPlayable(track) && (
+            <Button
+              size="icon"
+              className="dock-play rounded-full"
+              aria-label="Play this track"
+              // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- ARIA 1.3 global description.
+              aria-description={
+                primaryProviderLink(track)?.playback_mode === "preview"
+                  ? "Preview"
+                  : undefined
+              }
+              onClick={phone.play}
+            >
+              <Play />
+            </Button>
+          )
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function TrackHeading({
   track,
   detail,
   onPerson,
   onPlayingTrack,
-  onPlayTrack,
+  phone,
   error,
   children,
 }: {
@@ -1109,7 +1171,7 @@ export function TrackHeading({
   error?: Error | null;
   onPerson: (id: number) => void;
   onPlayingTrack?: (track: Track) => void;
-  onPlayTrack?: () => void;
+  phone?: PhoneDetails;
   children?: React.ReactNode;
 }) {
   const { link: playerLink, preview } = usePlayerLink(
@@ -1124,7 +1186,7 @@ export function TrackHeading({
   const renderProviderLinks = () => (
     <div className="detail-providers mb-2 flex min-h-9 items-center">
       {playerLink && <PlayerProviderLink link={playerLink} preview={preview} />}
-      {!detail && !error && !onPlayTrack ? (
+      {!detail && !error && !phone ? (
         <ListLoading inline label="Loading providers" />
       ) : providerLinks.length ? (
         <nav
@@ -1188,34 +1250,17 @@ export function TrackHeading({
       genre={detail ? detail.primary_genre : track.primary_genre}
     />
   );
-  if (onPlayTrack) {
-    const playable = isPlayable(track);
+  if (phone) {
     return (
-      <MediaCard
-        id="detail-heading"
-        layout="cover"
-        data-size="featured"
-        artwork={
-          <>
-            <PlayingArtwork track={track} />
-            {playable && (
-              <TrackPlaybackButton
-                track={track}
-                position={0}
-                subject="this track"
-                onPlay={onPlayTrack}
-              />
-            )}
-          </>
-        }
-        identity={<div>{identity}</div>}
-        summary={
-          <>
-            {genre}
-            {renderProviderLinks()}
-          </>
-        }
-      />
+      <>
+        <DetailDock track={track} phone={phone}>
+          {identity}
+        </DetailDock>
+        <div className="detail-summary">
+          {genre}
+          {renderProviderLinks()}
+        </div>
+      </>
     );
   }
   const heading = (

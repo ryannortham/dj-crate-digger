@@ -1,16 +1,38 @@
 import { flushSync } from "react-dom";
 
-function sleeveBottom() {
-  return document
-    .querySelector("#sheet-detail .sleeve-face")
-    ?.getBoundingClientRect().bottom;
+function playerPositions() {
+  // The opening sheet can still have its entrance offset during capture.
+  const top =
+    document
+      .querySelector("#sheet-embed")
+      ?.closest("[data-player-page]")
+      ?.getBoundingClientRect().top ?? 0;
+  const centre = (selector: string) => {
+    const rect = document
+      .querySelector("#sheet-embed " + selector)
+      ?.getBoundingClientRect();
+    return rect && rect.top - top + rect.height / 2;
+  };
+  return {
+    play: centre("[data-playback-toggle]"),
+    reviews: centre(".review-actions"),
+    controls: Array.from(
+      document.querySelectorAll("#sheet-embed .transport button"),
+      (button) => {
+        const rect = button.getBoundingClientRect();
+        return rect.left + rect.width / 2;
+      },
+    ),
+  };
 }
 
 // Drive React's existing player transition. The original touch stays attached
 // to the outgoing viewport, even after the new page has been rendered.
 export function playerPull(cancel: () => void) {
-  const source = sleeveBottom();
+  const source = playerPositions();
   let progress = 0;
+  let drag = 0;
+  let travel = 0;
   let released: boolean | undefined;
   let animations: Animation[] = [];
   let frame = 0;
@@ -40,12 +62,28 @@ export function playerPull(cancel: () => void) {
   }
 
   function capture(transition: ViewTransition) {
-    // Align both pages to the actual bottom edge of the moving sleeve, even
-    // on short screens, with long track titles, or in landscape.
-    const target = sleeveBottom();
+    // The header follows Play. The list follows the reviews, whose spacing
+    // from Play changes when the seek bar moves below the controls.
+    const target = playerPositions();
     const style = document.documentElement.style;
-    if (source !== undefined && target !== undefined)
-      style.setProperty("--player-travel", Math.abs(target - source) + "px");
+    if (source.play !== undefined && target.play !== undefined) {
+      travel = Math.abs(target.play - source.play);
+      style.setProperty("--player-travel", travel + "px");
+    }
+    // Complete the horizontal part first to clear space for the incoming title.
+    const controls = ["previous", "toggle", "next"];
+    controls.forEach((name, i) => {
+      if (source.controls[i] !== undefined && target.controls[i] !== undefined)
+        style.setProperty(
+          "--player-" + name + "-shift",
+          Math.abs(target.controls[i] - source.controls[i]) + "px",
+        );
+    });
+    if (source.reviews !== undefined && target.reviews !== undefined)
+      style.setProperty(
+        "--review-travel",
+        Math.abs(target.reviews - source.reviews) + "px",
+      );
     transition.ready.then(
       () => {
         active = transition;
@@ -53,14 +91,14 @@ export function playerPull(cancel: () => void) {
           const pseudo = (animation.effect as KeyframeEffect).pseudoElement;
           return (
             pseudo?.startsWith("::view-transition-") &&
-            (pseudo.includes("(player") || pseudo.includes("(sleeve-"))
+            pseudo.includes("(player")
           );
         });
         duration = Number(
           animations[0]?.effect?.getComputedTiming().duration ?? 0,
         );
         for (const animation of animations) animation.pause();
-        seek(progress);
+        move(drag);
         if (released !== undefined) release(released);
       },
       () => {}, // The browser can skip capture during an interrupted navigation.
@@ -70,6 +108,10 @@ export function playerPull(cancel: () => void) {
       active = undefined;
       animations = [];
       style.removeProperty("--player-travel");
+      style.removeProperty("--review-travel");
+      controls.forEach((name) =>
+        style.removeProperty("--player-" + name + "-shift"),
+      );
       if (!released) {
         flushSync(cancel);
         // The scrub already restored the player. Finish the Radix sheet's
@@ -83,5 +125,10 @@ export function playerPull(cancel: () => void) {
     };
   }
 
-  return { seek, release, capture };
+  function move(distance: number) {
+    drag = distance;
+    // In landscape the two play buttons can be very close.
+    seek(distance / Math.max(travel, Math.min(window.innerHeight * 0.4, 360)));
+  }
+  return { move, release, capture };
 }

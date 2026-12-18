@@ -10,20 +10,22 @@ def _check_phone_row(page, row):
     for width in (320, 430, 390):
         resize_and_settle(page, width, 1000)
         check_phone_brand(page)
-        button = row.locator("button.mobile-list-row")
-        bounds = button.bounding_box()
-        image = button.locator(".portrait, .row-cover").bounding_box()
-        title = button.locator("strong").bounding_box()
-        arrow = button.locator(".mobile-row-chevron").bounding_box()
+        card = row.locator(".cover-card")
+        bounds = card.bounding_box()
+        image = card.locator(".row-cover").bounding_box()
+        title = card.locator("strong").bounding_box()
+        arrow = card.locator(".row-details").bounding_box()
         assert bounds["height"] >= 44
         assert image["x"] == bounds["x"]
         assert title["x"] - image["x"] - image["width"] == 12
         assert title["x"] + title["width"] <= arrow["x"]
+        assert arrow["width"] >= 44 and arrow["height"] >= 44
         assert abs(arrow["x"] + arrow["width"] - bounds["x"] - bounds["width"]) <= 1
-        assert button.evaluate("button => button.scrollWidth <= button.clientWidth")
-        if button.get_attribute("data-leading") == "cover":
-            play = row.get_by_role("button", name="Play Shared album").bounding_box()
-            assert all(abs(play[key] - image[key]) < 1 for key in image), (play, image)
+        assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
+        assert card.locator(".row-cover").evaluate("""el => {
+            const {x, y} = el.getBoundingClientRect()
+            return !!document.elementFromPoint(x+10, y+10)?.closest('.track-select')
+        }""")
 
 
 def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
