@@ -3,6 +3,7 @@
 const MAX_BYTES = 4 * 1024 * 1024;
 const PLAYLIST_BYTES = 256 * 1024;
 const SEGMENTS = 3;
+export const MAX_AUDIO_BYTES = 32 * 1024 * 1024;
 
 function relayResource(root: URL, value: string, base = root.href) {
   const target = new URL(value, base);
@@ -82,7 +83,7 @@ async function playlist(
 
 export interface HlsMedia {
   parts: ArrayBuffer[];
-  remaining: string[];
+  segments: string[];
   duration: number;
   init: boolean;
 }
@@ -136,7 +137,7 @@ export async function preloadHls(
   }
   return {
     parts,
-    remaining: segments.slice(count),
+    segments,
     duration: durations.reduce((a, b) => a + b, 0),
     init: !!init,
   };
@@ -148,9 +149,17 @@ export async function* hlsSegments(
   activate: () => Promise<void>,
 ) {
   yield* media.parts;
-  if (media.remaining.length) await activate();
-  for (const target of media.remaining) {
+  const start = media.parts.length - Number(media.init);
+  if (start < media.segments.length) await activate();
+  // Only active playback extends the cached prefix. Never cross a gap or
+  // fetch additional segments just to populate the replay buffer.
+  let size = media.parts.reduce((total, part) => total + part.byteLength, 0);
+  for (const target of media.segments.slice(start)) {
     signal.throwIfAborted();
-    yield await (await read(target, signal, MAX_BYTES)).arrayBuffer();
+    const part = await (await read(target, signal, MAX_BYTES)).arrayBuffer();
+    signal.throwIfAborted();
+    size += part.byteLength;
+    if (size <= MAX_AUDIO_BYTES) media.parts.push(part);
+    yield part;
   }
 }

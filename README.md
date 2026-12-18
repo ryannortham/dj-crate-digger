@@ -212,7 +212,9 @@ Credentials and signed media URLs stay on the server. Relayed playlists contain 
 references. Press Play to reconnect if they expire after two hours or a server restart.
 While listening, the player preloads the next two playable tracks so you can skip quickly.
 For files, it buffers up to 32 MiB per track. For HLS, it buffers initialisation data and the
-first three audio segments, up to 4 MiB per track.
+first three audio segments, up to 4 MiB per track. The player also keeps buffered audio
+for the current and previous tracks in memory so Previous and Next can reuse it.
+Refreshing the page clears this browser buffer.
 
 The authenticated relay keeps complete HLS manifests and audio segments in memory for five
 minutes, limited to three recordings and 32 MiB in total. Manifests stay available while recent

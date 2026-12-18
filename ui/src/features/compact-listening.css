@@ -234,6 +234,14 @@
   [data-slot="scroll-area-viewport"]:not([data-dragging]) .sleeve-face {
     transition: transform var(--motion-panel) var(--ease-standard);
   }
+  #sheet-embed [data-track-motion="metadata"] {
+    opacity: var(--track-drag-opacity, 1);
+  }
+  [data-slot="scroll-area-viewport"]:not([data-dragging])
+    #sheet-embed
+    [data-track-motion="metadata"] {
+    transition: opacity var(--motion-content) var(--ease-standard);
+  }
   .playing-art :is(.hero-cover, .record-sleeve) {
     width: 100%;
     border-radius: var(--radius-xl);

@@ -28,6 +28,7 @@ export function usePlayerGestures(
     if (!horizontal && !pull) return;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const travel = Math.min(window.innerHeight * 0.4, 360);
+    const fadeDistance = view.clientWidth / 2;
     let preview: ReturnType<typeof beginPull>;
     const accept =
       pull &&
@@ -47,8 +48,21 @@ export function usePlayerGestures(
       drag(axis, distance) {
         if (reduced) return;
         if (axis === "horizontal") {
-          view.setAttribute("data-dragging", "");
+          if (!view.hasAttribute("data-dragging")) {
+            // Release the previous slide's animated transform and opacity
+            // before handing control back to the finger.
+            view
+              .querySelector("[data-player-transition]")
+              ?.getAnimations({ subtree: true })
+              .find((animation) => animation.id === "cover-in")
+              ?.finish();
+            view.setAttribute("data-dragging", "");
+          }
           view.style.setProperty("--cover-drag", distance + "px");
+          view.style.setProperty(
+            "--track-drag-opacity",
+            String(Math.max(0, 1 - Math.abs(distance) / fadeDistance)),
+          );
         } else {
           preview ??= beginPull(trackId);
           preview?.seek((details ? distance : -distance) / travel);
@@ -58,6 +72,7 @@ export function usePlayerGestures(
         preview?.release(false);
         view.removeAttribute("data-dragging");
         view.style.removeProperty("--cover-drag");
+        view.style.removeProperty("--track-drag-opacity");
       },
     };
   }, trackId);

@@ -27,6 +27,9 @@ function slideTrack(
 ) {
   const options = trackTiming(style, "--motion-player");
   const drag = parseFloat(style.getPropertyValue("--cover-drag")) || 0;
+  const opacity = parseFloat(
+    style.getPropertyValue("--track-drag-opacity") || "1",
+  );
   const animations: Animation[] = [];
   for (const root of [current, outgoing]) {
     const entering = root === current;
@@ -60,9 +63,9 @@ function slideTrack(
       if (full) {
         // Clear the old lettering before fading the new title into the same space.
         const timing = trackTiming(style, "--motion-content");
-        const exit = timing.duration / 2;
+        const exit = (timing.duration / 2) * opacity;
         const fade = text.animate(
-          { opacity: entering ? [0, 1] : [1, 0] },
+          { opacity: entering ? [0, 1] : [opacity, 0] },
           entering ? { ...timing, delay: exit } : { ...timing, duration: exit },
         );
         fade.id = "track-crossfade";

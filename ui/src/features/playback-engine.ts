@@ -5,7 +5,7 @@ import {
 } from "./audio-timeline";
 import type { PreloadedPlayback } from "./playback-source";
 import { fileInput, hlsInput } from "./media-formats";
-import { preloadHls, type HlsMedia } from "./playback-preload";
+import { MAX_AUDIO_BYTES, preloadHls, type HlsMedia } from "./playback-preload";
 export interface PlaybackPreparation {
   url?: string;
   media_id?: string;
@@ -40,12 +40,13 @@ export interface EngineSession {
 export interface WarmMedia {
   blob?: Blob;
   hls?: HlsMedia;
+  replay?: TimelineInput;
 }
 interface OpenRequest {
   result: PlaybackPreparation;
   element: HTMLAudioElement;
   signal: AbortSignal;
-  warm?: WarmMedia;
+  cache?: PreloadedPlayback;
   startPosition: number;
 }
 export interface PlaybackEngine {
@@ -70,7 +71,8 @@ function relayUrl(result: PlaybackPreparation) {
   return result.url;
 }
 
-function nativeSession({ element, result, warm }: OpenRequest): EngineSession {
+function nativeSession({ element, result, cache }: OpenRequest): EngineSession {
+  const warm = cache?.warm;
   const url = warm?.blob ? URL.createObjectURL(warm.blob) : undefined;
   element.src = url ?? relayUrl(result);
   return {
@@ -147,7 +149,7 @@ async function openHls(request: OpenRequest): Promise<EngineSession> {
 const fileEngine: PlaybackEngine = {
   preload: preloadFile,
   timeline: (result, warm) =>
-    fileInput(result.codec, warm?.blob ?? relayUrl(result)),
+    warm?.replay ?? fileInput(result.codec, warm?.blob ?? relayUrl(result)),
   open: nativeSession,
 };
 const hlsEngine: PlaybackEngine = {
@@ -181,23 +183,72 @@ export function engineFor(
   return playbackEngines.get(result.format ?? "audio");
 }
 
+// The download belongs to the cache entry. A skip destroys the timeline,
+// but a new one can replay the prefix and pick up the same outstanding read.
+function bufferFile(
+  input: TimelineInput,
+  entry: PreloadedPlayback,
+): TimelineInput {
+  const { controller } = entry;
+  const metadata = { start: 0, duration: 0 };
+  const stream = input.parts(controller.signal, metadata, () =>
+    Promise.resolve(),
+  );
+  const source = stream[Symbol.asyncIterator]();
+  const parts: ArrayBuffer[] = [];
+  let size = 0;
+  let pending: Promise<IteratorResult<ArrayBuffer>> | undefined;
+  let complete = false;
+  return {
+    mime: input.mime,
+    async *parts(signal, recording) {
+      recording.duration = metadata.duration;
+      yield* parts;
+      if (complete) return;
+      try {
+        for (;;) {
+          pending ??= source.next();
+          const next = await pending;
+          signal.throwIfAborted();
+          pending = undefined;
+          if (next.done) {
+            complete = true;
+            return;
+          }
+          recording.duration = metadata.duration;
+          size += next.value.byteLength;
+          if (size <= MAX_AUDIO_BYTES) parts.push(next.value);
+          else if (entry.warm) {
+            parts.length = 0;
+            entry.warm = undefined;
+          }
+          yield next.value;
+        }
+      } finally {
+        if (!entry.warm) controller.abort();
+      }
+    },
+  };
+}
+
 export async function openPlayback(
   request: OpenRequest,
   retry?: () => void,
 ): Promise<EngineSession> {
-  const { result, signal, element } = request;
+  const { result, signal, element, cache } = request;
   const engine = engineFor(result);
   if (!engine) throw new Error("Unsupported playback format.");
   if (retry && engine.timeline && typeof MediaSource !== "undefined") {
     const warm =
-      request.warm ??
+      cache?.warm ??
       (await engine.prepare?.(result, signal).catch(() => undefined));
     signal.throwIfAborted();
     const input = engine.timeline(result, warm);
     if (supportsTimeline(input)) {
+      if (cache) cache.warm = warm ?? { replay: bufferFile(input, cache) };
       const timeline = new AudioTimeline<PreloadedPlayback>(
         element,
-        input,
+        cache?.warm?.replay ?? input,
         retry,
       );
       return { media: element, timeline, destroy: () => timeline.destroy() };
@@ -239,7 +290,6 @@ export async function openPlayback(
   };
 }
 // Limit each upcoming audio file independently and keep it in memory only.
-const MAX_PRELOAD_BYTES = 32 * 1024 * 1024;
 async function preloadFile(result: PlaybackPreparation, signal: AbortSignal) {
   const response = await fetch(relayUrl(result), {
     signal,
@@ -247,7 +297,7 @@ async function preloadFile(result: PlaybackPreparation, signal: AbortSignal) {
   });
   if (!response.ok || !response.body) return;
   const length = Number(response.headers.get("Content-Length"));
-  if (length > MAX_PRELOAD_BYTES) {
+  if (length > MAX_AUDIO_BYTES) {
     await response.body.cancel();
     return;
   }
@@ -259,7 +309,7 @@ async function preloadFile(result: PlaybackPreparation, signal: AbortSignal) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_PRELOAD_BYTES) {
+      if (size > MAX_AUDIO_BYTES) {
         await reader.cancel();
         return;
       }

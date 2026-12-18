@@ -288,7 +288,8 @@ it("buffers both upcoming tracks and reuses them through a quick skip", async ()
   const create = vi
     .fn()
     .mockReturnValueOnce("blob:second")
-    .mockReturnValueOnce("blob:third");
+    .mockReturnValueOnce("blob:third")
+    .mockReturnValueOnce("blob:second-replay");
   const revoke = vi.fn();
   vi.stubGlobal(
     "URL",
@@ -368,8 +369,27 @@ it("buffers both upcoming tracks and reuses them through a quick skip", async ()
   await waitFor(() => expect(audio).toHaveAttribute("src", "blob:third"));
   expect(fetch).toHaveBeenCalledTimes(7);
   expect(revoke).toHaveBeenCalledWith("blob:second");
-  unmount();
+  Object.defineProperty(audio, "paused", { value: false, configurable: true });
+  fireEvent.play(audio);
+  Object.defineProperty(audio, "paused", { value: true, configurable: true });
+  rerender(
+    <PlaybackProvider
+      track={second}
+      nextTrack={third}
+      followingTrack={fourth}
+      autoplay={4}
+    >
+      <div />
+    </PlaybackProvider>,
+  );
+  await waitFor(() =>
+    expect(audio).toHaveAttribute("src", "blob:second-replay"),
+  );
+  expect(create.mock.calls[2][0]).toBe(create.mock.calls[0][0]);
+  expect(fetch).toHaveBeenCalledTimes(7);
   expect(revoke).toHaveBeenCalledWith("blob:third");
+  unmount();
+  expect(revoke).toHaveBeenCalledWith("blob:second-replay");
 });
 
 it("cancels stale preparation and reuses a pending request across a natural pause", async () => {
@@ -529,7 +549,14 @@ it("walks the actual listening history without adding duplicate entries on resum
   const onPrevious = vi.fn();
   const controls = (selected: Track) => (
     <TooltipProvider>
-      <PlaybackProvider track={selected} autoplay={0} onPrevious={onPrevious}>
+      <PlaybackProvider
+        track={selected}
+        autoplay={0}
+        onPrevious={onPrevious}
+        previousInQueue={adjacentPlayableTrack(tracks, selected.track_id, -1)}
+        nextTrack={adjacentPlayableTrack(tracks, selected.track_id, 1)}
+        onAdvance={vi.fn()}
+      >
         <PlaybackControls
           library={
             { playbackTracks: tracks, playbackTrack: selected } as LibraryState
@@ -538,11 +565,20 @@ it("walks the actual listening history without adding duplicate entries on resum
       </PlaybackProvider>
     </TooltipProvider>
   );
-  const { container, rerender } = render(controls(tracks[0]));
+  const { container, rerender } = render(controls(tracks[2]));
   const audio = container.querySelector("audio")!;
   const previous = screen.getByRole("button", { name: "Previous track" });
+  // A restored selection can be paused partway through a queue.
+  fireEvent.click(previous);
+  expect(onPrevious).toHaveBeenLastCalledWith(tracks[1]);
+  rerender(controls(tracks[1]));
+  fireEvent.play(audio);
+  fireEvent.click(previous);
+  expect(onPrevious).toHaveBeenLastCalledWith(tracks[0]);
+  rerender(controls(tracks[0]));
   expect(previous).toBeDisabled();
   fireEvent.play(audio);
+  onPrevious.mockClear();
   rerender(controls(tracks[2]));
   fireEvent.play(audio);
   fireEvent.pause(audio);
@@ -559,4 +595,19 @@ it("walks the actual listening history without adding duplicate entries on resum
   fireEvent.play(audio);
   expect(previous).toBeDisabled();
   expect(onPrevious).toHaveBeenCalledTimes(2);
+
+  // Skip the middle track while it is still buffering, then step back twice
+  // before either returned track has fired a play event.
+  const next = screen.getByRole("button", { name: "Next track" });
+  fireEvent.click(next);
+  rerender(controls(tracks[1]));
+  fireEvent.click(next);
+  rerender(controls(tracks[2]));
+  fireEvent.click(previous);
+  expect(onPrevious).toHaveBeenLastCalledWith(tracks[1]);
+  rerender(controls(tracks[1]));
+  fireEvent.click(previous);
+  expect(onPrevious).toHaveBeenLastCalledWith(tracks[0]);
+  rerender(controls(tracks[0]));
+  expect(previous).toBeDisabled();
 });

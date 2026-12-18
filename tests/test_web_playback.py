@@ -975,6 +975,7 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
                 start(controller) {
                     controller.enqueue(bytes.slice(0, 65536));
                     window.releaseAudio = () => {
+                        window.released = true;
                         controller.enqueue(bytes.slice(65536));
                         controller.close();
                     };
@@ -983,7 +984,7 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
         };
         const append = SourceBuffer.prototype.appendBuffer;
         SourceBuffer.prototype.appendBuffer = function(bytes) {
-            if (this.timestampOffset > 0 && !window.full) {
+            if (window.released && this.timestampOffset > 0 && !window.full) {
                 window.full = true;
                 throw new DOMException('Full', 'QuotaExceededError');
             }
@@ -1000,6 +1001,23 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     assert timing["source"] == "cold" and timing["provider"] == "tidal"
     assert timing["duration"] > 0
     assert abs(sum(timing[k] for k in ("prepareMs", "openMs", "bufferMs")) - timing["duration"]) < 1
+
+    def replay(action, track_id):
+        page.evaluate("window.lastSource = document.querySelector('audio').src")
+        page.get_by_role("button", name=f"{action} track", exact=True).click()
+        expect(page.locator("#playing strong")).to_have_text(f"Discovery {track_id}")
+        page.wait_for_function("""() => {
+            const audio = document.querySelector('audio');
+            return audio.src !== lastSource && !audio.paused && audio.currentTime > 0;
+        }""")
+        assert page.evaluate("""() => performance.getEntriesByName(
+            'crate-digger:playback-start').at(-1).detail.source === 'preloaded'""")
+
+    # The first track is still streaming. Its buffered start must play again
+    # before we release the rest of the original response.
+    replay("Next", 2)
+    replay("Previous", 1)
+    assert calls.count("POST") == 2 and calls.count("GET") == 3
     page.evaluate("window.releaseAudio()")
     page.wait_for_function("window.full && document.querySelector('audio').currentTime > 0")
     page.evaluate("document.querySelector('audio').currentTime = 4")
@@ -1031,6 +1049,12 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     assert page.evaluate("audio.src === source && !audio.paused && !stops.length")
     page.evaluate("mediaActions.seekto({action:'seekto',seekTime:29.9})")
     page.wait_for_function("audio.ended && audio.paused")
+    assert calls.count("POST") == 2 and calls.count("GET") == 3
+    assert len(hls_calls) == 7
+
+    # Both natural handoffs must leave the encoded media reusable.
+    replay("Previous", 2)
+    replay("Next", 3)
     assert calls.count("POST") == 2 and calls.count("GET") == 3
     assert len(hls_calls) == 7
 

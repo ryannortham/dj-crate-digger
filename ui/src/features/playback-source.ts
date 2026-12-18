@@ -54,11 +54,21 @@ export interface PreloadedPlayback {
   controller: AbortController;
   ready?: Promise<void>;
 }
-function providerKey(track?: Track) {
+export function discardPlayback(
+  entries: Map<number, PreloadedPlayback>,
+  id: number,
+) {
+  entries.get(id)?.controller.abort();
+  entries.delete(id);
+}
+
+export function providerKey(track?: Track | null) {
   return (
     track?.links
       ?.filter(canPlay)
-      .map((link) => link.provider)
+      .map((link) =>
+        JSON.stringify([link.provider, link.url, link.playback_mode]),
+      )
       .join(",") || ""
   );
 }
@@ -97,6 +107,7 @@ export function useNextPlayback(
   playing: boolean,
   session: RefObject<EngineSession | null>,
   id?: number,
+  previous?: Track,
 ) {
   const cached = useRef(new Map<number, PreloadedPlayback>());
   useEffect(() => {
@@ -111,17 +122,20 @@ export function useNextPlayback(
     const entries = cached.current;
     const upcoming = [next, following];
     for (const entry of entries.values()) {
-      // Keep both pending and completed requests across pause and promotion.
+      // Keep the last play's bytes as well as the two upcoming selections.
+      // Going backwards makes the track we just left the next preload.
       if (
         entry.id === id ||
+        (entry.warm &&
+          previous?.track_id === entry.id &&
+          providerKey(previous) === entry.key) ||
         upcoming.some(
           (track) =>
             track?.track_id === entry.id && providerKey(track) === entry.key,
         )
       )
         continue;
-      entry.controller.abort();
-      entries.delete(entry.id);
+      discardPlayback(entries, entry.id);
     }
     if (!playing) return;
     for (const track of upcoming) {
@@ -136,7 +150,7 @@ export function useNextPlayback(
       entries.set(entry.id, entry);
       entry.ready = preloadRecording(entry, track, entries);
     }
-  }, [next, following, playing, id]);
+  }, [next, following, playing, id, previous]);
 
   // Only the immediate successor may join the timeline, even if the second
   // download finishes first. Reuse its bytes when it moves into first place.
@@ -150,7 +164,7 @@ export function useNextPlayback(
     const entry = nextId && cached.current.get(nextId);
     if (!playing || !timeline || !entry || entry.key !== key) return;
     let active = true;
-    void entry.ready?.then(() => {
+    void Promise.resolve(entry.ready).then(() => {
       if (
         !active ||
         !entry.result ||
@@ -175,25 +189,48 @@ export async function prepareRecording(
   id: number,
   key: string,
   excluded: string[],
-  preload: PreloadedPlayback | undefined,
+  entries: Map<number, PreloadedPlayback>,
   signal: AbortSignal,
 ) {
-  if (preload && !excluded.length && preload.id === id && preload.key === key) {
-    const { controller } = preload;
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-    // Never hold a manual skip behind a speculative full-file download.
-    if (!preload.result) await preload.ready;
-    else if (!preload.warm) controller.abort();
-    signal.throwIfAborted();
-    if (preload.result) return { result: preload.result, warm: preload.warm };
-  } else preload?.controller.abort();
-  const params = new URLSearchParams();
-  if (excluded.length) params.set("exclude", excluded.join(","));
-  const result = await api<PlaybackPreparation>(
-    `/api/tracks/${id}/playback${params.size ? `?${params}` : ""}`,
-    { method: "POST", signal },
-  );
-  return { result, warm: undefined };
+  const preload = entries.get(id);
+  let result: PlaybackPreparation | undefined;
+  if (preload && !excluded.length && preload.key === key) {
+    if (preload.warm && preload.result)
+      return {
+        result: preload.result,
+        entry: preload,
+        source: "preloaded" as const,
+      };
+
+    // Claim a pending preparation, but never hold a manual skip behind a
+    // speculative full-file download. Its replacement gets its own lifetime.
+    entries.delete(id);
+    if (!preload.result) {
+      signal.addEventListener("abort", () => preload.controller.abort(), {
+        once: true,
+      });
+      await preload.ready;
+      signal.throwIfAborted();
+    } else preload.controller.abort();
+    result = preload.result;
+  } else if (preload) discardPlayback(entries, id);
+
+  const source = result ? ("prepared" as const) : ("cold" as const);
+  if (!result) {
+    const params = new URLSearchParams();
+    if (excluded.length) params.set("exclude", excluded.join(","));
+    result = await api<PlaybackPreparation>(
+      `/api/tracks/${id}/playback${params.size ? `?${params}` : ""}`,
+      { method: "POST", signal },
+    );
+  }
+  const entry: PreloadedPlayback = {
+    id,
+    key,
+    result,
+    controller: new AbortController(),
+  };
+  return { result, entry, source };
 }
 
 // Keep only the last successful start in the browser's User Timing timeline.

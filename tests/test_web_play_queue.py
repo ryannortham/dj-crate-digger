@@ -140,10 +140,10 @@ def pull_player(page, start, end, *, cancel=False):
 
 
 def check_player_gestures(page, player, details):
-    def check_slide(track, direction):
+    def check_slide(track, direction, opacity=1):
         expect(player.locator("#playing strong")).to_have_text(f"Discovery {track}")
         assert player.evaluate(
-            """(root, direction) => {
+            """(root, [direction, opacity]) => {
             const animations = root.getAnimations({subtree: true});
             const slide = id => animations.find(a => a.id === id);
             const offset = (id, index) =>
@@ -154,41 +154,76 @@ def check_player_gestures(page, player, details):
                 if (!effect) return false;
                 const {duration, delay} = effect.getTiming();
                 const frames = effect.getKeyframes();
-                return duration === (to ? 5000 : 2500) && delay === (to ? 2500 : 0) &&
+                const exit = 2500 * opacity;
+                return Math.abs(duration - (to ? 5000 : exit)) < 0.01 &&
+                    Math.abs(delay - (to ? exit : 0)) < 0.01 &&
                     frames.every(frame => !frame.transform && !frame.translate) &&
-                    +frames[0].opacity === from && +frames.at(-1).opacity === to;
+                    Math.abs(+frames[0].opacity - from) < 0.001 && +frames.at(-1).opacity === to;
             };
             const correct = slide('cover-in').effect.getTiming().duration === 10000 &&
                 direction * offset('cover-in', 0) > 0 &&
                 direction * offset('cover-out', 1) < 0 &&
                 fadesInPlace(root.querySelector('#playing'), 0, 1) &&
-                fadesInPlace(root.querySelector('.track-transition-snapshot .detail-identity'), 1, 0);
+                fadesInPlace(root.querySelector('.track-transition-snapshot .detail-identity'), opacity, 0);
             slide('cover-in').finish();
             return correct;
         }""",
-            direction,
+            [direction, opacity],
         )
         expect(player.locator(".track-transition-snapshot")).to_have_count(0)
         page.wait_for_function("document.querySelector('audio').currentTime > 0")
 
+    def drag_back(*, cancel=False):
+        frames = []
+
+        def held():
+            frames.append(
+                player.evaluate(
+                    """root => {
+                    const title = root.querySelector('#playing');
+                    const cover = title.parentElement.querySelector('.sleeve-face');
+                    return [new DOMMatrix(getComputedStyle(cover).transform).m41,
+                        +getComputedStyle(title).opacity, title.getBoundingClientRect().left];
+                }"""
+                )
+            )
+
+        swipe(page, (120, 230), (280, 230), on_move=held, cancel=cancel)
+        first, last = frames
+        assert [first[0], last[0]] == [80, 160]
+        assert first[2] == last[2]
+        assert 1 > first[1] > last[1] > 0
+        return last[1]
+
     sleeve = player.locator(".playing-art")
     sleeve.tap()
     expect(player).to_be_visible()
-    swipe(page, (290, 230), (130, 230))
+    # Direct start on track 3 with no earlier plays. Both controls must
+    # reach the preceding playable row, even before playback resumes.
+    previous = player.get_by_role("button", name="Previous track")
+    expect(previous).to_be_enabled()
+    swipe(page, (130, 230), (290, 230))
     expect(player.locator("#playing strong")).to_have_text("Discovery 2")
     assert not player.locator(".track-transition-snapshot").count()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
     page.emulate_media(reduced_motion="no-preference")
+    drag_back(cancel=True)
+    expect(player.locator("#playing")).to_have_css("opacity", "1")
+    expect(player.locator("#playing strong")).to_have_text("Discovery 2")
     # Leave time to inspect the actual keyframes even on busy workers. Finish each
     # transition explicitly so none of that duration is added to the test.
     page.evaluate("document.documentElement.style.setProperty('--motion-player', '10s')")
     player.evaluate("el => el.style.setProperty('--motion-content', '5s')")
-    swipe(page, (120, 230), (285, 230))
-    check_slide(1, -1)
+    check_slide(1, -1, drag_back())
+    expect(previous).to_be_disabled()
     player.get_by_role("button", name="Next track").tap()
     check_slide(2, 1)
-    player.get_by_role("button", name="Previous track").tap()
+    previous.tap()
     check_slide(1, -1)
+    # Swipe back before the next slide has finished.
+    swipe(page, (290, 230), (130, 230))
+    expect(player.locator("#playing strong")).to_have_text("Discovery 2")
+    check_slide(1, -1, drag_back())
     player.evaluate("el => el.style.removeProperty('--motion-content')")
     player.get_by_role("button", name="Pause", exact=True).tap()
     pull_player(page, (210, 300), (210, 145), cancel=True)
@@ -224,6 +259,7 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     )
     open_app(page, queue={"items": [item(i) for i in range(1, 21)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
+    page.route("**/api/tracks/3", lambda route: route.fulfill(json=item(3)))
     page.route("**/api/tracks/20", lambda route: route.fulfill(json=item(20)))
     local_audio(page)
     page.evaluate("window.tabs = document.querySelector('.mobile-tabs')")
@@ -248,9 +284,9 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 20")
     page.go_forward()
     expect(details).to_be_hidden()
-    page.get_by_role("button", name="Play Discovery 1", exact=True).tap()
+    page.get_by_role("button", name="Play Discovery 3", exact=True).tap()
     player = page.get_by_role("dialog", name="Now playing", exact=True)
-    expect(player.locator("#playing strong")).to_have_text("Discovery 1")
+    expect(player.locator("#playing strong")).to_have_text("Discovery 3")
     player.get_by_role("button", name="Pause", exact=True).tap()
     audio = page.locator("audio").element_handle()
     for width, height in [(320, 568), (390, 844), (932, 430), (430, 932)]:

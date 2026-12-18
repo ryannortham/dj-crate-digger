@@ -525,6 +525,7 @@ function Workspace({
     playRelated,
     selectPlaybackTrack,
     advancePlayback,
+    previousInQueue,
     nextTrack,
     followingTrack,
     continuation,
@@ -1519,6 +1520,7 @@ function Workspace({
       }}
       track={library.playbackTrack}
       onPrevious={selectPlaybackTrack}
+      previousInQueue={previousInQueue}
       nextTrack={nextTrack}
       followingTrack={followingTrack}
       continuation={continuation}

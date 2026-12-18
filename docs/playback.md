@@ -71,8 +71,15 @@ When playback starts, the player prepares the next two playable tracks in parall
 Only the first joins the timeline. The second stays in memory for a quick skip
 and moves up when the queue advances. Each file is limited to 32 MiB. Each HLS
 preload uses at most 4 MiB for playlists, initialisation data and three media
-segments. The player fetches the rest after the handoff. Buffer pressure releases
-played audio. Seeking into evicted data can require reopening the selected stream.
+segments. The player fetches the rest after the handoff.
+
+For replay, the browser retains up to 32 MiB of encoded audio per current and
+previous track in memory. A file opened through Media Source Extensions can replay
+its buffered start and continue the same download. Larger files fall back to a
+fresh stream. HLS reuses its buffered prefix and requests missing segments on
+activation. Native playback can reuse a preloaded file, but the browser owns
+the bytes of a directly opened URL. Decoded media can still be evicted under
+buffer pressure, so seeking may require reopening the stream.
 
 A standalone engine or an unsupported format change can replace the browser's
 underlying player. A managed SDK may also require a user gesture. Continuous

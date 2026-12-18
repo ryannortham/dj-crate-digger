@@ -44,8 +44,10 @@ import {
 } from "./playback-session";
 import {
   describePlayback,
+  discardPlayback,
   PlaybackTiming,
   prepareRecording,
+  providerKey,
   useNextPlayback,
   type PreloadedPlayback,
 } from "./playback-source";
@@ -94,31 +96,36 @@ function usePlayback(
   following?: Track,
 ) {
   const [history, setHistory] = useState<Track[]>([]);
-  const backTarget = useRef<number | null>(null);
-  const backIndex = backTarget.current;
-  const backwards =
-    backIndex !== null && history[backIndex]?.track_id === track?.track_id;
+  const backTarget = useRef<{ id: number; index: number } | null>(null);
+  const target = backTarget.current;
+  const backwards = target !== null && target.id === track?.track_id;
   const previousIndex = backwards
-    ? backIndex - 1
+    ? target.index - 1
     : history.at(-1)?.track_id === track?.track_id
       ? history.length - 2
       : history.length - 1;
   const previousPlayed = history[previousIndex];
-  const played = () => {
+  const rememberTrack = useCallback(() => {
     if (!track) return;
     const target = backTarget.current;
     backTarget.current = null;
     setHistory((history) => {
-      if (target !== null && history[target]?.track_id === track.track_id)
-        return history.slice(0, target + 1);
+      if (target?.id === track.track_id) {
+        // Stepping before the start of history must not make Previous
+        // bounce forward to the track we just left.
+        return target.index < 0 ? [track] : history.slice(0, target.index + 1);
+      }
       return history.at(-1)?.track_id === track.track_id
         ? history
         : [...history, track];
     });
-  };
-  const preparePrevious = useCallback(() => {
-    backTarget.current = previousIndex;
-  }, [previousIndex]);
+  }, [track]);
+  const preparePrevious = useCallback(
+    (id: number) => {
+      backTarget.current = { id, index: previousIndex };
+    },
+    [previousIndex],
+  );
   const [savedPlayback] = useState(readPlaybackSession);
   const restore = useRef(savedPlayback);
   const restoreStarted = useRef(false);
@@ -213,6 +220,7 @@ function usePlayback(
     state.playing && state.syncedId === track?.track_id,
     session,
     track?.track_id,
+    previousPlayed,
   );
   const available = !!track && isPlayable(track),
     id = track?.track_id;
@@ -220,7 +228,7 @@ function usePlayback(
     () => track?.links?.filter(canPlay) || [],
     [track?.links],
   );
-  const sourceKey = sources.map((link) => link.provider).join(",");
+  const sourceKey = providerKey(track);
   const previousSources = useRef({ id, key: sourceKey });
   const sync = useCallback(() => {
     const element = transport();
@@ -265,56 +273,60 @@ function usePlayback(
   }, [sync]);
   // Retry the same pinned source through its standalone engine. A pause or
   // newer selection always wins over an asynchronous fallback.
-  const retryEngine = useCallback((seekTime?: number) => {
-    const retry = fallback.current;
-    const element = audio.current;
-    if (!retry || !element) return;
-    const resume =
-      !element.paused ||
-      (!!element.error && retry.version === generation.current);
-    const position =
-      seekTime ??
-      Math.max(
-        0,
-        element.currentTime - (session.current?.timeline?.start ?? 0),
-      );
-    const version = ++generation.current;
-    setState((state) => ({
-      ...state,
-      loading: resume ? "play" : "prepare",
-      message: "",
-    }));
-    fallback.current = null;
-    session.current?.destroy();
-    session.current = null;
-    preparing.current?.abort();
-    const controller = new AbortController();
-    preparing.current = controller;
-    restore.current = { trackId: retry.id, time: position, playing: resume };
-    void openPlayback({
-      result: retry.result,
-      element,
-      signal: controller.signal,
-      startPosition: position,
-    })
-      .then(async (opened) => {
-        if (version !== generation.current) {
-          opened.destroy();
-          return;
-        }
-        session.current = opened;
-        if (resume) await opened.media.play();
+  const retryEngine = useCallback(
+    (seekTime?: number) => {
+      const retry = fallback.current;
+      const element = audio.current;
+      if (!retry || !element) return;
+      const resume =
+        !element.paused ||
+        (!!element.error && retry.version === generation.current);
+      const position =
+        seekTime ??
+        Math.max(
+          0,
+          element.currentTime - (session.current?.timeline?.start ?? 0),
+        );
+      const version = ++generation.current;
+      setState((state) => ({
+        ...state,
+        loading: resume ? "play" : "prepare",
+        message: "",
+      }));
+      fallback.current = null;
+      discardPlayback(cached.current, retry.id);
+      session.current?.destroy();
+      session.current = null;
+      preparing.current?.abort();
+      const controller = new AbortController();
+      preparing.current = controller;
+      restore.current = { trackId: retry.id, time: position, playing: resume };
+      void openPlayback({
+        result: retry.result,
+        element,
+        signal: controller.signal,
+        startPosition: position,
       })
-      .catch((error: Error) => {
-        if (version !== generation.current) return;
-        if (error.name === "NotAllowedError") showAutoplayToast();
-        else element.dispatchEvent(new Event("error"));
-      })
-      .finally(() => {
-        if (version === generation.current)
-          setState((state) => ({ ...state, loading: false }));
-      });
-  }, []);
+        .then(async (opened) => {
+          if (version !== generation.current) {
+            opened.destroy();
+            return;
+          }
+          session.current = opened;
+          if (resume) await opened.media.play();
+        })
+        .catch((error: Error) => {
+          if (version !== generation.current) return;
+          if (error.name === "NotAllowedError") showAutoplayToast();
+          else element.dispatchEvent(new Event("error"));
+        })
+        .finally(() => {
+          if (version === generation.current)
+            setState((state) => ({ ...state, loading: false }));
+        });
+    },
+    [cached],
+  );
   const play = useCallback(
     async (automaticFallback?: boolean, prepareOnly?: boolean) => {
       const element = audio.current;
@@ -338,22 +350,18 @@ function usePlayback(
           loading: prepareOnly ? "prepare" : "play",
           message: "",
         }));
-        const preload = cached.current.get(id);
-        cached.current.delete(id);
         preparing.current?.abort();
         const controller = new AbortController();
         preparing.current = controller;
-        const { result, warm } = await prepareRecording(
+        const { result, entry, source } = await prepareRecording(
           id,
           sourceKey,
           failedSources.current,
-          preload,
+          cached.current,
           controller.signal,
         );
         if (version !== generation.current) return;
-        timing.current?.resolved(
-          warm ? "preloaded" : preload?.result ? "prepared" : "cold",
-        );
+        timing.current?.resolved(source);
         const description = describePlayback(result, sources, id);
         setSource(description);
         preparedSource.current = description.provider;
@@ -361,9 +369,9 @@ function usePlayback(
           {
             result,
             element,
-            warm,
             signal: controller.signal,
             startPosition: restoredPosition(restore.current, id),
+            cache: entry,
           },
           prepareOnly ? undefined : retryEngine,
         );
@@ -371,6 +379,7 @@ function usePlayback(
           opened.destroy();
           return;
         }
+        if (entry.warm) cached.current.set(id, entry);
         session.current = opened;
         timing.current?.attached();
         if (opened.timeline) fallback.current = { id, result, version };
@@ -437,7 +446,7 @@ function usePlayback(
       };
       failedSources.current = [];
       setSource(description);
-      played();
+      rememberTrack();
       sync();
       return;
     }
@@ -488,6 +497,7 @@ function usePlayback(
         sources.some((link) => link.provider === preparedSource.current)
       )
         return;
+      if (id) discardPlayback(cached.current, id);
       invalidate();
       audio.current?.pause();
       audio.current?.removeAttribute("src");
@@ -502,7 +512,7 @@ function usePlayback(
         message: "",
       });
     }
-  }, [id, sources, sourceKey, invalidate]);
+  }, [id, sources, sourceKey, invalidate, cached]);
   useEffect(() => {
     if (!id || !available || restoreStarted.current) return;
     restoreStarted.current = true;
@@ -592,6 +602,7 @@ function usePlayback(
     syncVolume();
   };
   const failed = () => {
+    if (id) discardPlayback(cached.current, id);
     if (fallback.current) {
       retryEngine();
       return;
@@ -635,7 +646,6 @@ function usePlayback(
       !entry
     )
       return false;
-    cached.current.delete(entry.id);
     handoff.current = entry;
     return true;
   }
@@ -644,7 +654,7 @@ function usePlayback(
     advanceBuffered,
     selectForPlay,
     playing,
-    played,
+    rememberTrack,
     previousPlayed,
     preparePrevious,
     backwards,
@@ -809,6 +819,7 @@ export function PlaybackProvider({
   autoplay,
   onAdvance,
   continuation,
+  previousInQueue,
   nextTrack,
   followingTrack,
   onPrevious,
@@ -822,6 +833,7 @@ export function PlaybackProvider({
   showCurrent?: boolean;
   onAdvance?: () => void;
   continuation?: ReturnType<typeof usePlaybackActions>["continuation"];
+  previousInQueue?: Track;
   nextTrack?: Track;
   followingTrack?: Track;
   onPrevious?: (track: Track) => void;
@@ -850,23 +862,36 @@ export function PlaybackProvider({
     playback.state.playing,
     onAdvance,
   ]);
-  const { previousPlayed, preparePrevious, backwards } = playback;
+  const { preparePrevious, backwards, rememberTrack } = playback;
+  // A direct start or restore may have no history. Let the controls step
+  // back through the queue without listing unplayed tracks as past plays.
+  const previousTrack = playback.previousPlayed ?? previousInQueue;
   const steps = useMemo<React.ContextType<typeof TrackSteps>>(
     () => ({
       direction: backwards ? -1 : 1,
       previous:
-        previousPlayed && onPrevious
+        previousTrack && onPrevious
           ? () => {
-              preparePrevious();
-              onPrevious(previousPlayed);
+              preparePrevious(previousTrack.track_id);
+              onPrevious(previousTrack);
             }
           : undefined,
-      next: nextTrack ? onAdvance : undefined,
+      next:
+        nextTrack && onAdvance
+          ? () => {
+              // A manual skip can beat the audio element's first play event.
+              // Keep the track we just left reachable via Previous.
+              if (track && isPlayable(track)) rememberTrack();
+              onAdvance();
+            }
+          : undefined,
     }),
     [
       backwards,
-      previousPlayed,
+      previousTrack,
       preparePrevious,
+      rememberTrack,
+      track,
       onPrevious,
       nextTrack,
       onAdvance,
@@ -924,7 +949,7 @@ export function PlaybackProvider({
         onPlay={() => {
           setWaiting(undefined);
           onStarted?.();
-          playback.played();
+          playback.rememberTrack();
           playback.sync();
         }}
         onPlaying={playback.playing}
@@ -1213,6 +1238,11 @@ export function usePlaybackActions(library: LibraryState) {
     else library.playRelated(track, [track]);
     start();
   }
+  const previousInQueue = adjacentPlayableTrack(
+    playbackTracks,
+    playbackTrack?.track_id,
+    -1,
+  );
   const nextTrack = adjacentPlayableTrack(
     playbackTracks,
     playbackTrack?.track_id,
@@ -1240,6 +1270,7 @@ export function usePlaybackActions(library: LibraryState) {
     : undefined;
   return {
     autoplay,
+    previousInQueue,
     nextTrack,
     followingTrack,
     continuation,
