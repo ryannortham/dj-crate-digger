@@ -652,6 +652,17 @@
     width: 18px;
     height: 18px;
   }
+
+  @media (orientation: portrait) {
+    #sheet-embed .player-tools .review-actions {
+      margin-block-end: var(--item-gap);
+
+      & button {
+        min-height: calc(var(--touch-target) + var(--item-inset));
+      }
+    }
+  }
+
   .review-actions[data-labelled] [aria-pressed="true"],
   .review-actions[data-labelled] button:active {
     background: var(--secondary);
