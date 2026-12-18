@@ -156,6 +156,16 @@
     background: linear-gradient(152deg, #626262, #414141, #858585, #b5b5b5);
   }
 
+  /* Blend the live mesh into the album gradient once the swipe settles. */
+  @media (prefers-reduced-motion: no-preference) {
+    .player-backdrop > canvas {
+      transition: opacity var(--motion-content) var(--ease-standard);
+      @starting-style {
+        opacity: 0;
+      }
+    }
+  }
+
   .player-backdrop::before,
   .player-backdrop::after {
     content: "";
@@ -249,6 +259,7 @@
   /* Give the artwork the space left above the player navigation. */
   [data-player-page] #sheet-detail > [data-slot="scroll-area-viewport"] {
     container-type: size;
+    overscroll-behavior-y: none;
     padding-inline: max(16px, (100% - 400px) / 2);
   }
 
@@ -1198,33 +1209,5 @@
   }
   .mobile-body .workspace-header .listening-header > .screen-tabs {
     grid-area: tabs;
-  }
-}
-
-[data-player-scroll] {
-  overscroll-behavior-y: contain;
-  overflow-anchor: none;
-  &::before {
-    display: block;
-    content: "";
-    height: var(--player-pull-space);
-  }
-  & > div {
-    min-height: 100%;
-  }
-  /* Pin the list at its top for capture. The shared player transition
-     supplies all motion through the pull area, including on fast flings. */
-  .player-scroll-content {
-    animation: pin-player-list linear both;
-    animation-timeline: scroll(nearest block);
-    animation-range: 0px var(--player-pull-space);
-  }
-}
-@keyframes pin-player-list {
-  from {
-    translate: 0 calc(-1 * var(--player-pull-space));
-  }
-  to {
-    translate: 0 0;
   }
 }

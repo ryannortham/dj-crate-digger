@@ -149,6 +149,10 @@ def pull_player(page, start, end, *, cancel=False):
                 '::view-transition-new(player-dock)').opacity""")
                 == "0"
             )
+        else:
+            # Returning to the player uses its album gradient until the pull settles.
+            expect(page.locator(".player-backdrop")).to_be_attached()
+            expect(page.locator(".player-backdrop canvas")).to_have_count(0)
         assert page.evaluate("history.state.player.page") == origin
 
     swipe(page, start, end, on_move=check_held_frame, cancel=cancel)
@@ -157,6 +161,15 @@ def pull_player(page, start, end, *, cancel=False):
         "parseFloat(document.documentElement.style.getPropertyValue('--player-travel'))"
     )
     assert abs(travel * progress[-1] / 10000 - abs(end[1] - start[1])) < 1
+    # The browser should play the rest of the transition from the held position.
+    assert page.evaluate(
+        """cancel => {
+        const toggle = document.getAnimations().find(a =>
+            a.effect.pseudoElement === '::view-transition-group(player-toggle)');
+        return toggle.playState === 'running' && (toggle.playbackRate < 0) === cancel;
+    }""",
+        cancel,
+    )
     page.evaluate("document.activeViewTransition?.skipTransition()")
     page.wait_for_function("!document.activeViewTransition")
     if cancel:
@@ -266,34 +279,42 @@ def check_player_gestures(page, player, details):
     # A gesture within a long list must keep its native momentum.
     viewport = details.locator("#sheet-detail [data-slot=scroll-area-viewport]").first
     details.locator("#detail-content").evaluate("el => el.style.minHeight = '2000px'")
-    viewport.evaluate("el => el.scrollTop = 1100")
+    viewport.evaluate("""el => {
+        window.list = el;
+        el.scrollTop = 1100;
+        el.addEventListener('scrollend', () => {
+            if (el.scrollTop < 1000) window.flingFinished = true;
+        });
+    }""")
     swipe(page, (200, 275), (200, 425))
-    page.wait_for_function(
-        "document.querySelector('#sheet-detail [data-slot=scroll-area-viewport]').scrollTop < 1000"
-    )
+    page.wait_for_function("window.list.scrollTop < 1000")
     expect(details).to_be_visible()
+    expect(
+        details.locator('#sheet-detail > [data-slot="scroll-area-scrollbar"]')
+    ).not_to_be_visible()
+    page.wait_for_function("window.flingFinished")
 
     # From just below the top, the same touch can cross the boundary. Check
     # that the original list stays mounted and the transition follows the
-    # native scroll offset before history changes.
+    # finger past the top without adding scroll space or changing history.
     page.emulate_media(reduced_motion="no-preference")
-    viewport.evaluate("el => { window.list = el; el.scrollTop = 30 }")
+    viewport.evaluate("el => el.scrollTop = 30")
     progress = []
 
     def held():
         frame = page.wait_for_function(
-            """previous => {
+            """distance => {
                 const body = document.getAnimations().find(a => a.animationName === 'player-rise');
                 const list = window.list;
-                const distance = list.firstElementChild.offsetTop;
+                if (list.scrollTop || list.firstElementChild.offsetTop) return;
                 const travel = parseFloat(getComputedStyle(document.documentElement)
                     .getPropertyValue("--player-travel"));
-                const progress = (distance - list.scrollTop) / travel;
-                if (body?.playState === 'paused' && list.isConnected && progress > previous
+                const progress = distance / travel;
+                if (body?.playState === 'paused' && list.isConnected
                     && Math.abs(body.effect.getComputedTiming().progress - (1 - progress)) < .01)
                     return progress;
             }""",
-            arg=progress[-1] if progress else 0,
+            arg=120 if progress else 45,
         )
         progress.append(frame.json_value())
         # The details list must move the same distance as the review strip,

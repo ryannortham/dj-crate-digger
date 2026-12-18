@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type RefObject,
 } from "react";
 import { useTheme } from "next-themes";
@@ -86,11 +87,33 @@ function positionFade(layer: HTMLElement) {
   };
 }
 
-// Resume the sheet at its last frame without keeping a GPU context open.
-const snapshots = new WeakMap<
-  HTMLAudioElement,
-  { frame: number; colours: typeof preset }
->();
+// Resume at the last animation time after releasing the GPU resources.
+const frames = new WeakMap<HTMLAudioElement, number>();
+
+function gradient([mid, shadow, highlight, accent]: typeof preset) {
+  const stops = [accent, mid, shadow, highlight].map(rgb);
+  return `linear-gradient(152deg,${stops.join(",")})`;
+}
+
+// A preview can be cancelled without ever needing a renderer or audio capture.
+function useBackdropReady() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    // React starts the browser transition after rendering, during commit.
+    let cancelled = false;
+    const resume = () => {
+      if (!cancelled) setReady(true);
+    };
+    void Promise.resolve(document.activeViewTransition?.finished).then(
+      resume,
+      resume,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return ready;
+}
 
 export default function PlayerMesh({
   track,
@@ -103,18 +126,18 @@ export default function PlayerMesh({
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const mesh = useRef<ShaderMount | null>(null);
-  const colours = useRef(preset);
+  const ready = useBackdropReady();
   const motion = useRef({ speed: 0, swirl: uniforms.u_swirl });
   const reduced = useMedia("(prefers-reduced-motion: reduce)");
   const dark = useTheme().resolvedTheme !== "light";
   const palette = useContext(PlayerPaletteContext);
+  const colours = useRef(palette?.mesh ?? preset);
 
   useLayoutEffect(() => positionFade(layer.current!), [track.track_id]);
   useEffect(() => {
+    if (!ready) return;
     const host = layer.current!;
     const element = audio.current;
-    const previous = element && snapshots.get(element);
-    colours.current = previous?.colours ?? preset;
     try {
       mesh.current = new ShaderMount(
         host,
@@ -125,9 +148,10 @@ export default function PlayerMesh({
         },
         {},
         0,
-        previous?.frame ?? 0,
+        element ? frames.get(element) : 0,
         1,
-        921600,
+        // This soft, grain-free mesh scales up behind the full-resolution artwork.
+        128_000,
       );
     } catch {
       // Leave the CSS gradient in place on devices without WebGL 2.
@@ -137,22 +161,18 @@ export default function PlayerMesh({
     const shader = mesh.current;
     const dispose = () => {
       if (mesh.current !== shader) return;
-      if (element)
-        snapshots.set(element, {
-          frame: shader.getCurrentFrame(),
-          colours: colours.current,
-        });
+      if (element) frames.set(element, shader.getCurrentFrame());
       shader.canvasElement.removeEventListener("webglcontextlost", dispose);
       shader.dispose();
       mesh.current = null;
     };
     shader.canvasElement.addEventListener("webglcontextlost", dispose);
     return dispose;
-  }, [audio]);
+  }, [audio, ready]);
 
   useEffect(() => {
     const shader = mesh.current;
-    if (!shader) return;
+    if (!ready || !shader) return;
     const active = playing && !reduced;
     const targetSpeed = active ? 1 : 0;
     const state = motion.current;
@@ -180,9 +200,9 @@ export default function PlayerMesh({
       stop?.();
       cancel?.();
     };
-  }, [audio, playing, reduced, track.track_id]);
+  }, [audio, playing, ready, reduced, track.track_id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = layer.current!;
     if (!palette) return;
     const { mesh: target, control } = palette;
@@ -193,18 +213,19 @@ export default function PlayerMesh({
     sheet.style.setProperty("--sleeve-primary", rgb(dark ? mid : shadow));
     sheet.style.setProperty("--sleeve-accent", rgb(control));
     const from = colours.current;
-    if (from === target) return;
+    host.style.backgroundImage = gradient(
+      !ready || mesh.current ? target : from,
+    );
+    if (!ready || from === target) {
+      colours.current = target;
+      return;
+    }
     return ease(host, "--motion-palette", reduced, (t) => {
       colours.current = t === 1 ? target : blendPalette(from, target, t);
       if (mesh.current) mesh.current.setUniforms({ u_colors: colours.current });
-      else {
-        // The transport fade hides the end of a static gradient.
-        const [mid, shadow, highlight, accent] = colours.current;
-        const stops = [accent, mid, shadow, highlight].map(rgb);
-        host.style.backgroundImage = `linear-gradient(152deg,${stops.join(",")})`;
-      }
+      else host.style.backgroundImage = gradient(colours.current);
     });
-  }, [palette, dark, reduced]);
+  }, [palette, dark, ready, reduced]);
 
   return <div ref={layer} aria-hidden="true" className="player-backdrop" />;
 }

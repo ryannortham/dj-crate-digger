@@ -6,12 +6,15 @@ import { PlayerPaletteProvider } from "./player-colours";
 import PlayerMesh from "./player-backdrop";
 import { blendPalette, preset } from "./player-palette";
 
-const state = vi.hoisted(() => ({ speed: 0, reduced: false }));
+const state = vi.hoisted(() => ({ speed: 0, reduced: false, mount: vi.fn() }));
 vi.mock("@/hooks/use-media", () => ({ useMedia: () => state.reduced }));
 vi.mock("@paper-design/shaders", async (load) => ({
   ...(await load<typeof import("@paper-design/shaders")>()),
   ShaderMount: class {
     canvasElement = document.createElement("canvas");
+    constructor() {
+      state.mount();
+    }
     setSpeed(value: number) {
       state.speed = value;
     }
@@ -22,11 +25,12 @@ vi.mock("@paper-design/shaders", async (load) => ({
 
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(document, "activeViewTransition");
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
-it("coasts from the current speed, reverses on replay and honours reduced motion", () => {
+it("waits for the swipe to settle, coasts on pause and honours reduced motion", async () => {
   vi.useFakeTimers();
   const style = document.createElement("div").style;
   style.setProperty("--motion-progress", "320ms");
@@ -36,7 +40,20 @@ it("coasts from the current speed, reverses on replay and honours reduced motion
   const player = (playing: boolean) => (
     <PlayerMesh track={track} audio={audio} playing={playing} />
   );
+  let finish!: () => void;
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  Object.defineProperty(document, "activeViewTransition", {
+    configurable: true,
+    value: { finished },
+  });
+  const preview = render(player(true));
+  preview.unmount();
   const view = render(player(true));
+  expect(state.mount).not.toHaveBeenCalled();
+  await act(async () => finish());
+  expect(state.mount).toHaveBeenCalledOnce();
   vi.advanceTimersByTime(160);
   expect(state.speed).toBeCloseTo(0.5);
   vi.advanceTimersByTime(160);

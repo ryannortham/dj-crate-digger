@@ -29,13 +29,7 @@ export function usePlayerGestures(
       return;
     const horizontal = !details && !target.closest("a, button");
     const handle = target.closest(".inspector-bar, .detail-dock");
-    if (
-      details &&
-      vertical &&
-      !handle &&
-      "onscrollend" in view &&
-      CSS.supports("animation-timeline: scroll()")
-    ) {
+    if (details && vertical && !handle) {
       scroll.current = scrollToPlayer(view, event, beginPull, vertical);
       return;
     }

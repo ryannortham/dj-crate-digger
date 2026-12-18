@@ -254,11 +254,7 @@ function TrackViewport({
         className="min-h-0 flex-1"
         viewportClassName="px-5"
       >
-        <div className="player-scroll-content">
-          <Activity mode={retaining ? "hidden" : "visible"}>
-            {children}
-          </Activity>
-        </div>
+        <Activity mode={retaining ? "hidden" : "visible"}>{children}</Activity>
       </ScrollArea>
     </ViewTransition>
   );
@@ -367,8 +363,7 @@ export function PhoneListening({
   const { navigation, actions, library } = props;
   const { destination, modal, expanding } = navigation;
   const visible = expanding ? "details" : destination;
-  // Native momentum needs the original scroll viewport through scrollend.
-  // Hide its contents during the preview, keeping expanded lists on cancel.
+  // Keep the original touch target and expanded lists until the pull settles.
   const track = library.playbackTrack;
   const details = destination === "details";
   const expand = props.docked ? props.openPlayer : undefined;

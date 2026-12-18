@@ -2,18 +2,11 @@ import { flushSync } from "react-dom";
 
 function playerPositions() {
   // The opening sheet can still have its entrance offset during capture.
-  let top =
+  const top =
     document
       .querySelector("#inspector #sheet-embed")
       ?.closest("[data-player-page]")
       ?.getBoundingClientRect().top ?? 0;
-  // A scroll event can arrive before the pin animation catches up. Measure
-  // from the pinned list position that the view transition will capture.
-  const viewport = document.querySelector("#inspector [data-player-scroll]");
-  const list = viewport?.querySelector(".player-scroll-content");
-  if (viewport && list)
-    top +=
-      list.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
   const centre = (selector: string) => {
     const rect = document
       .querySelector("#inspector #sheet-embed " + selector)
@@ -42,7 +35,6 @@ export function playerPull(cancel: () => void) {
   let travel = 0;
   let released: { commit: boolean; velocity: number } | undefined;
   let animations: Animation[] = [];
-  let frame = 0;
   let active: ViewTransition | undefined;
   let duration = 0;
 
@@ -55,18 +47,23 @@ export function playerPull(cancel: () => void) {
   function release(commit: boolean, velocity = 0) {
     released = { commit, velocity };
     if (!active) return;
-    const start = progress;
-    const remaining = Number(commit) - start;
-    const speed = 1 + Math.min(1, Math.abs(velocity));
-    const time = (duration * Math.sqrt(Math.abs(remaining))) / speed;
-    const at = performance.now();
-    function settle(now: number) {
-      const t = time ? Math.min(1, Math.max(0, (now - at) / time)) : 1;
-      seek(start + remaining * (1 - (1 - t) ** 3));
-      if (t < 1) frame = requestAnimationFrame(settle);
-      else active?.skipTransition();
+    if (progress === Number(commit) || !duration) {
+      active.skipTransition();
+      return;
     }
-    frame = requestAnimationFrame(settle);
+    // Run the remaining animation on the browser timeline. The symmetric
+    // curve gives both directions the same easing. Its inverse maps the
+    // linear finger position to the same visual position on release.
+    const time = 0.5 - Math.sin(Math.asin(1 - 2 * progress) / 3);
+    const speed = 1 + Math.min(0.25, Math.abs(velocity) * 0.25);
+    for (const animation of animations) {
+      animation.effect?.updateTiming({
+        easing: "cubic-bezier(0.333333, 0, 0.666667, 1)",
+      });
+      animation.currentTime = time * duration;
+      animation.playbackRate = commit ? speed : -speed;
+      animation.play();
+    }
   }
 
   function capture(transition: ViewTransition) {
@@ -113,7 +110,6 @@ export function playerPull(cancel: () => void) {
       () => {}, // The browser can skip capture during an interrupted navigation.
     );
     void transition.finished.then(() => {
-      cancelAnimationFrame(frame);
       active = undefined;
       animations = [];
       style.removeProperty("--player-travel");
@@ -123,10 +119,13 @@ export function playerPull(cancel: () => void) {
       );
       if (!released?.commit) {
         flushSync(cancel);
-        // The scrub already restored the player. Finish the Radix sheet's
-        // entrance before the library underneath can flash through.
-        const sheet = document.querySelector(".now-playing-sheet");
-        sheet?.getAnimations().forEach((animation) => animation.finish());
+        // The swipe already returned these elements to their final positions.
+        // Replaying their entry animations can also shift the scroll anchor.
+        const restored = document.querySelectorAll(
+          '.now-playing-sheet, #sheet-detail .dock-row :is(.transport, .playback-progress, .dock-play), #sheet-detail [data-slot="accordion-content"]',
+        );
+        for (const element of restored)
+          for (const animation of element.getAnimations()) animation.finish();
       }
     });
     return () => {
