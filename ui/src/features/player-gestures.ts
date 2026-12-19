@@ -1,6 +1,7 @@
 import { useEffect, useRef, type WheelEvent } from "react";
 import type { usePlayerNavigation } from "@/hooks/use-phone-navigation";
 import { scrollToPlayer } from "./player-scroll";
+import { releaseSleeve } from "@/components/track-transition";
 import { useSwipe } from "@/hooks/use-swipe";
 import { useTrackSteps } from "@/hooks/use-track-steps";
 
@@ -14,10 +15,14 @@ function boundary(view: HTMLElement, details: boolean) {
 // resumes the interrupted slide as the CSS drag offset returns to zero.
 function holdSlide(view: HTMLElement) {
   const track = view.querySelector<HTMLElement>("[data-player-transition]");
-  const title = track?.querySelector("#playing");
-  const opacity = title ? Number(getComputedStyle(title).opacity) : 1;
+  const title = track?.querySelector<HTMLElement>("#playing");
+  const cover = title?.parentElement?.querySelector(".sleeve-face");
+  if (!track || !title || !cover) return;
+  const opacity = Number(getComputedStyle(title).opacity);
   const slides: Animation[] = [];
-  for (const animation of track?.getAnimations({ subtree: true }) ?? []) {
+  const covers = track.querySelectorAll<HTMLElement>(".sleeve-face");
+  let cancelRelease: (() => void) | undefined;
+  for (const animation of track.getAnimations({ subtree: true })) {
     const effect = animation.effect as KeyframeEffect;
     if (animation.id === "track-crossfade" && effect.target === title)
       animation.cancel();
@@ -30,20 +35,28 @@ function holdSlide(view: HTMLElement) {
   view.setAttribute("data-dragging", "");
   return {
     move(distance: number, fadeDistance: number) {
-      track?.style.setProperty("--cover-drag", distance + "px");
-      track?.style.setProperty(
-        "--track-drag-opacity",
-        String(opacity * Math.max(0, 1 - Math.abs(distance) / fadeDistance)),
+      // Keep each move on the two animated properties. Inherited variables
+      // also invalidate the artwork, links and every other child of the heading.
+      for (const sleeve of covers)
+        sleeve.style.transform = `translateX(${distance}px)`;
+      title.style.opacity = String(
+        opacity * Math.max(0, 1 - Math.abs(distance) / fadeDistance),
       );
     },
-    release(velocity: number) {
-      if (track) track.dataset.slideVelocity = String(velocity);
+    release(velocity: number, step: () => void) {
+      cancelRelease = releaseSleeve(
+        cover,
+        title,
+        velocity,
+        slides.length > 0,
+        step,
+      );
     },
     resume() {
+      cancelRelease?.();
       view.removeAttribute("data-dragging");
-      if (track) delete track.dataset.slideVelocity;
-      track?.style.removeProperty("--cover-drag");
-      track?.style.removeProperty("--track-drag-opacity");
+      for (const sleeve of covers) sleeve.style.removeProperty("transform");
+      title.style.removeProperty("opacity");
       for (const slide of slides)
         if (slide.playState === "paused") slide.play();
     },
@@ -82,8 +95,8 @@ export function usePlayerGestures(
     const skip = (step?: () => void) =>
       horizontal && step
         ? (velocity: number) => {
-            drag?.release(velocity);
-            step();
+            if (drag) drag.release(velocity, step);
+            else step();
           }
         : undefined;
     const accept =
@@ -104,7 +117,7 @@ export function usePlayerGestures(
         if (reduced) return;
         if (axis === "horizontal") {
           drag ??= holdSlide(view);
-          drag.move(distance, fadeDistance);
+          drag?.move(distance, fadeDistance);
         } else {
           preview ??= beginPull();
           preview?.move(details ? distance : -distance);

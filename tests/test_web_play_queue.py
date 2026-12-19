@@ -1,7 +1,7 @@
 """Playback queue drawer behaviour."""
 
 from playwright.sync_api import expect
-from test_web_browser import open_app
+from test_web_browser import mock_routes, open_app
 from test_web_playback import check_phone_transport, item, local_audio
 from test_web_review_controls import swipe
 from web_helpers import check_phone_brand, check_phone_navigation
@@ -242,7 +242,8 @@ def check_player_gestures(page, player, details):
                     """root => {
                     const title = root.querySelector('#playing');
                     const cover = title.parentElement.querySelector('.sleeve-face');
-                    const preview = cover.querySelector('.sleeve-preview.previous');
+                    const preview = root.querySelector('.track-transition-snapshot .sleeve-face')
+                        ?? cover.querySelector('.sleeve-preview.previous');
                     const viewport = cover.closest('[data-slot=scroll-area-viewport]');
                     return [new DOMMatrix(getComputedStyle(cover).transform).m41,
                         +getComputedStyle(title).opacity, title.getBoundingClientRect().left,
@@ -264,8 +265,10 @@ def check_player_gestures(page, player, details):
             flick=not cancel,
         )
         first, last = frames
-        if not origin:
-            assert all(frame[3:] == [page.viewport_size["width"], 0] for frame in frames)
+        # The old and new sleeves must stay a screen apart even on reversal.
+        assert all(
+            abs(frame[3] - page.viewport_size["width"]) < 1 and frame[4] == 0 for frame in frames
+        )
         assert abs(first[0] - origin - distance) < 1
         assert abs(last[0] - origin - 160) < 1
         assert first[2] == last[2]
@@ -284,6 +287,12 @@ def check_player_gestures(page, player, details):
     assert not player.locator(".track-transition-snapshot").count()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
     page.emulate_media(reduced_motion="no-preference")
+    # Both neighbours must have pixels before the first touch. A lazy image
+    # hidden until touchmove can paint a blank frame even with a warm cache.
+    page.wait_for_function("""() => {
+        const images = document.querySelectorAll('#sheet-embed .sleeve-preview img');
+        return images.length === 2 && [...images].every(img => img.naturalWidth);
+    }""")
     drag_back(cancel=True)
     expect(player.locator("#playing")).to_have_css("opacity", "1")
     expect(player.locator("#playing strong")).to_have_text("Discovery 2")
@@ -291,15 +300,49 @@ def check_player_gestures(page, player, details):
     # transition explicitly so none of that duration is added to the test.
     page.evaluate("document.documentElement.style.setProperty('--motion-player', '10s')")
     player.evaluate("el => el.style.setProperty('--motion-content', '5s')")
-    check_slide(1, -1, drag_back())
+
+    def current_image():
+        return player.locator(
+            "[data-player-transition] > .track-transition-content .hero-cover img"
+        ).element_handle()
+
+    def check_outgoing(image):
+        expect(player.locator(".track-transition-snapshot")).to_be_attached()
+        # A clone can lose the decoded pixels during the first frames of release.
+        assert image.evaluate("""img => img.naturalWidth &&
+            !!img.closest('.track-transition-snapshot') && img.isConnected""")
+
+    held_image = current_image()
+    # The first released frame starts before the selection update. Both
+    # slides must continue from that time instead of restarting at rest.
+    held_image.evaluate("""img => {
+        window.addEventListener('touchend', () => {
+            const slide = img.closest('.sleeve-face').getAnimations()
+                .find(a => a.id === 'cover-release');
+            window.releaseTime = slide?.startTime;
+        }, {once:true});
+    }""")
+    opacity = drag_back()
+    check_outgoing(held_image)
+    assert player.evaluate("""root => {
+        const slides = root.getAnimations({subtree:true})
+            .filter(a => a.id === 'cover-in' || a.id === 'cover-out');
+        return window.releaseTime != null && slides.length === 2 &&
+            slides.every(a => a.startTime === window.releaseTime);
+    }""")
+    check_slide(1, -1, opacity)
     expect(previous).to_be_disabled()
     player.get_by_role("button", name="Next track").tap()
     check_slide(2, 1)
     previous.tap()
     check_slide(1, -1)
     # Swipe back before the next slide has finished.
+    held_image = current_image()
     swipe(page, (290, 230), (130, 230), on_move=lambda: check_edge(0), flick=True)
     expect(player.locator("#playing strong")).to_have_text("Discovery 2")
+    check_outgoing(held_image)
+    expect(player.locator("#detail-heading .sleeve-preview.next")).to_be_visible()
+    expect(player.locator("#detail-heading .sleeve-preview.previous")).to_be_hidden()
     # Freeze the incoming cover partway through the slide. The next drag
     # must add to this position and the release must start at the same point.
     origin = player.evaluate("""root => {
@@ -314,7 +357,9 @@ def check_player_gestures(page, player, details):
     # At this speed the slide coasts out from release. At 40% of its
     # duration, the remaining distance follows (1 - 0.4) cubed.
     assert abs(origin - (page.viewport_size["width"] - 160) * 0.6**3) < 1
+    held_image = current_image()
     opacity = drag_back(origin=origin)
+    check_outgoing(held_image)
     expect(player.locator("#playing strong")).to_have_text("Discovery 1")
     assert player.evaluate(
         """(root, x) => {
@@ -422,11 +467,26 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
         is_mobile=True,
         reduced_motion="reduce",
     )
-    open_app(page, queue={"items": [item(i) for i in range(1, 21)]})
-    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
-    page.route("**/api/tracks/3", lambda route: route.fulfill(json=item(3)))
-    page.route("**/api/tracks/20", lambda route: route.fulfill(json=item(20)))
+    tracks = [item(i) for i in range(1, 21)]
+    for track in tracks[:3]:
+        track["links"][0]["artwork_url"] = f"https://resources.tidal.com/{track['track_id']}.svg"
+    mock_routes(page, queue={"items": tracks})
+    page.route(
+        "https://resources.tidal.com/**",
+        lambda route: route.fulfill(
+            content_type="image/svg+xml",
+            headers={"Access-Control-Allow-Origin": "*"},
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320">'
+            '<rect width="320" height="320" fill="red"/></svg>',
+        ),
+    )
+    for i in (1, 2, 3, 20):
+        page.route(
+            f"**/api/tracks/{i}", lambda route, request, i=i: route.fulfill(json=tracks[i - 1])
+        )
     local_audio(page)
+    page.goto("http://crate.test/?view=queue#token=fixture-only")
+    expect(page.locator(".row-details")).to_have_count(20)
     page.evaluate("window.tabs = document.querySelector('.mobile-tabs')")
     # Opening details on the last row must not resize the list and clamp its scroll.
     main = page.locator("main")

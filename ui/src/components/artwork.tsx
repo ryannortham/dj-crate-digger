@@ -94,6 +94,7 @@ function useImageRequest(
   source: string | undefined,
   cover: boolean,
   publish?: PublishCover,
+  preview?: boolean,
 ) {
   // A display-only Tidal response can be cached for a day without Vary: Origin.
   // Request readable covers even in the list, but sample only the active player cover.
@@ -120,7 +121,7 @@ function useImageRequest(
     src,
     key: anonymous ? `sample:${src}` : source,
     crossOrigin: anonymous ? ("anonymous" as const) : undefined,
-    loading: publish ? ("eager" as const) : ("lazy" as const),
+    loading: publish || preview ? ("eager" as const) : ("lazy" as const),
     retryImage: anonymous ? retryImage : undefined,
   };
 }
@@ -133,6 +134,7 @@ function NeighbouringArtwork() {
       {previousTrack && (
         <Artwork
           cover
+          preview
           url={coverSource(previousTrack)}
           className="sleeve-preview previous"
         />
@@ -140,6 +142,7 @@ function NeighbouringArtwork() {
       {nextTrack && (
         <Artwork
           cover
+          preview
           url={coverSource(nextTrack)}
           className="sleeve-preview next"
         />
@@ -182,6 +185,7 @@ export const Artwork = memo(function Artwork({
   attribution,
   onImage,
   cover = false,
+  preview,
   motion,
   visibilityRef,
   crop,
@@ -191,6 +195,7 @@ export const Artwork = memo(function Artwork({
   attribution?: string;
   onImage?: PublishCover;
   cover?: boolean;
+  preview?: boolean;
   motion?: "cover";
   pending?: boolean;
   revealOnMount?: boolean;
@@ -245,7 +250,7 @@ export const Artwork = memo(function Artwork({
     });
   }
   const { source, ready, reveal } = state;
-  const request = useImageRequest(source, cover, onImage);
+  const request = useImageRequest(source, cover, onImage, preview);
   const loading =
     !ready && (source !== undefined || (!sources.length && pending));
   return (

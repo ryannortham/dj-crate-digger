@@ -23,6 +23,7 @@ type SleeveFrame = {
   opacity: number;
   bounds: DOMRect;
   velocity: number;
+  startTime?: CSSNumberish | null;
 };
 
 // The new title and genre can change the space available to the sleeve.
@@ -54,7 +55,69 @@ function slideTiming(
     options.duration,
   );
   if (flick) options.easing = flick;
-  return { options, flick };
+  const startTime =
+    frame?.startTime ?? (flick ? document.timeline.currentTime : null);
+  return { options, startTime };
+}
+
+// Read the finger position before changing tracks. Querying layout again
+// halfway through replacing the heading forces the browser to lay it out twice.
+function measureSleeve(
+  cover: Element,
+  title: Element,
+  velocity: number,
+): SleeveFrame {
+  return {
+    offset: new DOMMatrix(getComputedStyle(cover).transform).m41,
+    bounds: cover.getBoundingClientRect(),
+    opacity: Number(getComputedStyle(title).opacity),
+    velocity,
+  };
+}
+
+const releasedSleeves = new WeakMap<Element, SleeveFrame>();
+
+export function releaseSleeve(
+  cover: Element,
+  title: Element,
+  velocity: number,
+  interrupted: boolean,
+  step: () => void,
+) {
+  const frame = measureSleeve(cover, title, velocity);
+  releasedSleeves.set(cover, frame);
+  // Interrupted slides already have both covers on separate layers.
+  if (interrupted) {
+    step();
+    return () => releasedSleeves.delete(cover);
+  }
+  // Move the held sleeve and its neighbour together while React prepares
+  // the incoming heading. Both slides then continue on this same clock.
+  const direction = -Math.sign(frame.offset);
+  const { options } = slideTiming(getComputedStyle(cover), direction, frame);
+  const slide = cover.animate(
+    {
+      transform: [
+        `translateX(${frame.offset}px)`,
+        `translateX(${-direction * window.innerWidth}px)`,
+      ],
+    },
+    options,
+  );
+  slide.id = "cover-release";
+  frame.startTime = document.timeline.currentTime;
+  slide.startTime = frame.startTime;
+  // Let the browser paint before the track update. A second touch or
+  // navigation can cancel this release before the queued task runs.
+  requestAnimationFrame(() => {
+    setTimeout(() => {
+      if (cover.isConnected && releasedSleeves.get(cover) === frame) step();
+    }, 0);
+  });
+  return () => {
+    slide.cancel();
+    releasedSleeves.delete(cover);
+  };
 }
 
 // Move the sleeve independently of the metadata. Keep the live controls,
@@ -67,7 +130,7 @@ function slideTrack(
   frame?: SleeveFrame,
 ) {
   const { offset, opacity } = frame ?? { offset: 0, opacity: 1 };
-  const { options, flick } = slideTiming(style, direction, frame);
+  const { options, startTime } = slideTiming(style, direction, frame);
   const animations: Animation[] = [];
   for (const root of [current, outgoing]) {
     const entering = root === current;
@@ -94,9 +157,8 @@ function slideTrack(
         options,
       );
       slide.id = entering ? "cover-in" : "cover-out";
-      // Count the frame spent switching tracks instead of holding the
-      // release position again while the browser schedules the animation.
-      if (flick) slide.startTime = document.timeline.currentTime;
+      // Continue on the release clock, including the time spent switching tracks.
+      if (startTime != null) slide.startTime = startTime;
       animations.push(slide);
     }
     for (const text of root.querySelectorAll(
@@ -190,8 +252,7 @@ export function TrackTransition({
       if (!element) return;
       content.current = element;
       return () => {
-        if (host.current)
-          previous.current = captureTrack(element, null, trackId);
+        if (host.current) previous.current = capturePlayer(element, trackId);
       };
     },
     [trackId],
@@ -327,6 +388,7 @@ function animateTrack(
 ) {
   const style = getComputedStyle(element);
   if (direction) {
+    if (sleeve) outgoing.dataset.slideDirection = String(direction);
     const animations = slideTrack(element, outgoing, direction, style, sleeve);
     if (animations.length) return animations;
   }
@@ -339,28 +401,25 @@ function animateTrack(
   return [fade];
 }
 
+function capturePlayer(element: HTMLDivElement, trackId: number | string) {
+  const cover = element.querySelector('[data-track-motion="sleeve"]');
+  const title = element.querySelector('[data-track-motion="metadata"]');
+  if (!cover || !title) return captureTrack(element, null, trackId);
+
+  const sleeve = releasedSleeves.get(cover) ?? measureSleeve(cover, title, 0);
+  releasedSleeves.delete(cover);
+  // The heading will be detached by the next layout effect. Reuse its
+  // decoded image while it slides out: a cloned img can paint blank.
+  return { trackId, node: element, sleeve, top: 0, left: 0, width: 0 };
+}
+
 function captureTrack(
   element: HTMLDivElement,
   viewport: HTMLElement | null,
   trackId: number | string,
 ) {
   const node = element.cloneNode(true) as HTMLDivElement;
-  if (!viewport) {
-    // Read the visible position before React removes the old track, including
-    // any slide still in flight when the next swipe began.
-    const cover = element.querySelector('[data-track-motion="sleeve"]');
-    const title = element.querySelector('[data-track-motion="metadata"]');
-    const sleeve =
-      cover && title
-        ? {
-            offset: new DOMMatrix(getComputedStyle(cover).transform).m41,
-            velocity: Number(element.parentElement?.dataset.slideVelocity ?? 0),
-            bounds: cover.getBoundingClientRect(),
-            opacity: Number(getComputedStyle(title).opacity),
-          }
-        : undefined;
-    return { trackId, node, sleeve, top: 0, left: 0, width: 0 };
-  }
+  if (!viewport) return { trackId, node, top: 0, left: 0, width: 0 };
   const rect = element.getBoundingClientRect();
   const viewportRect = viewport.getBoundingClientRect();
   return {

@@ -286,13 +286,17 @@
     place-items: center;
   }
 
+  [data-player-transition] .sleeve-face {
+    will-change: transform;
+    touch-action: pan-y;
+  }
   .sleeve-face {
     grid-area: 1 / 1;
     width: min(100cqw, 100cqh);
     max-width: 360px;
     aspect-ratio: 1;
     position: relative;
-    transform: translateX(var(--cover-drag, 0px));
+    transform: translateX(0px);
   }
   .player-skip {
     display: grid;
@@ -310,38 +314,32 @@
     transition: transform var(--motion-panel)
       var(--ease-sleeve, var(--ease-standard));
   }
-  #sheet-embed [data-track-motion="metadata"] {
-    opacity: var(--track-drag-opacity, 1);
-  }
   [data-slot="scroll-area-viewport"]:not([data-dragging])
     #sheet-embed
     [data-track-motion="metadata"] {
     transition: opacity var(--motion-content) var(--ease-standard);
   }
-  /* During a drag the neighbour travels with the live sleeve. On release
-     the two track snapshots take over at those exact positions. */
+  /* Keep both neighbours painted just beyond the screen before the first
+     touch. The two animated covers take over together on release. */
   .sleeve-preview {
     position: absolute;
     inset: 0;
     height: 100%;
-    display: none;
+    display: block;
     pointer-events: none;
     translate: 100vw;
     &.previous {
       translate: -100vw;
     }
   }
-  [data-player-transition]
-    > .track-transition-content:only-child
-    .sleeve-preview {
-    transition: display var(--motion-panel) allow-discrete;
-  }
-  [data-dragging]
-    [data-player-transition]
-    > .track-transition-content:only-child
-    .sleeve-preview {
-    display: block;
-    transition: none;
+  /* The outgoing sleeve occupies one side. Leave the other ready for
+     another swipe before the current slide has settled. */
+  .track-transition-snapshot .sleeve-preview,
+  [data-slide-direction="1"]
+    + .track-transition-content
+    .sleeve-preview.previous,
+  [data-slide-direction="-1"] + .track-transition-content .sleeve-preview.next {
+    display: none;
   }
   .playing-art :is(.hero-cover, .record-sleeve, .sleeve-preview) {
     width: 100%;
