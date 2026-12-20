@@ -71,11 +71,7 @@ function QueueFooter({
       {page.loading ? (
         <ListLoading label="Loading more tracks" />
       ) : page.failed ? (
-        <Button
-          variant="outline"
-          className="w-full"
-          onClick={() => void page.loadMore()}
-        >
+        <Button className="w-full" onClick={() => void page.loadMore()}>
           Retry loading tracks
         </Button>
       ) : null}

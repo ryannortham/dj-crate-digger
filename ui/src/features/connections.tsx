@@ -320,7 +320,6 @@ function Connection({ integration }: { integration: Integration }) {
       <div className="flex flex-wrap gap-2">
         {integration.capabilities?.includes("login") && (
           <Button
-            variant="outline"
             className="connection-sign-in"
             aria-label={buttonLabel}
             disabled={!integration.enabled || busy || testing || connecting}

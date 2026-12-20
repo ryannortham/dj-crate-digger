@@ -273,7 +273,6 @@ function HostCard({
           )}
           <Button
             size="sm"
-            variant="outline"
             disabled={busy}
             onClick={() => {
               if (
@@ -301,7 +300,6 @@ function HostCard({
           {instance.replaces_plugin && (
             <Button
               size="sm"
-              variant="outline"
               disabled={busy}
               onClick={() =>
                 void run(
@@ -321,7 +319,6 @@ function HostCard({
       ))}
       {active && (
         <Button
-          variant="outline"
           disabled={busy}
           onClick={() =>
             void run(
@@ -414,7 +411,7 @@ export function CollectionHosts() {
       </p>
       {query.data?.installers.map((platform) => (
         <div key={platform} className="flex flex-wrap items-center gap-3">
-          <Button asChild variant="outline">
+          <Button asChild>
             <a href={`/api/collection-hosts/installers/${platform}`}>
               Download {installerLabels[platform] ?? platform}
             </a>
@@ -439,9 +436,7 @@ export function CollectionHosts() {
       <Button onClick={() => void pair()}>Add collection host</Button>
       {message && <p role="status">{message}</p>}
       {query.error && !query.data && (
-        <Button variant="outline" onClick={() => void query.refetch()}>
-          Retry
-        </Button>
+        <Button onClick={() => void query.refetch()}>Retry</Button>
       )}
     </>
   );

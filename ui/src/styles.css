@@ -28,8 +28,13 @@
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
-  --color-control-selected: var(--control-selected);
-  --color-control-selected-hover: var(--control-selected-hover);
+  --color-button: var(--button);
+  --color-button-hover: var(--button-hover);
+  --color-button-pressed: color-mix(
+    in srgb,
+    var(--button) 60%,
+    var(--background)
+  );
   --color-ring: var(--primary);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -79,8 +84,8 @@
   --bar-background: var(--card);
   --popover: #dee4ec;
   --toast-background: var(--shell-background);
-  --control-selected: #e7edf4;
-  --control-selected-hover: #f0f5fa;
+  --button: #e7edf4;
+  --button-hover: #f0f5fa;
   --foreground: #181f2c;
   --muted: #bec6d0;
   --muted-foreground: #374456;
@@ -119,13 +124,9 @@
   --destructive: #f08b91;
   --border: #2b333f;
   --input: #3b4554;
+  --button: color-mix(in srgb, var(--input) 55%, var(--card));
+  --button-hover: color-mix(in srgb, var(--input) 80%, var(--card));
   --sidebar: #151920;
-  --control-selected: color-mix(in srgb, var(--input) 30%, var(--sidebar));
-  --control-selected-hover: color-mix(
-    in srgb,
-    var(--input) 50%,
-    var(--sidebar)
-  );
 }
 @layer base {
   * {
@@ -559,6 +560,9 @@ main.library-view {
 }
 .setting-choices {
   display: grid;
+  background: var(--card);
+  border-radius: var(--radius-lg);
+  padding: 3px;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   width: 100%;
   gap: 0;
@@ -574,7 +578,8 @@ main.library-view {
   white-space: normal;
   text-align: center;
   line-height: 1.35;
-  box-shadow: none;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
 }
 /* Each miniature uses the same palettes as the full interface. */
 .appearance-choices .appearance-choice {
@@ -725,29 +730,18 @@ main.library-view {
   border-radius: 50%;
   background: var(--highlight-solid, var(--primary));
 }
-.setting-choice:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
 .setting-choice[data-state="checked"] {
-  background: color-mix(
-    in srgb,
-    var(--highlight-solid, var(--primary)) 16%,
-    var(--background)
-  );
+  background: var(--button);
   color: var(--foreground);
-  box-shadow: inset 0 0 0 1px var(--primary);
+  font-weight: 600;
 }
-.setting-choice[data-state="checked"]:hover {
-  background: color-mix(
-    in srgb,
-    var(--highlight-solid, var(--primary)) 24%,
-    var(--background)
-  );
+@media (hover: hover) {
+  .setting-choice[data-state="checked"]:not(:disabled):hover {
+    background: var(--button-hover);
+  }
 }
 .setting-choices-loading {
   overflow: hidden;
-  border-radius: var(--radius-md);
 }
 @media (max-width: 600px) {
   .setting-choice {
@@ -2539,19 +2533,9 @@ main:has(#workspace[data-view="dig"]) {
     "Liberation Mono",
     monospace;
 }
-:root:not(.dark) .desktop-body .player .transport {
-  button {
-    border-radius: 5px;
-  }
-  [data-playback-toggle] {
-    color: var(--foreground);
-    background: var(--control-selected);
-    border-radius: 6px;
-    width: 42px;
-  }
-  [data-playback-toggle]:hover {
-    background: var(--control-selected-hover);
-  }
+.desktop-body .player .transport [data-playback-toggle] {
+  width: 42px;
+  border-radius: var(--radius-md);
 }
 :root:not(.dark) .mobile-mini {
   background: var(--card);
@@ -4461,7 +4445,7 @@ button.profile-track-select::after {
   }
   [data-slot="slider-thumb"] {
     border-width: 2px;
-    background: var(--control-selected-hover);
+    background: var(--button-hover);
   }
 }
 :root:not(.dark) [data-slot="switch"] {
@@ -4469,7 +4453,7 @@ button.profile-track-select::after {
     background: #707c8a;
   }
   [data-slot="switch-thumb"] {
-    background: var(--control-selected-hover);
+    background: var(--button-hover);
   }
 }
 .artist-trust-slider[data-negative="true"] {
@@ -5379,16 +5363,17 @@ button.profile-track-select::after {
       background-color var(--motion-content) var(--ease-standard),
       border-color var(--motion-content) var(--ease-standard);
   }
-  [data-segmented] [data-slot="tabs-trigger"]:hover::before {
-    background: var(--accent);
+  @media (hover: hover) {
+    [data-segmented] [data-slot="tabs-trigger"]:hover::before {
+      background: var(--accent);
+    }
   }
   [data-segmented] [data-slot="tabs-trigger"][data-state="active"] {
     color: var(--foreground);
     font-weight: 500;
   }
   [data-segmented] [data-slot="tabs-trigger"][data-state="active"]::before {
-    background: var(--control-selected);
-    border-color: var(--input);
+    background: var(--button);
   }
   [data-segmented]:not([data-touch])
     [data-slot="tabs-trigger"]:focus-visible::before {
@@ -5426,7 +5411,7 @@ button.profile-track-select::after {
   .selection-screen [data-slot="sheet-close"] {
     margin-top: env(safe-area-inset-top);
   }
-  .mobile-body .empty-state button {
+  .action-button:not([data-size^="icon"]) {
     min-height: var(--touch-target);
   }
   .mobile-body .empty-state h2 {

@@ -2,7 +2,6 @@ import { MobilePanel } from "@/components/screen";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { useMobile } from "@/hooks/use-mobile";
 import { Check, Circle } from "lucide-react";
 
 interface Setup {
@@ -97,7 +96,6 @@ export function SetupPrompt({
   onConnections: () => void;
   onSkip: () => void;
 }) {
-  const mobile = useMobile();
   return (
     <section
       className="setup-prompt mx-auto max-w-xl space-y-5 py-10"
@@ -111,13 +109,10 @@ export function SetupPrompt({
         first dig. You can add listening and downloads whenever you like.
       </p>
       <MobilePanel variant="stack">
-        <Button
-          variant={mobile ? "primary" : "default"}
-          onClick={onConnections}
-        >
+        <Button variant="primary" onClick={onConnections}>
           Open Connections
         </Button>
-        <Button variant="ghost" className="ml-2" onClick={onSkip}>
+        <Button className="ml-2" onClick={onSkip}>
           Set up later
         </Button>
       </MobilePanel>

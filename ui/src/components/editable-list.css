@@ -67,12 +67,7 @@
   border-radius: calc(var(--radius-md) - 1px);
 }
 .list-action-button {
-  border: 0;
   border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.list-action-button {
   width: --spacing(12);
   height: --spacing(12);
   flex-shrink: 0;
@@ -82,11 +77,8 @@
   border-start-end-radius: inherit;
   border-end-end-radius: inherit;
 }
-.list-action-button:not(:disabled):hover {
-  background: var(--accent);
-}
 .list-action-button:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--ring);
+  box-shadow: inset 0 0 0 2px var(--color-ring);
 }
 .list-action-button[aria-invalid="true"] {
   color: var(--destructive);
@@ -141,7 +133,7 @@
   font-size: inherit;
 }
 .editable-list-trigger:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--ring);
+  box-shadow: inset 0 0 0 2px var(--color-ring);
 }
 .editable-list-heading {
   display: flex;

@@ -59,7 +59,7 @@ export function FeedbackActions({
           return (
             <Button
               key={value}
-              variant={verdict === value ? "outline" : "ghost"}
+              variant={verdict === value ? "default" : "ghost"}
               size="icon"
               className={`review-${value} size-9 data-[selected=true]:text-primary`}
               data-selected={verdict === value}

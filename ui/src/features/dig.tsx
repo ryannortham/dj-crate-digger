@@ -1747,7 +1747,7 @@ export function Dig({
   const renderNext = () => (
     <Button
       className="dig-next"
-      variant={inlineControls ? "primary" : "outline"}
+      variant="primary"
       disabled={resetting}
       onClick={() => void nextDig()}
     >
@@ -1789,7 +1789,7 @@ export function Dig({
     );
     const renderStartDig = () => (
       <Button
-        variant={inlineControls ? "primary" : "outline"}
+        variant="primary"
         className={inlineControls ? "dig-start" : undefined}
         aria-describedby={inlineControls ? "dig-set-count" : undefined}
         disabled={
@@ -2062,11 +2062,7 @@ export function Dig({
       {emptyDeck && !prepareError && (
         <EmptyState title="No sets available">
           {inlineControls && !frozen && !searchOpen && (
-            <Button
-              variant="outline"
-              className="min-h-11"
-              onClick={() => setSearchOpen(true)}
-            >
+            <Button onClick={() => setSearchOpen(true)}>
               <Search />
               Add artist
             </Button>

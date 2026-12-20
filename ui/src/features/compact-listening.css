@@ -841,9 +841,6 @@
   .mobile-body .filter-panel-content button[data-search] {
     display: none;
   }
-  .mobile-body .filter-panel-content .border-dashed {
-    border-style: solid;
-  }
   .filter-count {
     position: absolute;
     right: 3px;

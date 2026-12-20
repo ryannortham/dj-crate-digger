@@ -159,9 +159,7 @@ export function Security() {
               </Button>
               <Dialog>
                 <DialogTrigger asChild>
-                  <Button variant="ghost" disabled={busy}>
-                    Log out all browsers
-                  </Button>
+                  <Button disabled={busy}>Log out all browsers</Button>
                 </DialogTrigger>
                 <YesNoQuestion
                   title="Log out everywhere?"

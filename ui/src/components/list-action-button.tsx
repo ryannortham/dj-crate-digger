@@ -16,7 +16,7 @@ export function ListActionButton({
     <Button
       type="button"
       {...props}
-      variant="outline"
+      variant="ghost"
       size="icon"
       className={cn("list-action-button", className)}
     >

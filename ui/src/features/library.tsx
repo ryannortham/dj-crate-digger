@@ -777,7 +777,6 @@ export function TrackList({
                   (filter) => filter.kind !== "contains",
                 ) && (
                   <Button
-                    variant="outline"
                     onClick={() =>
                       library.setFilters(
                         library.filters.filter(
@@ -795,7 +794,9 @@ export function TrackList({
               {reviewed ? (
                 <p>Tracks you review will appear here.</p>
               ) : (
-                <Button onClick={onStartDig}>Start a dig</Button>
+                <Button variant="primary" onClick={onStartDig}>
+                  Start a dig
+                </Button>
               )}
             </EmptyState>
           ) : (

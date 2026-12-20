@@ -113,25 +113,11 @@
     line-height: 1.45;
     color: var(--muted-foreground);
   }
-  :is(.discovery-settings, .appearance-settings) .setting-choices {
+  .settings-view .setting-choices {
     background: var(--background);
-    border-radius: var(--radius-lg);
-    padding: 3px;
   }
   :is(.discovery-settings, .appearance-settings) .setting-choice {
-    border: 1px solid transparent;
-    border-radius: var(--radius-md);
-    background: transparent;
     font-size: var(--caption);
-    color: var(--muted-foreground);
-  }
-  :is(.discovery-settings, .appearance-settings)
-    .setting-choice[data-state="checked"] {
-    background: var(--control-selected);
-    color: var(--foreground);
-    border-color: var(--input);
-    box-shadow: none;
-    font-weight: 600;
   }
   .appearance-settings .highlight-choice {
     padding-inline: 0;
@@ -212,8 +198,6 @@
     flex: 1 1 auto;
     width: 100%;
   }
-  .security-confirm button,
-  .setup-prompt button,
   .setup-checklist a {
     min-height: var(--touch-target);
   }
@@ -320,10 +304,5 @@
   .screen-dialog [data-slot="button"]:not(.mobile-list-row),
   .person-profile .profile-biography button {
     min-height: var(--touch-target);
-  }
-  .screen-dialog [data-slot="dialog-footer"] button {
-    color: var(--primary-foreground);
-    background: var(--primary);
-    border: 0;
   }
 }

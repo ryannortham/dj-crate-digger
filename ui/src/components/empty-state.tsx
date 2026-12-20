@@ -23,9 +23,7 @@ export function EmptyState({
 export function RetryState({ retry }: { retry: () => void }) {
   return (
     <EmptyState>
-      <Button variant="outline" onClick={retry}>
-        Retry
-      </Button>
+      <Button onClick={retry}>Retry</Button>
     </EmptyState>
   );
 }

@@ -217,7 +217,6 @@ function RecoveryActions({
       {retry && (
         <div className="activity-summary">
           <Button
-            variant="outline"
             size="sm"
             disabled={busy}
             onClick={() => void start("assessments-retry")}

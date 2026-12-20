@@ -67,9 +67,8 @@ export function Transport({
         <SkipBack />
       </Button>
       <Button
-        variant="ghost"
         size="icon"
-        className="rounded-full bg-muted"
+        className="rounded-full"
         aria-busy={loading}
         data-playback-toggle
         aria-keyshortcuts="Space"

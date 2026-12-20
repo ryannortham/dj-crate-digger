@@ -988,7 +988,6 @@ function Profile({
           </div>
         </div>
         <Button
-          variant="outline"
           size="sm"
           className="profile-more"
           aria-expanded={detailsOpen}

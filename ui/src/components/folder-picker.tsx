@@ -100,7 +100,7 @@ export function FolderPicker({
           "Select " +
           field.label.replace(/\b\w/g, (letter) => letter.toUpperCase())
         }
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 font-sans text-sm sm:max-w-3xl"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto font-sans text-sm sm:max-w-3xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           restoringFocus.current = true;
@@ -131,18 +131,13 @@ export function FolderPicker({
         </ScrollArea>
         {query.error && (
           <div className="flex gap-2">
-            {back && (
-              <Button variant="ghost" onClick={() => navigate(back)}>
-                Go Back
-              </Button>
-            )}
-            <Button variant="ghost" onClick={() => void query.refetch()}>
-              Retry
-            </Button>
+            {back && <Button onClick={() => navigate(back)}>Go Back</Button>}
+            <Button onClick={() => void query.refetch()}>Retry</Button>
           </div>
         )}
         <DialogFooter>
           <Button
+            variant="primary"
             disabled={!query.data || query.isFetching || query.isError}
             onClick={() => {
               if (!query.data) return;

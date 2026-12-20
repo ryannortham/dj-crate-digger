@@ -32,7 +32,7 @@ export function Choice({
   return (
     <RadioGroup.Item value={value} asChild>
       <Button
-        variant="outline"
+        variant="ghost"
         className={cn("setting-choice", className)}
         {...props}
       >

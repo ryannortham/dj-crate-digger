@@ -371,8 +371,8 @@ function NavigationButton({
         summary ? `${label}, ${summary}` : badge ? `${label} (${badge})` : label
       }
       aria-current={active ? "page" : undefined}
-      variant={active ? "outline" : "ghost"}
-      className={`nav-button ${active ? "active bg-control-selected not-disabled:not-aria-disabled:hover:bg-control-selected-hover dark:bg-control-selected dark:not-disabled:not-aria-disabled:hover:bg-control-selected-hover dark:focus-visible:border-ring" : ""}`}
+      variant={active ? "default" : "ghost"}
+      className={active ? "nav-button active" : "nav-button"}
       onClick={onClick}
       onPointerEnter={preload}
       onFocus={preload}

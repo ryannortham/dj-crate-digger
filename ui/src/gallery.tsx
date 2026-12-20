@@ -296,7 +296,7 @@ function Samples() {
           </Button>
           <Sheet open={queue} onOpenChange={showQueue}>
             <SheetTrigger asChild>
-              <Button variant="secondary">Open selection</Button>
+              <Button>Open selection</Button>
             </SheetTrigger>
             <SelectionScreen title="Play queue">
               <QueueList current={current} tracks={tracks} onSelect={choose} />

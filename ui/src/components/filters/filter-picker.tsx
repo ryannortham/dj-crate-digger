@@ -89,12 +89,7 @@ export function FilterPicker<Kind extends string>({
     if (!next) onSearchChange("");
   }
   const trigger = (
-    <Button
-      variant="outline"
-      size="sm"
-      className="border-dashed"
-      aria-label={`Filter ${pluralLabel.toLowerCase()}`}
-    >
+    <Button size="sm" aria-label={`Filter ${pluralLabel.toLowerCase()}`}>
       <PlusCircle />
       {pluralLabel}
     </Button>

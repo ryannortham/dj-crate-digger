@@ -121,7 +121,7 @@ function ToastDescription({
 function ToastAction({
   className,
   // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- Toast.Action supplies the actionProps children.
-  render = <Button variant="outline" size="sm" />,
+  render = <Button size="sm" />,
   ...props
 }: ToastPrimitive.Action.Props) {
   return (

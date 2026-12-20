@@ -1,1 +1,0 @@
-import{H as e}from"./index-DLOne6Z_.js";import{W as t}from"./createLucideIcon-BwUj5hek.js";import{t as n}from"./react-DU-teErA.js";var r=n();function i({className:n,...i}){return(0,r.jsx)(e,{className:t(`text-input-group`,n),...i})}export{i as t};

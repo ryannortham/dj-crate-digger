@@ -67,7 +67,6 @@
     font-size: var(--caption);
   }
   .dig-batch-summary .dig-start {
-    min-height: var(--touch-target);
     width: clamp(94px, 27vw, 112px);
     height: auto;
     white-space: normal;
@@ -376,7 +375,7 @@
     overflow-wrap: anywhere;
   }
   .mobile-body .dig-membership-toggle[aria-pressed="false"] {
-    background-color: var(--control-selected);
+    background-color: var(--button);
     color: var(--muted-foreground);
   }
   .profile-sections[data-mobile-panel] .profile-section {

@@ -109,7 +109,9 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         page.get_by_role("button", name="Show password").click()
         expect(page.get_by_label("Password", exact=True)).to_have_attribute("type", "text")
         page.get_by_role("checkbox", name="Stay signed in", exact=True).check()
-        page.get_by_role("button", name="Create owner").click()
+        create = page.get_by_role("button", name="Create owner")
+        action_fill = create.evaluate("button => getComputedStyle(button).backgroundColor")
+        create.click()
         expect(page.get_by_role("heading", name="Account", exact=True, level=1)).to_be_visible()
         cookie = next(c for c in context.cookies() if c["name"] == "crate-digger-session")
         assert cookie["httpOnly"] and cookie["secure"] and cookie["sameSite"] == "Lax"
@@ -127,7 +129,11 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         expect(page.get_by_role("textbox", name="Integration API key", exact=True)).to_have_count(0)
         page.get_by_role("button", name="Log out all browsers", exact=True).click()
         confirmation = page.get_by_role("dialog", name="Log out everywhere?")
+        expect(confirmation).to_have_css("border-width", "0px")
         expect(confirmation.get_by_role("button")).to_have_text(["No", "Yes"])
+        expect(confirmation.get_by_role("button", name="Yes")).to_have_css(
+            "background-color", action_fill
+        )
         confirmation.get_by_role("button", name="No", exact=True).click()
         expect(confirmation).to_have_count(0)
         expect(second.get_by_role("heading", name="Account", exact=True, level=1)).to_be_visible()

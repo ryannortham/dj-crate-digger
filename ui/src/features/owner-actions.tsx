@@ -34,7 +34,6 @@ export function ConfirmAction({
       <DialogTrigger asChild>
         <Button
           type="button"
-          variant="ghost"
           disabled={disabled}
           onClick={(event) => {
             const form = event.currentTarget.form;
@@ -46,7 +45,7 @@ export function ConfirmAction({
       </DialogTrigger>
       <DialogContent
         showCloseButton={false}
-        className="security-confirm max-h-[90dvh] overflow-y-auto sm:max-w-sm"
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-sm"
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -54,7 +53,7 @@ export function ConfirmAction({
         </DialogHeader>
         <DialogFooter>
           <DialogClose asChild>
-            <Button variant="outline">Cancel</Button>
+            <Button>Cancel</Button>
           </DialogClose>
           <DialogClose asChild>
             <Button variant="destructive" onClick={onConfirm}>

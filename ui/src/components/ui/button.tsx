@@ -4,25 +4,20 @@ import { cn } from "@/lib/utils";
 import { Slot } from "radix-ui";
 import { Hint } from "@/components/ui/tooltip";
 
-// Default and outline actions share the same neutral treatment.
+// Standalone actions share a surface. Weight and ink signal intent.
 const actionButtonStyles =
-  "border bg-background shadow-xs not-disabled:not-aria-disabled:hover:bg-accent not-disabled:not-aria-disabled:hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:not-disabled:not-aria-disabled:hover:bg-input/50";
+  "action-button bg-button not-disabled:not-aria-disabled:hover:bg-button-hover not-disabled:not-aria-disabled:active:bg-button-pressed";
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium text-foreground whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium text-foreground whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50 aria-invalid:ring-2 aria-invalid:ring-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        primary:
-          "bg-primary text-primary-foreground font-semibold not-disabled:hover:opacity-90",
         default: actionButtonStyles,
-        destructive:
-          "bg-destructive text-white not-disabled:not-aria-disabled:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40",
-        outline: actionButtonStyles,
-        secondary:
-          "bg-secondary text-secondary-foreground not-disabled:not-aria-disabled:hover:bg-secondary-hover",
+        primary: [actionButtonStyles, "font-semibold"],
+        destructive: [actionButtonStyles, "text-destructive"],
         ghost:
-          "not-disabled:not-aria-disabled:hover:bg-accent not-disabled:not-aria-disabled:hover:text-accent-foreground dark:not-disabled:not-aria-disabled:hover:bg-accent",
+          "not-disabled:not-aria-disabled:hover:bg-accent not-disabled:not-aria-disabled:hover:text-accent-foreground not-disabled:not-aria-disabled:active:bg-button-pressed",
         link: "text-primary underline-offset-4 not-disabled:not-aria-disabled:hover:underline",
       },
       size: {

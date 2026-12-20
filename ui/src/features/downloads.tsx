@@ -649,9 +649,7 @@ function DownloadPagination({
           className="flex items-center justify-center gap-3 py-4 text-sm text-muted-foreground"
         >
           Couldn’t load more tracks.
-          <Button variant="ghost" onClick={() => void query.fetchNextPage()}>
-            Retry
-          </Button>
+          <Button onClick={() => void query.fetchNextPage()}>Retry</Button>
         </div>
       )}
       {query.isFetchingNextPage && <ListLoading label="Loading more tracks" />}
@@ -722,7 +720,7 @@ function QueueControls({
         </span>
       )}
       <Button
-        variant="outline"
+        variant="primary"
         disabled={
           loading ||
           submitting ||
@@ -863,7 +861,7 @@ function DownloadProgress({
         {mobile && controls}
         <div className="dig-panel-content">
           {unavailable && (
-            <Button variant="ghost" size="sm" onClick={onConnections}>
+            <Button size="sm" onClick={onConnections}>
               Connection settings
             </Button>
           )}
@@ -961,7 +959,7 @@ function DownloadDetails({
       {(attentionDownload(job) || activeDownload(job)) && (
         <div className="flex flex-wrap gap-2">
           {job.status === "blocked" && (
-            <Button variant="ghost" size="sm" onClick={onConnections}>
+            <Button size="sm" onClick={onConnections}>
               Connection settings
             </Button>
           )}
@@ -971,11 +969,7 @@ function DownloadDetails({
             </Button>
           )}
           {["queued", "running", "blocked"].includes(job.status) && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void action(job, "cancel")}
-            >
+            <Button size="sm" onClick={() => void action(job, "cancel")}>
               Cancel
             </Button>
           )}

@@ -235,13 +235,17 @@ def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
     page.evaluate("androidBack()")
     no = prompt.get_by_role("button", name="No", exact=True)
     expect(prompt.get_by_role("heading")).to_be_focused()
+    expect(prompt).to_have_css("border-width", "0px")
     buttons = prompt.get_by_role("button")
     expect(buttons).to_have_text(["No", "Yes"])
     assert buttons.evaluate_all("""([no, yes]) => {
         const a = no.getBoundingClientRect(), b = yes.getBoundingClientRect();
+        const left = getComputedStyle(no), right = getComputedStyle(yes);
         return a.top === b.top && a.right < b.left && a.width === b.width &&
             a.height === b.height && a.height >= 44 &&
-            no.dataset.variant === "default" && yes.dataset.variant === "default";
+            left.borderWidth === "0px" && left.boxShadow === "none" &&
+            ["backgroundColor", "color", "fontWeight", "borderWidth", "borderRadius", "boxShadow"]
+                .every(key => left[key] === right[key]);
     }""")
     no.tap()
     expect(prompt).to_be_hidden()
