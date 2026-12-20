@@ -34,6 +34,16 @@ GitHub repository `ryannortham/dj-crate-digger`.
   verification. Report checks run and material omissions; expand scope when impact is uncertain.
 - `make build` builds the container image; `make serve` runs API, page and MCP on :8000
 
+## Test runtime
+
+- Use the cheapest test that can reproduce the regression. Prefer Vitest for UI logic
+  and pytest for service and API behaviour. Reserve Playwright for browser behaviour.
+- When adding browser steps, expanding a test matrix or changing shared setup, compare
+  the affected tests before and after. A longer journey can slow CI even when the case
+  count stays flat. Report material increases and the coverage they buy.
+- Remove duplicate work while preserving regression coverage and required checks.
+  See [test design](tests/AGENTS.md) and [timing commands and targets](docs/verification.md#test-runtime).
+
 ## Visual checks
 
 After `make init`, run this from the repository root to rebuild the UI, start an

@@ -48,6 +48,35 @@ interrupted-navigation and reduced-motion regressions.
 Tests require installed browsers and fail if they are unavailable. Reads and tests retain the
 existing isolated databases and API doubles; the selector never uses the local application database.
 
+## Test runtime
+
+Measure changes to browser journeys, parameter sets and shared fixtures with the
+same selection on the same machine before and after. Substitute the affected files
+in these examples. Include callers of shared fixtures.
+
+```sh
+PYTEST_ADDOPTS="--durations=10" make check-change FILES="tests/test_ci_shard.py"
+npm --prefix ui test -- src/features/playback-library.test.tsx
+```
+
+Open the pytest log printed by `make check-change` to see the slowest setup,
+call and teardown phases. Compare total time as well as individual phases.
+Repeat noisy measurements with comparable caches. Keep the normal focused
+checks for all changed files.
+
+If a change slows the suite, look first for repeated setup, unnecessary waits
+and variants that a unit test can cover. Keep a regression check for each
+distinct failure. Report any remaining material increase with the measured
+times and the behaviour that requires it.
+
+For CI changes, compare equivalent hosted runs. Aim for **under 240 seconds**
+summed across browser cases and **under 60 seconds** from the first browser
+job starting to the last finishing, including setup. These are performance
+targets. The [browser case ceiling](#browser-budget) is enforced at collection.
+Use `Validate CI results` for the case total and ten slowest browser cases. Its pytest
+interval excludes initial provisioning, so use job timestamps for the full
+elapsed time. Check runner minutes as well when adding parallel jobs.
+
 ## Browser budget
 
 The fixture-based inventory counts 114 real browser cases, down from 149 before
@@ -70,12 +99,11 @@ reload, history and measured layout. See the mappings for [People](browser-peopl
 [Setup and playback](browser-playback.md). Four source cases use Chromium for
 form submission, empty results, redirection and session reuse.
 
-The `Validate CI results` job checks static, vulnerability and UI test outcomes, then joins each shard's inventory with its JUnit file. It rejects
-missing, repeated or skipped cases, reports the ten slowest browser cases and
-sums case seconds. Its elapsed interval spans the first to last browser pytest
-session. Use the job timestamps for provisioning and runner minutes. To check
-downloaded verification artifacts locally, keep each shard in its own directory
-and run `python3 scripts/browser_report.py path/to/artifacts`.
+The `Validate CI results` job checks static, vulnerability and UI test outcomes,
+then joins each shard's inventory with its JUnit file. It rejects missing,
+repeated or skipped cases. To reproduce the [timing report](#test-runtime)
+locally, keep each shard's downloaded verification artifacts in its own
+directory and run `python3 scripts/browser_report.py path/to/artifacts`.
 
 On 13 December the local run covered 1,342 backend and 136 browser cases
 across the initial runs and focused reruns. All 322 Vitest and 27 collection
