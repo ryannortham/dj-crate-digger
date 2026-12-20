@@ -580,6 +580,16 @@
   }
   #sheet-embed .duration {
     text-align: right;
+    &[aria-hidden="true"] {
+      opacity: 0;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      transition: opacity var(--motion-content) var(--ease-fade);
+      /* Cached metadata usually arrives before the old duration starts fading. */
+      &[aria-hidden="true"] {
+        transition-delay: var(--motion-fast);
+      }
+    }
   }
 
   #sheet-embed .audio-player {
@@ -587,18 +597,15 @@
   }
   #sheet-embed .transport [data-playback-toggle],
   #sheet-embed .playback-slider [data-slot="slider-range"],
-  #sheet-embed
-    .playback-slider:not([data-disabled])
-    [data-slot="slider-thumb"] {
+  #sheet-embed .playback-slider [data-slot="slider-thumb"],
+  #sheet-embed .playback-slider [data-slot="slider-track"] {
     background: var(--primary);
     transition: background-color var(--motion-palette) var(--ease-standard);
   }
   #sheet-embed .transport [data-playback-toggle] {
     color: var(--background);
   }
-  #sheet-embed
-    .playback-slider:not([data-disabled])
-    [data-slot="slider-thumb"] {
+  #sheet-embed .playback-slider [data-slot="slider-thumb"] {
     opacity: 1;
     width: var(--thumb-size);
     height: var(--thumb-size);
@@ -617,7 +624,7 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    #sheet-embed .playback-slider:not([data-disabled]) {
+    #sheet-embed .playback-slider {
       /* The waves follow the sleeve even with a fixed app accent. */
       --wave-colour: var(--sleeve-accent, var(--foreground));
       [data-slot="slider-track"] {

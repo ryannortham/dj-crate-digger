@@ -404,8 +404,23 @@ def check_player_gestures(page, player, details):
             window.releaseTime = slide?.startTime;
         }, {once:true});
     }""")
-    opacity = drag_back()
+    # Hold the new audio before metadata. Even a cached switch can otherwise
+    # hide the playhead and both clocks for a single frame.
+    seek = player.locator(".playback-slider").element_handle()
+    pending_audio = []
+    page.route("**/api/tracks/1/playback", lambda route: pending_audio.append(route), times=1)
+    with page.expect_request("**/api/tracks/1/playback"):
+        opacity = drag_back()
     check_outgoing(held_image)
+    assert seek.evaluate("""rail => {
+        const thumb = rail.querySelector('[data-slot="slider-thumb"]');
+        const progress = rail.closest('.playback-progress');
+        return rail.isConnected && rail.hasAttribute('data-disabled') &&
+            getComputedStyle(thumb).opacity === '1' && thumb.ariaValueNow === '0' &&
+            progress.querySelector('.elapsed').textContent === '0:00' &&
+            progress.querySelector('.duration').ariaHidden === 'true';
+    }""")
+    pending_audio.pop().fallback()
     times = player.evaluate("""root => {
         const slides = root.getAnimations({subtree:true})
             .filter(a => ['cover-in', 'cover-out', 'track-crossfade'].includes(a.id));
@@ -413,6 +428,7 @@ def check_player_gestures(page, player, details):
     }""")
     assert len(times) == 5 and None not in times and max(times) - min(times) < 0.01, times
     check_slide(1, -1, opacity)
+    assert seek.evaluate("rail => rail.isConnected && !rail.hasAttribute('data-disabled')")
     expect(previous).to_be_disabled()
     player.get_by_role("button", name="Next track").tap()
     # Reverse while the outgoing title is half visible and the next is still hidden.

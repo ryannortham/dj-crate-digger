@@ -16,6 +16,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1005,6 +1006,7 @@ const stamp = (value: number) =>
   `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
 
 function PlaybackSlider({
+  trackId,
   label,
   value,
   max,
@@ -1014,6 +1016,7 @@ function PlaybackSlider({
   onValueChange,
   commitOnRelease = false,
 }: {
+  trackId?: number;
   label: string;
   value: number;
   max: number;
@@ -1026,6 +1029,17 @@ function PlaybackSlider({
   const [drag, setDrag] = useState<number | null>(null);
   const position = drag ?? value;
   const [preview, setPreview] = useState<number | null>(null);
+  const capture = useRef<{ target: Element; pointerId: number } | null>(null);
+  // Keep the rail mounted between tracks, but never commit an old scrub
+  // against the new recording if the listener releases after a skip.
+  useLayoutEffect(() => {
+    const pointer = capture.current;
+    if (pointer?.target.hasPointerCapture(pointer.pointerId))
+      pointer.target.releasePointerCapture(pointer.pointerId);
+    capture.current = null;
+    setDrag(null);
+    setPreview(null);
+  }, [trackId]);
   return (
     <div className="playback-seek">
       <Slider
@@ -1043,6 +1057,12 @@ function PlaybackSlider({
             "--seek-position": Math.min(1, position / max),
           } as React.CSSProperties
         }
+        onPointerDown={(event) => {
+          if (disabled) return event.preventDefault();
+          const { target, pointerId } = event;
+          if (target instanceof Element)
+            capture.current = { target, pointerId };
+        }}
         onPointerMove={(event) => {
           if (disabled || event.pointerType === "touch") return;
           const bar = event.currentTarget.getBoundingClientRect();
@@ -1055,7 +1075,10 @@ function PlaybackSlider({
           setPreview(null);
           setDrag(null);
         }}
-        onLostPointerCapture={() => setDrag(null)}
+        onLostPointerCapture={() => {
+          capture.current = null;
+          setDrag(null);
+        }}
         onValueChange={([next]) => {
           if (commitOnRelease) setDrag(next);
           else onValueChange(next);
@@ -1140,6 +1163,14 @@ export function PlaybackControls({
   const { preview } = usePlayerLink(library.playbackTrack);
   if (!playback) throw new Error("Playback controls require PlaybackProvider");
   const state = playback.state;
+  const duration = state.syncedId === playback.trackId ? state.duration : 0;
+  const time = duration ? state.time : 0;
+  // Fade the old duration while the new metadata arrives. Only the live
+  // duration can enable seeking or supply an accessible value.
+  const [lastDuration, setLastDuration] = useState(0);
+  if (nowPlaying && duration && duration !== lastDuration)
+    setLastDuration(duration);
+  const displayDuration = duration || lastDuration;
   return (
     <section
       className="audio-player"
@@ -1166,21 +1197,24 @@ export function PlaybackControls({
       />
       <div className="playback-progress flex items-center gap-3">
         <span className="elapsed text-xs tabular-nums text-muted-foreground">
-          {state.duration > 0 ? stamp(state.time) : null}
+          {displayDuration ? stamp(time) : null}
         </span>
         <PlaybackSlider
-          key={playback.trackId}
+          trackId={playback.trackId}
           label="Playback position"
           commitOnRelease
-          value={state.duration > 0 ? state.time : 0}
-          max={state.duration || 1}
+          value={time}
+          max={duration || 1}
           step={0.1}
-          disabled={!state.duration}
+          disabled={!duration}
           formatValue={stamp}
           onValueChange={playback.seek}
         />
-        <span className="duration text-xs tabular-nums text-muted-foreground">
-          {state.duration > 0 ? stamp(state.duration) : null}
+        <span
+          className="duration text-xs tabular-nums text-muted-foreground"
+          aria-hidden={!duration}
+        >
+          {displayDuration ? stamp(displayDuration) : null}
         </span>
       </div>
     </section>
