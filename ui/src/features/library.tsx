@@ -752,24 +752,14 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
   );
   function queueContinuation() {
     if (!playbackSelection) return;
-    const low = needsRefill(playbackTracks, playbackSelection);
-    if (
-      playbackScope &&
-      (playbackScope === newScope || hasNextPage(query.data))
-    ) {
-      const { hasMore, loading, error } = listState();
-      const more = hasMore && !error;
-      return {
-        scope: playbackScope,
-        more,
-        load: low && more && !loading ? load : undefined,
-      };
-    }
-    // Exhaust the original source first. Preserve its order, then use the
-    // same unfiltered pages as Listen → New, even with the library closed.
-    if (!playbackSelection.backfill) {
+    const backfill = playbackSelection.backfill;
+    const origin = backfill?.scope ?? playbackScope ?? newScope;
+    // Exhaust the original list first. A queue opened from another screen
+    // continues from the top of unfiltered Listen → New.
+    const originalList =
+      playbackScope && (playbackScope === newScope || hasNextPage(query.data));
+    if (!backfill && !originalList) {
       // Keep the same cursor if the last source page arrives after audio ends.
-      const origin = playbackScope ?? newScope;
       const start = () =>
         setPlaybackSelection((current) =>
           current !== playbackSelection
@@ -785,27 +775,42 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
                 },
               },
         );
-      return { scope: origin, more: true, load: low ? start : undefined };
+      return {
+        scope: origin,
+        more: true,
+        loading: false,
+        failed: false,
+        loadMore: start,
+      };
     }
-    return continueFromNew(playbackSelection.backfill.scope, low);
-  }
-  function continueFromNew(origin: string, low: boolean) {
-    const pending =
-      recommendations.isFetching ||
-      (append.scope === newScope && append.loading);
+    const source = backfill ? recommendations : query;
+    const pageScope = backfill ? newScope : origin;
+    const loading =
+      source.isFetching || (append.scope === pageScope && append.loading);
     const failed =
-      recommendations.isError || (append.scope === newScope && append.error);
-    const more = !failed && (pending || hasNextPage(recommendations.data));
+      source.isError || (append.scope === pageScope && !!append.error);
     return {
       scope: origin,
-      more,
-      load:
-        low && more && !pending
-          ? () => appendPage(newScope, "queue", "", null)
-          : undefined,
+      more: !failed && (loading || hasNextPage(source.data)),
+      loading,
+      failed,
+      loadMore: () => {
+        if (source.isError) return source.refetch();
+        return backfill ? appendPage(newScope, "queue", "", null) : load(true);
+      },
     };
   }
   function playbackState() {
+    const page = queueContinuation();
+    // Scrolling can request any remaining page. Unattended playback only
+    // needs to fetch when there are fewer than ten playable tracks ahead.
+    const refill =
+      page?.more &&
+      !page.loading &&
+      playbackSelection &&
+      needsRefill(playbackTracks, playbackSelection)
+        ? page.loadMore
+        : undefined;
     const detailLinks =
       playbackDetail.data?.links ?? playbackDetail.data?.facts?.links;
     return {
@@ -826,7 +831,7 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
       playbackTracks,
       reorderPlayback,
       playFromQueue,
-      continuation: queueContinuation(),
+      continuation: page && { ...page, refill },
       playbackScope,
       playbackIncludesReviewed: playbackSelection?.includeReviewed ?? false,
     };

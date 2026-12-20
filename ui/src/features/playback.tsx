@@ -865,7 +865,7 @@ export function PlaybackProvider({
         return;
       }
     }
-    if (waiting || playback.state.playing) void continuation?.load?.(true);
+    if (waiting || playback.state.playing) void continuation?.refill?.();
   }, [
     waiting,
     cursor,

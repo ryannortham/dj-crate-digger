@@ -7,6 +7,9 @@ import {
 } from "react";
 import { milliseconds } from "@/components/card-entrance";
 import { MobilePanel } from "@/components/screen";
+import { ListLoading } from "@/components/shared";
+import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
+import type { LibraryState } from "./library";
 import { QueueSort } from "./queue-sort";
 import { MobileListRow } from "@/components/mobile-list-row";
 import { Cover } from "@/components/artwork";
@@ -29,13 +32,50 @@ import {
 type QueueProps = {
   tracks: Track[];
   includeReviewed?: boolean;
-  continuation?: { more: boolean; load?: (more: boolean) => void };
+  continuation?: LibraryState["continuation"];
   current: Track;
   onSelect?: (track: Track) => void;
   onReorder?: (fromId: number, toId: number) => void;
 };
 
 type QueueFrame = { id: number; top: number; bottom: number };
+
+function QueueFooter({
+  page,
+}: {
+  page: NonNullable<QueueProps["continuation"]>;
+}) {
+  const sentinel = useRef<HTMLDivElement>(null);
+  const { refill } = page;
+  useEffect(() => {
+    // Opening the queue should refill it even while playback is paused.
+    void refill?.();
+  }, [refill]);
+  useInfiniteScroll(sentinel, {
+    scope: page.scope,
+    enabled: !refill,
+    hasNextPage: page.more,
+    isFetching: page.loading,
+    waitForScroll: true,
+    onLoad: page.loadMore,
+  });
+  return (
+    <>
+      <div ref={sentinel} className="h-px" aria-hidden="true" />
+      {page.loading ? (
+        <ListLoading label="Loading more tracks" />
+      ) : page.failed ? (
+        <Button
+          variant="outline"
+          className="w-full"
+          onClick={() => void page.loadMore()}
+        >
+          Retry loading tracks
+        </Button>
+      ) : null}
+    </>
+  );
+}
 
 function promoteTrack(
   content: HTMLElement,
@@ -95,11 +135,6 @@ export function QueueList({
   const viewport = useRef<HTMLDivElement>(null);
   const previousTrack = useRef(current.track_id);
   const pending = useRef<QueueFrame | null>(null);
-  const load = continuation?.load;
-  useEffect(() => {
-    // Opening the queue should refill it even while playback is paused.
-    void load?.(true);
-  }, [load]);
   useLayoutEffect(() => {
     // Only restore a browsing position when Back returns to the same song.
     const saved =
@@ -180,7 +215,11 @@ export function QueueList({
     );
   };
   return (
-    <div className="play-queue-scroll" ref={viewport}>
+    <div
+      className="play-queue-scroll"
+      data-infinite-scroll-root=""
+      ref={viewport}
+    >
       <TrackTransition trackId={current.track_id} animateChange={animateChange}>
         <div>
           <h3>Now playing</h3>
@@ -191,28 +230,31 @@ export function QueueList({
             Next up{" "}
             <span className="text-muted-foreground">· {upcoming.length}</span>
           </h3>
-          {upcoming.length ? (
-            <MobilePanel variant="list">
-              {onReorder && upcoming.length > 1 ? (
-                <QueueSort
-                  key={current.track_id}
-                  tracks={upcoming}
-                  row={row}
-                  onReorder={onReorder}
-                />
-              ) : (
-                upcoming.map((track) => row(track))
-              )}
-            </MobilePanel>
-          ) : (
-            <p className="px-2 text-sm text-muted-foreground">
-              {continuation?.more
-                ? "Loading more tracks…"
-                : "You’ve reached the end of this queue."}
-            </p>
-          )}
+          <div>
+            {upcoming.length ? (
+              <MobilePanel variant="list">
+                {onReorder && upcoming.length > 1 ? (
+                  <QueueSort
+                    key={current.track_id}
+                    tracks={upcoming}
+                    row={row}
+                    onReorder={onReorder}
+                  />
+                ) : (
+                  upcoming.map((track) => row(track))
+                )}
+              </MobilePanel>
+            ) : !continuation?.more && !continuation?.failed ? (
+              <p className="px-2 text-sm text-muted-foreground">
+                You’ve reached the end of this queue.
+              </p>
+            ) : null}
+          </div>
         </div>
       </TrackTransition>
+      {continuation && (
+        <QueueFooter key={current.track_id} page={continuation} />
+      )}
     </div>
   );
 }

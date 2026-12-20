@@ -804,8 +804,9 @@ handle, press Space, use the arrow keys and press Space again to drop. Escape ca
 Choosing a song moves it to **Now playing** and skips the songs above it. Previous
 still returns to tracks you played. These changes apply to the current playback session.
 
-With fewer than ten playable tracks ahead, the player loads more from the original
-list first. When that list runs out, it continues from the top of **Listen → New**,
+Scroll down **Next up** to load more tracks, even while paused. The player also
+loads more automatically when fewer than ten playable tracks remain. It finishes
+the original list first, then continues from the top of **Listen → New**,
 skipping duplicates, reviewed songs and tracks without audio. Playback stops when
 there are no more eligible tracks.
 

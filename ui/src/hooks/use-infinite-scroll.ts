@@ -1,5 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 
+const scrollRoot = "main, [data-infinite-scroll-root]";
+
 /** Observe a list's sentinel while its next page is safe to request. */
 export function useInfiniteScroll(
   sentinel: RefObject<HTMLElement | null>,
@@ -34,7 +36,7 @@ export function useInfiniteScroll(
   useEffect(() => {
     if (!enabled || !hasNextPage || !waitForScroll || scrolled) return;
     const element = sentinel.current;
-    const root = (rootRef ? rootRef.current : element)?.closest("main");
+    const root = (rootRef ? rootRef.current : element)?.closest(scrollRoot);
     if (!root || root.scrollTop > 0) return;
     const onScroll = () => {
       if (root.scrollTop > 0) setScrolledScope(currentScope);
@@ -54,7 +56,7 @@ export function useInfiniteScroll(
   useEffect(() => {
     const element = sentinel.current;
     if (!enabled || !hasNextPage || isFetching || isError || !element) return;
-    const root = (rootRef ? rootRef.current : element)?.closest("main");
+    const root = (rootRef ? rootRef.current : element)?.closest(scrollRoot);
     const activeMargin =
       waitForScroll && !scrolled && (root?.scrollTop ?? 0) === 0
         ? "0px"

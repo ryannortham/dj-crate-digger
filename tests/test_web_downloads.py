@@ -383,15 +383,23 @@ def test_phone_headers_share_segmented_tabs(download_page):
 
 def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     page, _, _ = download_page
-    page.set_viewport_size({"width": 390, "height": 900})
+    page.set_viewport_size({"width": 390, "height": 700})
     tracks = [item(i) | {"verdict": "up", "review": "up"} for i in range(1, 5)]
     items = tracks
     page.route("**/api/downloads?*", lambda route: route.fulfill(json={"items": items, "total": 4}))
-    new = [item(3), item(5) | {"links": []}, item(6), item(7)]
-    page.route(
-        "**/api/queue?*", lambda route: route.fulfill(json={"items": new, "total": len(new)})
-    )
-    for track in [*tracks, *new[2:]]:
+    new = [item(3), item(5) | {"links": []}, *[item(i) for i in range(6, 48)]]
+    requests = []
+
+    def new_page(route):
+        params = parse_qs(urlsplit(route.request.url).query)
+        offset, limit = int(params["offset"][0]), int(params["limit"][0])
+        requests.append((offset, limit))
+        route.fulfill(
+            json={"items": new[offset : offset + limit], "total": len(new), "order_key": "fixed"}
+        )
+
+    page.route("**/api/queue?*", new_page)
+    for track in [*tracks, *new[2:4]]:
         page.route(
             f"**/api/tracks/{track['track_id']}",
             lambda route, request, track=track: route.fulfill(json=track),
@@ -404,12 +412,27 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     expect(player.locator("#playing strong")).to_have_text("Discovery 2")
     player.get_by_role("button", name="Play queue", exact=True).click()
     drawer = page.get_by_role("main", name="Play queue", exact=True)
-    expect(drawer.locator(".play-queue-track")).to_have_count(5)
+    rows = drawer.locator(".play-queue-track")
+    expect(rows).to_have_count(13)
     expect(drawer.locator(".play-queue-track").nth(1)).to_contain_text("Discovery 3")
     expect(drawer.locator(".play-queue-track").nth(2)).to_contain_text("Discovery 4")
     expect(drawer.locator(".play-queue-track").nth(3)).to_contain_text("Discovery 6")
     expect(drawer.locator(".play-queue-track").nth(4)).to_contain_text("Discovery 7")
     expect(drawer.get_by_role("button", name="Discovery 1 Producer", exact=True)).to_have_count(0)
+    # Scroll the queue itself while paused, with more than ten playable songs ahead.
+    page.locator(".mobile-mini").get_by_role("button", name="Pause", exact=True).click()
+    viewport = drawer.locator(".play-queue-scroll")
+    for count in (38, 45):
+        position = viewport.evaluate(
+            "el => { el.scrollTop = el.scrollHeight; return el.scrollTop }"
+        )
+        assert position > 0
+        expect(rows).to_have_count(count)
+        expect(viewport).to_have_js_property("scrollTop", position)
+    expect(rows.last).to_contain_text("Discovery 47")
+    expect(rows.first).to_contain_text("Discovery 2")
+    assert page.locator("audio").evaluate("el => el.paused")
+    assert requests == [(0, 12), (12, 25), (37, 25)]
     drawer.get_by_role("button", name="Discovery 3 Producer", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 3")
     page.wait_for_function("() => document.querySelector('audio').currentTime > 0")

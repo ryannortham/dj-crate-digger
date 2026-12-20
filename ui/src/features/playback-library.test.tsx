@@ -66,14 +66,14 @@ it("refills below ten playable tracks, preserving a jump and manual order across
   vi.stubGlobal("fetch", fetch);
   const { result } = library("queue");
   act(() => result.current.actions.playTrack(1));
-  expect(result.current.continuation?.load).toBeUndefined();
+  expect(result.current.continuation?.refill).toBeUndefined();
   act(() => result.current.actions.advancePlayback());
-  expect(result.current.continuation?.load).toBeDefined();
+  expect(result.current.continuation?.refill).toBeDefined();
   act(() => result.current.reorderPlayback(12, 8));
   act(() => result.current.actions.playFromQueue(listing[11]));
   expect(result.current.actions.nextTrack?.track_id).toBe(8);
-  await act(async () => {
-    await result.current.continuation?.load?.(true);
+  act(() => {
+    void result.current.continuation?.refill?.();
   });
   await waitFor(() =>
     expect(result.current.playbackTracks.at(-1)?.track_id).toBe(14),
@@ -86,6 +86,70 @@ it("refills below ten playable tracks, preserving a jump and manual order across
   act(() => result.current.actions.selectPlaybackTrack(listing[1]));
   expect(result.current.actions.nextTrack?.track_id).toBe(12);
   expect(result.current.tracks).toHaveLength(14);
+});
+
+it("pages ahead through Reviewed and New without advancing or losing a manual order", async () => {
+  const reviewed = Array.from({ length: 15 }, (_, i) => ({
+    ...tracks[0],
+    track_id: i + 1,
+    verdict: "up" as const,
+  }));
+  queryClient.setQueryData(["library", "reviewed"], {
+    items: reviewed,
+    total: 16,
+    scanned: 15,
+    exhausted: false,
+  });
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", (url: string) => {
+    if (url.startsWith("/api/tracks/reviewed?")) {
+      requests.push(url);
+      return Promise.resolve(
+        requests.length === 1
+          ? Response.json({}, { status: 503 })
+          : Response.json({
+              items: [{ ...reviewed[0], track_id: 16 }],
+              total: 16,
+            }),
+      );
+    }
+    if (url.startsWith("/api/queue?")) {
+      requests.push(url);
+      return Promise.resolve(
+        Response.json({
+          items: [tracks[1], { ...tracks[0], track_id: 17 }],
+          total: 2,
+        }),
+      );
+    }
+    return new Promise<Response>(() => {});
+  });
+  const { result } = library("reviewed");
+  act(() => result.current.actions.playTrack(1));
+  act(() => result.current.reorderPlayback(15, 2));
+  const scroll = () =>
+    act(() => {
+      expect(result.current.continuation?.refill).toBeUndefined();
+      void result.current.continuation?.loadMore();
+    });
+  scroll();
+  await waitFor(() => expect(result.current.continuation?.failed).toBe(true));
+  expect(result.current.playbackTracks).toHaveLength(15);
+  scroll();
+  await waitFor(() => expect(result.current.playbackTracks).toHaveLength(16));
+  scroll();
+  await waitFor(() => expect(result.current.playbackTracks).toHaveLength(17));
+  expect(requests).toEqual([
+    "/api/tracks/reviewed?limit=25&offset=15",
+    "/api/tracks/reviewed?limit=25&offset=15",
+    "/api/queue?limit=12&offset=0",
+  ]);
+  expect(result.current.playbackTrack?.track_id).toBe(1);
+  expect(result.current.actions.nextTrack?.track_id).toBe(15);
+  expect(
+    result.current.playbackTracks.slice(-2).map((t) => t.track_id),
+  ).toEqual([16, 17]);
+  expect(result.current.continuation?.more).toBe(false);
 });
 
 it.each(["reviewed", "downloads", "artist"] as const)(
@@ -126,7 +190,7 @@ it.each(["reviewed", "downloads", "artist"] as const)(
       else result.current.actions.playHistory(original[0], original);
     });
     act(() => {
-      void result.current.continuation?.load?.(true);
+      void result.current.continuation?.refill?.();
     });
     const order = () =>
       result.current.playbackTracks.map((track) => track.track_id);
