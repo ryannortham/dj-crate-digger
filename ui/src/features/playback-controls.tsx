@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Volume, Volume1, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -157,13 +157,11 @@ export function PlaybackTransport({
   title,
   preview,
   nowPlaying,
-  trailing,
 }: {
   playback: PlaybackState;
   title?: string;
   preview: boolean;
   nowPlaying?: boolean;
-  trailing?: ReactNode;
 }) {
   const steps = useTrackSteps();
   const state = playback.state;
@@ -197,7 +195,6 @@ export function PlaybackTransport({
         previous={steps.previous}
         next={steps.next}
         play={playback.available ? () => void playback.play() : undefined}
-        trailing={trailing}
       />
       <div className="playback-progress flex items-center gap-3">
         <span className="elapsed text-xs tabular-nums text-muted-foreground">

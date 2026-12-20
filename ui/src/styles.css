@@ -2302,21 +2302,6 @@ main:has(#workspace[data-view="dig"]) {
   align-items: center;
   gap: 18px;
 }
-/* Reserve matching space at both ends so an optional action never shifts Play. */
-.transport-row {
-  display: grid;
-  grid-template-columns:
-    minmax(var(--touch-target), 1fr) minmax(0, 15rem)
-    minmax(var(--touch-target), 1fr);
-  align-items: center;
-  column-gap: 4px;
-}
-.transport-row > .transport {
-  grid-column: 2;
-  flex-wrap: nowrap;
-  justify-content: space-between;
-  gap: 0;
-}
 .player-identity {
   display: flex;
   align-items: center;

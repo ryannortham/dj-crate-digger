@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { LoaderCircle, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -45,7 +44,6 @@ export function Transport({
   previous,
   play,
   next,
-  trailing,
 }: {
   loading: boolean;
   showSpinner?: boolean;
@@ -55,9 +53,8 @@ export function Transport({
   previous?: () => void;
   play?: () => void;
   next?: () => void;
-  trailing?: ReactNode;
 }) {
-  const controls = (
+  return (
     <div className="transport flex flex-wrap items-center justify-center gap-2">
       <Button
         variant="ghost"
@@ -99,13 +96,6 @@ export function Transport({
       >
         <SkipForward />
       </Button>
-    </div>
-  );
-  if (!trailing) return controls;
-  return (
-    <div className="transport-row">
-      {controls}
-      {trailing}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { PhoneQueueButton } from "./play-queue";
 import { usePlaybackQueue, type PlaybackSelection } from "./playback-queue";
 import {
   hasNextPage,
@@ -1076,7 +1077,14 @@ export function TrackHeading({
         data-track-motion={onPlayingTrack ? "metadata" : undefined}
       >
         {renderProviderLinks()}
-        {identity}
+        {onPlayingTrack ? (
+          <div className="playing-title">
+            {identity}
+            <PhoneQueueButton />
+          </div>
+        ) : (
+          identity
+        )}
         {genre}
       </div>
     </div>

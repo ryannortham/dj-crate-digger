@@ -5,7 +5,7 @@ import {
 } from "./playback-engine";
 import { flushSync } from "react-dom";
 import { canPlay, providerLabel } from "@/lib/providers";
-import { PlayQueue, QueueList, PhoneQueueButton } from "./play-queue";
+import { PlayQueue, QueueList } from "./play-queue";
 import { useErrorToast } from "@/components/error-toast";
 import { useVisibleGenre } from "@/lib/visible-genres";
 import { ArtistLinks } from "@/components/artist-links";
@@ -979,13 +979,11 @@ export function PlaybackProvider({
 type PlaybackControlsProps = {
   library: LibraryState;
   nowPlaying?: boolean;
-  trailing?: ReactNode;
 };
 
 export function PlaybackControls({
   library,
   nowPlaying,
-  trailing,
 }: PlaybackControlsProps) {
   const playback = useContext(PlaybackContext);
   const { preview } = usePlayerLink(library.playbackTrack);
@@ -996,7 +994,6 @@ export function PlaybackControls({
       title={library.playbackTrack?.title}
       preview={preview}
       nowPlaying={nowPlaying}
-      trailing={trailing}
     />
   );
 }
@@ -1162,12 +1159,10 @@ export function usePlaybackActions(library: LibraryState) {
 }
 
 function TransportControls(props: PlaybackControlsProps) {
-  const { library, trailing } = props;
+  const { library } = props;
   return library.playbackTrack && isPlayable(library.playbackTrack) ? (
     <PlaybackControls {...props} />
-  ) : (
-    trailing
-  );
+  ) : null;
 }
 
 export function MiniPlayback({
@@ -1276,11 +1271,7 @@ export function Player({
   );
   const renderPlayback = () => (
     <div className="player-centre" id="compact-playback">
-      <TransportControls
-        library={library}
-        nowPlaying
-        trailing={!desktop && <PhoneQueueButton />}
-      />
+      <TransportControls library={library} nowPlaying />
       {!track.links?.length && (
         <span
           id="player-link"
