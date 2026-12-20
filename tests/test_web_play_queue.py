@@ -696,11 +696,14 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
         expect(queue).to_have_text("")
         queue_box = queue.bounding_box()
         assert min(queue_box["width"], queue_box["height"]) >= 44
-        title = player.locator("#playing h2").bounding_box()
-        artist = player.locator("#playing p").bounding_box()
-        assert queue_box["x"] >= max(box["x"] + box["width"] for box in (title, artist))
-        centre = (title["y"] + artist["y"] + artist["height"]) / 2
-        assert abs(queue_box["y"] + queue_box["height"] / 2 - centre) < 1
+        heading = player.locator("#playing").bounding_box()
+        provider = player.locator("#playing #player-link a").bounding_box()
+        assert abs(provider["x"] - heading["x"]) < 1
+        assert abs(queue_box["x"] + queue_box["width"] - heading["x"] - heading["width"]) < 1
+        assert (
+            abs(queue_box["y"] + queue_box["height"] / 2 - provider["y"] - provider["height"] / 2)
+            < 1
+        )
         assert audio.evaluate("node => node === document.querySelector('audio') && node.paused")
     check_player_gestures(page, player, details)
     page.get_by_role("button", name="Play queue", exact=True).tap()

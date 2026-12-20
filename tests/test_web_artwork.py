@@ -181,9 +181,7 @@ def _check_artwork_bounds(page, width, url, sets):
         details.click(trial=True)
         assert details.bounding_box()["height"] >= 44
         page.locator(".mini-identity").click()
-        genre = page.locator("#detail-heading [data-genre-tag]")
-        expect(genre).to_have_text("House")
-        expect(genre).to_have_attribute("data-variant", "secondary")
+        expect(page.locator("#playing [data-genre-tag]")).to_have_count(0)
         cover = page.locator("#sheet-detail .hero-cover")
         expect(cover).to_have_attribute("data-artwork", "ready")
         backdrop = page.locator(".now-playing-sheet .player-backdrop")
@@ -232,7 +230,9 @@ def _check_artwork_bounds(page, width, url, sets):
         expect(page.locator(".mobile-mini")).to_have_count(0)
         expect(page.locator("#detail-content")).to_be_in_viewport()
         expect(page.locator("#detail-heading")).to_have_attribute("data-docked", "true")
-        expect(page.locator(".detail-summary [data-genre-tag]")).to_have_text("House")
+        genre = page.locator(".detail-summary [data-genre-tag]")
+        expect(genre).to_have_text("House")
+        expect(genre).to_have_attribute("data-variant", "secondary")
         assert cover.bounding_box()["width"] < bounds["width"]
         related = page.get_by_role("button", name="Sets · 4")
         expect(related).to_contain_text("Sets · 4")

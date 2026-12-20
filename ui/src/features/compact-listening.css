@@ -384,24 +384,11 @@
   #sheet-detail .detail-identity {
     grid-area: 2 / 1;
     padding: 0;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 4px;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   #sheet-detail .detail-heading:has(> [data-artwork="missing"]) {
     gap: 0;
-  }
-
-  .playing-title {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 8px;
-  }
-  #sheet-detail .playing-title p {
-    margin: 0;
   }
 
   #sheet-detail .genre-action {
@@ -426,6 +413,7 @@
     background: var(--secondary-hover);
   }
   #sheet-detail .detail-identity p {
+    margin: 0;
     font-size: var(--section-title);
   }
   #sheet-detail .detail-identity h2,
@@ -438,24 +426,12 @@
   }
 
   #sheet-detail .detail-providers {
-    grid-area: 2 / 2;
     margin: 0;
     min-height: 0;
     flex-wrap: wrap;
-    justify-content: end;
   }
-
-  #sheet-detail .detail-identity .detail-providers {
-    max-width: min(55vw, 220px);
-  }
-  #sheet-detail .detail-identity .detail-providers nav {
+  #sheet-detail .detail-providers nav {
     gap: 0;
-  }
-
-  #sheet-detail .detail-identity > .track-primary-genre {
-    grid-area: 2 / 1;
-    justify-self: start;
-    text-align: left;
   }
 
   [data-player-page] #detail-content {
@@ -505,7 +481,7 @@
     flex-wrap: nowrap;
   }
   #sheet-embed .player-queue-action {
-    grid-area: 1 / 2 / 3;
+    margin-inline-start: auto;
     width: var(--touch-target);
     height: var(--touch-target);
   }
@@ -1027,9 +1003,6 @@
   }
   #sheet-detail .detail-summary .detail-providers {
     margin-left: auto;
-  }
-  .detail-summary .detail-providers nav {
-    gap: 0;
   }
   .detail-summary [data-provider-icon] {
     width: 20px;

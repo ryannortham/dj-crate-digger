@@ -1024,6 +1024,7 @@ export function TrackHeading({
       <DownloadShortcut
         track={{ ...track, review: detail?.review ?? track.review }}
       />
+      {onPlayingTrack && <PhoneQueueButton />}
       {children}
     </div>
   );
@@ -1076,16 +1077,9 @@ export function TrackHeading({
         id={onPlayingTrack ? "playing" : undefined}
         data-track-motion={onPlayingTrack ? "metadata" : undefined}
       >
-        {renderProviderLinks()}
-        {onPlayingTrack ? (
-          <div className="playing-title">
-            {identity}
-            <PhoneQueueButton />
-          </div>
-        ) : (
-          identity
-        )}
-        {genre}
+        {!onPlayingTrack && renderProviderLinks()}
+        {identity}
+        {onPlayingTrack ? renderProviderLinks() : genre}
       </div>
     </div>
   );
