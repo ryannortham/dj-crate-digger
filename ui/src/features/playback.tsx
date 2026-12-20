@@ -211,6 +211,7 @@ function usePlayback(
     time: 0,
     duration: 0,
     loading: false as false | "play" | "prepare",
+    showSpinner: false,
     message: "",
   });
   const cached = useNextPlayback(
@@ -287,17 +288,18 @@ function usePlayback(
           element.currentTime - (session.current?.timeline?.start ?? 0),
         );
       const version = ++generation.current;
+      const entry =
+        seekTime === undefined ? undefined : cached.current.get(retry.id);
+      const reuse = entry?.warm ? entry : undefined;
       setState((state) => ({
         ...state,
         loading: resume ? "play" : "prepare",
+        showSpinner: !reuse,
         message: "",
       }));
       fallback.current = null;
       // Evicted MediaSource frames can be rebuilt from the encoded replay
       // buffer. Only a decoder failure should bypass that same input.
-      const entry =
-        seekTime === undefined ? undefined : cached.current.get(retry.id);
-      const reuse = entry?.warm ? entry : undefined;
       if (!reuse) cached.current.discard(retry.id);
       session.current?.destroy();
       session.current = null;
@@ -352,13 +354,21 @@ function usePlayback(
       }
       const version = ++generation.current;
       beginTiming(id, automaticFallback, prepareOnly);
+      let spinner: number | undefined;
       async function prepareSource(element: HTMLAudioElement, id: number) {
         element.preload = restore.current?.trackId === id ? "metadata" : "none";
         setState((state) => ({
           ...state,
           loading: prepareOnly ? "prepare" : "play",
+          showSpinner: false,
           message: "",
         }));
+        // Block duplicate starts immediately. Give the cache lookup time to
+        // resolve before replacing the current transport icon.
+        spinner = window.setTimeout(() => {
+          if (version === generation.current)
+            setState((state) => ({ ...state, showSpinner: true }));
+        }, 150);
         preparing.current?.abort();
         const controller = new AbortController();
         preparing.current = controller;
@@ -370,6 +380,8 @@ function usePlayback(
           controller.signal,
         );
         if (version !== generation.current) return;
+        // A replay can still be waiting for its first network bytes.
+        if (entry.warm?.blob || entry.warm?.hls) window.clearTimeout(spinner);
         timing.current?.resolved(source);
         const description = describePlayback(result, sources, id);
         setSource(description);
@@ -421,6 +433,7 @@ function usePlayback(
         }
         reportPlaybackError(error);
       } finally {
+        window.clearTimeout(spinner);
         if (version === generation.current)
           setState((state) => ({ ...state, loading: false }));
       }
@@ -518,6 +531,7 @@ function usePlayback(
         time: 0,
         duration: 0,
         loading: false,
+        showSpinner: false,
         message: "",
       });
     }
@@ -1143,7 +1157,8 @@ export function PlaybackControls({
         nowPlaying={nowPlaying}
         preview={preview}
         loading={state.loading}
-        playing={state.playing}
+        showSpinner={state.loading && state.showSpinner}
+        playing={playback.animating}
         previous={steps.previous}
         next={steps.next}
         play={playback.available ? () => void playback.play() : undefined}

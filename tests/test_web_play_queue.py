@@ -270,22 +270,26 @@ def check_player_gestures(page, player, details):
             x,
         )
 
-    def check_slide(track, direction, opacity=1):
+    def check_slide(track, direction, opacity=1, *, interrupt=False):
         expect(player.locator("#playing strong")).to_have_text(f"Discovery {track}")
         assert player.evaluate(
-            """(root, [direction, opacity]) => {
+            """(root, [direction, opacity, interrupt]) => {
             const animations = root.getAnimations({subtree: true});
             const slide = id => animations.find(a => a.id === id);
             const offset = (id, index) =>
                 new DOMMatrix(slide(id).effect.getKeyframes()[index].transform).m41;
             const fades = animations.filter(a => a.id === 'track-crossfade');
             const fadesInPlace = (target, from, to) => {
-                const effect = fades.find(a => a.effect.target === target)?.effect;
-                if (!effect) return false;
+                const fade = fades.find(a => a.effect.target === target);
+                if (!fade) return false;
+                const effect = fade.effect;
                 const {duration, delay} = effect.getTiming();
                 const frames = effect.getKeyframes();
-                const exit = 2500 * opacity;
-                return Math.abs(duration - (to ? 5000 : exit)) < 0.01 &&
+                const exit = 5000 * opacity;
+                fade.pause();
+                fade.currentTime = delay + duration / 2;
+                return Math.abs(+getComputedStyle(target).opacity - (from + to) / 2) < 0.01 &&
+                    Math.abs(duration - (to ? 10000 - exit : exit)) < 0.01 &&
                     Math.abs(delay - (to ? exit : 0)) < 0.01 &&
                     frames.every(frame => !frame.transform && !frame.translate) &&
                     Math.abs(+frames[0].opacity - from) < 0.001 && +frames.at(-1).opacity === to;
@@ -295,12 +299,18 @@ def check_player_gestures(page, player, details):
                 direction * offset('cover-out', 1) < 0 &&
                 fadesInPlace(root.querySelector('#playing'), 0, 1) &&
                 fadesInPlace(root.querySelector('.track-transition-snapshot .detail-identity'), opacity, 0);
-            slide('cover-in').finish();
+            if (interrupt) {
+                for (const a of [slide('cover-in'), slide('cover-out'), ...fades]) {
+                    a.pause();
+                    a.currentTime = 2500;
+                }
+            } else slide('cover-in').finish();
             return correct;
         }""",
-            [direction, opacity],
+            [direction, opacity, interrupt],
         )
-        expect(player.locator(".track-transition-snapshot")).to_have_count(0)
+        if not interrupt:
+            expect(player.locator(".track-transition-snapshot")).to_have_count(0)
         page.wait_for_function("document.querySelector('audio').currentTime > 0")
 
     def drag_back(*, cancel=False, origin=0):
@@ -398,16 +408,17 @@ def check_player_gestures(page, player, details):
     check_outgoing(held_image)
     times = player.evaluate("""root => {
         const slides = root.getAnimations({subtree:true})
-            .filter(a => a.id === 'cover-in' || a.id === 'cover-out');
+            .filter(a => ['cover-in', 'cover-out', 'track-crossfade'].includes(a.id));
         return [window.releaseTime, ...slides.map(a => a.startTime)];
     }""")
-    assert times[0] is not None and times == [times[0]] * 3, times
+    assert len(times) == 5 and None not in times and max(times) - min(times) < 0.01, times
     check_slide(1, -1, opacity)
     expect(previous).to_be_disabled()
     player.get_by_role("button", name="Next track").tap()
-    check_slide(2, 1)
+    # Reverse while the outgoing title is half visible and the next is still hidden.
+    check_slide(2, 1, interrupt=True)
     previous.tap()
-    check_slide(1, -1)
+    check_slide(1, -1, 0.5)
     # Swipe back before the next slide has finished.
     held_image = current_image()
     swipe(page, (290, 230), (130, 230), on_move=lambda: check_edge(0), flick=True)
@@ -582,9 +593,17 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 20")
     page.go_forward()
     expect(details).to_be_hidden()
-    page.get_by_role("button", name="Play Discovery 3", exact=True).tap()
+    # A temporary loading icon would change the space available for the title
+    # while the details load. The queue already supplies the provider link.
+    pending = []
+    page.route("**/api/tracks/3", lambda route: pending.append(route), times=1)
+    with page.expect_request("**/api/tracks/3"):
+        page.get_by_role("button", name="Play Discovery 3", exact=True).tap()
     player = page.get_by_role("dialog", name="Now playing", exact=True)
     expect(player.locator("#playing strong")).to_have_text("Discovery 3")
+    expect(player.locator("#playing #player-link")).to_be_visible()
+    expect(player.locator("#playing [data-list-loading]")).to_have_count(0)
+    pending.pop().fallback()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
     player.get_by_role("button", name="Close", exact=True).tap()
     current = page.locator(".track-select[data-current]")

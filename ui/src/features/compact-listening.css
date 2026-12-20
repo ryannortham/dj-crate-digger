@@ -317,7 +317,7 @@
   [data-slot="scroll-area-viewport"]:not([data-dragging])
     #sheet-embed
     [data-track-motion="metadata"] {
-    transition: opacity var(--motion-content) var(--ease-standard);
+    transition: opacity var(--motion-content) var(--ease-fade);
   }
   /* Keep both neighbours painted just beyond the screen before the first
      touch. The two animated covers take over together on release. */
@@ -533,8 +533,11 @@
 
   .now-playing-icon {
     display: grid;
+    isolation: isolate;
     svg {
       grid-area: 1 / 1;
+      /* Keep overlapping strokes at full brightness through the crossfade. */
+      mix-blend-mode: plus-lighter;
       transition: none;
     }
     [data-active="false"] {
@@ -544,11 +547,11 @@
     @media (prefers-reduced-motion: no-preference) {
       svg {
         transition:
-          opacity var(--motion-content) var(--ease-standard),
+          opacity var(--motion-content) var(--ease-fade),
           scale var(--motion-content) var(--ease-standard);
       }
       [data-active="false"] {
-        scale: 0.8;
+        scale: 0.94;
       }
     }
   }

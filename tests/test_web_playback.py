@@ -647,20 +647,22 @@ def check_mobile_playback_icons(page):
     page.emulate_media(reduced_motion="no-preference")
     expect(spinner).to_have_css("animation-name", "spin")
     icons = full.locator(".now-playing-icon")
-    icons.evaluate("""el => {
-        el.style.setProperty('--motion-content', '10s');
-        el.style.setProperty('--ease-standard', 'linear');
-    }""")
+    icons.evaluate("el => el.style.setProperty('--motion-content', '10s')")
     page.unroute("**/api/tracks/1/playback")
     pending[0].fallback()
     expect(full).to_have_accessible_name("Pause")
     assert icons.evaluate("""el => {
         const fades = el.getAnimations({subtree: true})
             .filter(a => a.transitionProperty === 'opacity');
-        for (const fade of fades) fade.currentTime = 5000;
-        return [...el.querySelectorAll('.lucide-loader-circle, .lucide-pause')]
-            .map(icon => Number(getComputedStyle(icon).opacity));
-    }""") == pytest.approx([0.5, 0.5], abs=0.01)
+        const layers = [el.querySelector('.lucide-loader-circle'), el.querySelector('.lucide-pause')];
+        return [2500, 5000, 7500].flatMap(time => {
+            for (const fade of fades) {
+                fade.pause();
+                fade.currentTime = time;
+            }
+            return layers.map(icon => Number(getComputedStyle(icon).opacity));
+        });
+    }""") == pytest.approx([0.87, 0.13, 0.5, 0.5, 0.13, 0.87], abs=0.01)
     # Interrupt the fade twice. Reduced motion should settle on the latest state.
     full.click()
     expect(full).to_have_accessible_name("Play")
@@ -938,6 +940,13 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     # Skip immediately after the natural handoff. Track three was already
     # downloaded during track one, even though track two only just started.
     page.evaluate("""() => {
+        // The spinner can appear and disappear between Playwright assertions.
+        const toggle = document.querySelector('.transport [data-playback-toggle]');
+        window.spinnerShown = false;
+        window.iconObserver = new MutationObserver(() => {
+            if (toggle.querySelector('.lucide-loader-circle')) window.spinnerShown = true;
+        });
+        iconObserver.observe(toggle, {childList: true});
         window.secondSource = originalAudio.src;
         mediaActions.nexttrack({action: 'nexttrack'});
     }""")
@@ -945,6 +954,7 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     page.wait_for_function("""() => originalAudio.src !== secondSource &&
         originalAudio.src.startsWith('blob:') && !originalAudio.paused && originalAudio.currentTime > 0
     """)
+    assert not page.evaluate("() => { iconObserver.disconnect(); return spinnerShown }")
     assert calls.count("POST") == calls.count("GET") == 3
 
     # A source swap tears down Chromium's native player even with the same

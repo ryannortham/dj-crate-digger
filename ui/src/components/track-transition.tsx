@@ -77,6 +77,31 @@ function measureSleeve(
 
 const releasedSleeves = new WeakMap<Element, SleeveFrame>();
 
+// Keep the two titles in place and give the incoming one the rest of the
+// slide. A drag has already done some (or all) of the outgoing fade.
+function fadePlayerTitle(
+  title: Element,
+  entering: boolean,
+  opacity: number,
+  style: CSSStyleDeclaration,
+  duration: number,
+  startTime: CSSNumberish | null,
+) {
+  const content = trackTiming(style, "--motion-content", "--ease-fade");
+  const exit = Math.min(content.duration, duration / 2) * opacity;
+  const fade = title.animate(
+    { opacity: entering ? [0, 1] : [opacity, 0] },
+    {
+      ...content,
+      delay: entering ? exit : 0,
+      duration: entering ? duration - exit : exit,
+    },
+  );
+  fade.id = "track-crossfade";
+  if (startTime != null) fade.startTime = startTime;
+  return fade;
+}
+
 export function releaseSleeve(
   cover: Element,
   title: Element,
@@ -94,7 +119,8 @@ export function releaseSleeve(
   // Move the held sleeve and its neighbour together while React prepares
   // the incoming heading. Both slides then continue on this same clock.
   const direction = -Math.sign(frame.offset);
-  const { options } = slideTiming(getComputedStyle(cover), direction, frame);
+  const style = getComputedStyle(cover);
+  const { options } = slideTiming(style, direction, frame);
   const slide = cover.animate(
     {
       transform: [
@@ -107,6 +133,14 @@ export function releaseSleeve(
   slide.id = "cover-release";
   frame.startTime = document.timeline.currentTime;
   slide.startTime = frame.startTime;
+  const fade = fadePlayerTitle(
+    title,
+    false,
+    frame.opacity,
+    style,
+    options.duration,
+    frame.startTime,
+  );
   // Let the browser paint before the track update. A second touch or
   // navigation can cancel this release before the queued task runs.
   requestAnimationFrame(() => {
@@ -116,6 +150,7 @@ export function releaseSleeve(
   });
   return () => {
     slide.cancel();
+    fade.cancel();
     releasedSleeves.delete(cover);
   };
 }
@@ -165,15 +200,16 @@ function slideTrack(
       '[data-track-motion="metadata"]',
     )) {
       if (full) {
-        // Clear the old lettering before fading the new title into the same space.
-        const timing = trackTiming(style, "--motion-content");
-        const exit = (timing.duration / 2) * opacity;
-        const fade = text.animate(
-          { opacity: entering ? [0, 1] : [opacity, 0] },
-          entering ? { ...timing, delay: exit } : { ...timing, duration: exit },
+        animations.push(
+          fadePlayerTitle(
+            text,
+            entering,
+            opacity,
+            style,
+            options.duration,
+            startTime,
+          ),
         );
-        fade.id = "track-crossfade";
-        animations.push(fade);
         continue;
       }
       const hidden = {
@@ -201,18 +237,26 @@ type ActiveTransition = {
   cancel: () => void;
 };
 
-// A second skip in the same direction can leave the previous sleeve
-// partly visible. Keep just that neighbour until it clears the edge.
-function retainTrailingSleeve(
+function retainPlayerFrame(
   interrupted: ActiveTransition,
   outgoing: { node: HTMLDivElement; sleeve?: SleeveFrame },
   direction: 1 | -1,
 ) {
-  if (
-    interrupted.direction !== direction ||
-    !outgoing.sleeve ||
-    outgoing.sleeve.offset * direction <= 0
-  )
+  const frame = outgoing.sleeve;
+  if (!frame) return;
+  // A quick second skip can arrive before the first incoming title appears.
+  // Continue fading the lettering still on screen, even on a reversal.
+  if (frame.opacity === 0) {
+    const selector = '[data-track-motion="metadata"]';
+    const title = interrupted.node.querySelector(selector);
+    const opacity = title && Number(getComputedStyle(title).opacity);
+    if (title && opacity) {
+      outgoing.node.querySelector(selector)?.replaceWith(title);
+      frame.opacity = opacity;
+    }
+  }
+  // Keep just the trailing neighbour until it clears the edge.
+  if (interrupted.direction !== direction || frame.offset * direction <= 0)
     return;
   const trailing = interrupted.node.querySelector(
     '[data-track-motion="sleeve"]',
@@ -294,7 +338,7 @@ export function TrackTransition({
     const node = document.createElement("div");
     node.className = "track-transition-snapshot";
     if (interrupted && direction)
-      retainTrailingSleeve(interrupted, outgoing, direction);
+      retainPlayerFrame(interrupted, outgoing, direction);
     if (interrupted && !player) {
       // Freeze the visible blend when another selection interrupts the fade.
       node.append(interrupted.node);

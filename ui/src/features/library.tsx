@@ -1377,7 +1377,7 @@ export function TrackHeading({
   const renderProviderLinks = () => (
     <div className="detail-providers mb-2 flex min-h-9 items-center">
       {playerLink && <PlayerProviderLink link={playerLink} preview={preview} />}
-      {!detail && !error && !phone ? (
+      {!detail && !error && !phone && !onPlayingTrack ? (
         <ListLoading inline label="Loading providers" />
       ) : providerLinks.length ? (
         <nav

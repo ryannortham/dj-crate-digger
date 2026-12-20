@@ -40,6 +40,7 @@ export function Transport({
   preview,
   nowPlaying,
   loading,
+  showSpinner = loading,
   playing,
   previous,
   play,
@@ -47,6 +48,7 @@ export function Transport({
   trailing,
 }: {
   loading: boolean;
+  showSpinner?: boolean;
   playing: boolean;
   preview?: boolean;
   nowPlaying?: boolean;
@@ -82,7 +84,7 @@ export function Transport({
         onClick={play}
       >
         <PlaybackIcon
-          loading={loading}
+          loading={showSpinner}
           playing={playing}
           nowPlaying={nowPlaying}
         />

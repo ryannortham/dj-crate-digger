@@ -57,6 +57,8 @@
   --motion-palette: 480ms;
   --motion-watermark: 2400ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  /* Paired fades should reach half opacity at the same point in time. */
+  --ease-fade: ease-in-out;
   view-transition-name: none;
   --workspace-gutter: --spacing(7);
   --sidebar-inset: --spacing(3);
