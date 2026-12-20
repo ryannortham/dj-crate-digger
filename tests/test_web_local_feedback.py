@@ -17,7 +17,7 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(songs, browser
     calls = len(api.requests)
 
     def forbidden(*args, **kwargs):
-        pytest.fail("A browser review, read or bar edit attempted a paid assessment")
+        pytest.fail("A browser review, read or slider edit attempted a paid assessment")
 
     monkeypatch.setattr(FakeApi, "__call__", forbidden)
     tid = track_id(app.db, "Maker - Vote")
@@ -64,16 +64,14 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(songs, browser
         assert app.tracks_show(sibling)["score"] < baseline
         page.locator("#close-detail").click()
         page.get_by_role("button", name="Artists", exact=True).click()
-        producer = page.get_by_role("meter", name="Producer affinity for Maker")
+        producer = page.get_by_role("slider", name="Producer trust for Maker")
         page.get_by_role("button", name="Maker", exact=True).click()
         expect(producer).to_have_attribute("aria-valuetext", "-0.33")
-        with page.expect_response(lambda r: "/affinities/" in r.url and r.request.method == "POST"):
-            page.get_by_role("button", name="Increase Producer affinity for Maker").click()
-        expect(
-            page.get_by_role("button", name="Increase Producer affinity for Maker")
-        ).to_be_enabled()
+        with page.expect_response(lambda r: "/affinities/" in r.url and r.request.method == "PUT"):
+            producer.press("PageUp")
+        expect(producer).to_have_attribute("aria-valuetext", "-0.23")
         value = app.affinities_show(maker)["roles"]["producer"]["value"]
-        assert value == pytest.approx(-1 / 3 + 0.1)
+        assert value == pytest.approx(-0.23)
         page.reload()
         expect(producer).to_have_attribute("aria-valuetext", f"{value:+.2f}")
         assert affinity_reads == []  # The profile includes both roles in one read.

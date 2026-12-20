@@ -42,7 +42,7 @@ const samplePerson: Person = {
     person_id: 7,
     name: "Bicep",
     roles: {
-      producer: { value: 0.4, automatic: 0.4, adjustment: 0 },
+      producer: { value: 0.998, automatic: 0.498, adjustment: 0.5 },
       selector: { value: 0.2, automatic: 0.2, adjustment: 0 },
     },
     collection_song_count: 14,
@@ -113,10 +113,10 @@ it("renders summary header, genres, affinities and review counts immediately whi
     Array.from(genresRegion.querySelectorAll("li"), (item) => item.textContent),
   ).toEqual(["Breakbeat", "House"]);
   expect(
-    screen.getByRole("meter", { name: "Producer affinity for Bicep" }),
-  ).toHaveAttribute("aria-valuenow", "0.4");
+    screen.getByRole("slider", { name: "Producer trust for Bicep" }),
+  ).toHaveAttribute("aria-valuenow", "0.998");
   expect(
-    screen.getByRole("meter", { name: "Selector affinity for Bicep" }),
+    screen.getByRole("slider", { name: "Selector trust for Bicep" }),
   ).toHaveAttribute("aria-valuenow", "0.2");
   expect(
     within(container.querySelector(".profile-facts")!).getByText("4"),
@@ -517,10 +517,10 @@ it("renders profile biography as plain text and opens the shared read-more dialo
 
   await screen.findByRole("heading", { level: 1, name: "Both" });
   expect(
-    screen.getByRole("meter", { name: "Producer affinity for Both" }),
+    screen.getByRole("slider", { name: "Producer trust for Both" }),
   ).toHaveAttribute("aria-valuetext", "+0.25");
   expect(
-    screen.getByRole("meter", { name: "Selector affinity for Both" }),
+    screen.getByRole("slider", { name: "Selector trust for Both" }),
   ).toHaveAttribute("aria-valuetext", "-0.2");
   expect(screen.getByRole("heading", { name: "Reviews" })).toBeVisible();
   expect(screen.getByRole("heading", { name: "Trust Settings" })).toBeVisible();

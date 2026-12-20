@@ -3,11 +3,7 @@ import type { Affinities, AffinityRole } from "./types";
 
 export class AffinityEditor {
   private listeners = new Set<() => void>();
-  private operation?: {
-    role: AffinityRole;
-    direction: number;
-    operation_id: string;
-  };
+  private pending = new Map<AffinityRole, number>();
   private state: { saved: Affinities; saving: boolean; error: string };
   constructor(saved: Affinities) {
     this.state = { saved, saving: false, error: "" };
@@ -24,48 +20,50 @@ export class AffinityEditor {
     this.listeners.forEach((listener) => listener());
   }
   reconcile(saved: Affinities) {
-    if (!this.operation) this.update({ saved });
+    if (!this.pending.size) this.update({ saved });
   }
-  async step(role: AffinityRole, direction: -1 | 1) {
-    if (this.operation) return;
-    this.operation = {
-      role,
-      direction,
-      operation_id:
-        crypto.randomUUID?.() ||
-        `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    };
-    const saved = this.state.saved;
-    const field = saved.display_roles ? "display_roles" : "roles";
-    const roles = saved[field]!;
-    const value = Math.min(1, Math.max(-1, roles[role].value + direction / 10));
+  setValue(role: AffinityRole, value: number) {
+    const { saved } = this.state;
+    const current = saved.roles[role];
+    const adjustment = value - current.automatic;
+    // Keep only the latest target per role while a previous save is in flight.
+    this.pending.set(role, adjustment);
     this.update({
       saved: {
         ...saved,
-        [field]: { ...roles, [role]: { ...roles[role], value } },
+        roles: {
+          ...saved.roles,
+          [role]: { ...current, value, adjustment },
+        },
       },
     });
-    await this.retry();
+    return this.retry();
   }
   retry = async () => {
-    if (!this.operation || this.state.saving) return;
+    if (!this.pending.size || this.state.saving) return;
     this.update({ saving: true, error: "" });
     const id = this.state.saved.person_id;
-    const operation = this.operation;
+    const path = `/api/affinities/${id}`;
     try {
-      let saved: Affinities;
-      try {
-        saved = await api<Affinities>(
-          `/api/affinities/${id}/step`,
-          json("POST", operation),
-        );
-      } catch (error) {
-        saved = await api<Affinities>(
-          `/api/affinities/${id}?operation_id=${operation.operation_id}`,
-        );
-        if (!saved.applied) throw error;
+      let saved = this.state.saved;
+      while (this.pending.size) {
+        const [role, adjustment] = this.pending.entries().next().value!;
+        try {
+          saved = await api<Affinities>(
+            path,
+            json("PUT", { role, adjustment }),
+          );
+        } catch (error) {
+          // A lost response can follow a successful write. PUT is safe to repeat.
+          saved = await api<Affinities>(path);
+          if (
+            saved.roles[role].adjustment !== adjustment &&
+            this.pending.get(role) === adjustment
+          )
+            throw error;
+        }
+        if (this.pending.get(role) === adjustment) this.pending.delete(role);
       }
-      this.operation = undefined;
       this.update({ saved, saving: false, error: "" });
       queryClient.setQueryData(["affinities", id], saved);
       void queryClient.invalidateQueries({ queryKey: ["library"] });

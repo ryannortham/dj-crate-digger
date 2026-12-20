@@ -36,13 +36,23 @@ mode they preserve paid assessments, frozen examples and fitted coefficients. On
 change. HTTP queue/detail reads, review writes and affinity controls never call the judge, including
 when answers are missing. Missing assessments stay withheld; feedback cannot supply a missing fit.
 The UI retains the current listening row/order until the next list load, as before; the server's
-next ranking already includes local feedback. Bars refresh from current reviews.
+next ranking already includes local feedback. The sliders refresh from current reviews.
 
 Producer/Selector controls also appear in activity mode. A manual edit stores the difference
 from the automatic value at the time of editing, rather than a fixed replacement rating.
 For example, tuning 0.3 to 0.5 saves +0.2; if later evidence calculates -0.1, the rating becomes
 +0.1. Displayed ratings remain bounded to [-1,1]. Zero adjustment restores the automatic value.
-A rating already at a boundary can remain there until the combined value moves inside the range.
+When a review changes a role’s votes, the review transaction trims its saved offset to
+keep the combined value within the limits. It first removes any excess left by older
+versions using the previous votes, then removes any new excess using the updated votes.
+Only affected roles with a manual adjustment need this check.
+
+For example, with an automatic rating of 0 and a manual adjustment of +1, a first like
+raises the automatic rating to 1/3. The adjustment falls to 2/3, keeping trust at +1.
+A dislike on another recording then brings automatic trust to 0 and effective trust to
+2/3. The lower limit works symmetrically. Clearing or replacing a review follows the
+same rule. Discarded excess stays discarded. Reads never rewrite the adjustment.
+
 Edits stay out of paid assessment input and rerank locally without invalidating cached answers.
 Manual tuning replaces the same person's legacy producer/remixer or DJ score offset; blocks
 remain effective. Other scopes and offsets retain their existing behaviour. Search selection
@@ -51,16 +61,27 @@ remains independent.
 Migration 30 adds `artist_adjustments` and idempotent step receipts. Migration 34 deletes retired `artist_overrides` and their step receipts. The live installation had
 zero fixed overrides before this correction, so no saved manual settings require conversion.
 Adjustment values allow [-2,2], the full difference between automatic and desired values in
-[-1,1]. Plus/minus reads the latest evidence in one transaction, moves the effective rating by
-0.1, then stores the corresponding adjustment. Boundary clicks store no hidden excess.
+[-1,1]. The separate step operation still moves one role by 0.1 and records an idempotent
+receipt for callers that request it.
 
-The Artists response preloads listed values using its existing corpus. Review invalidation and
-uncertain saves fetch authoritative state.
+### Artist trust sliders
 
-In activity mode, the frontend's bars use a separate, display-only summary of the same factual
-sources: current collection ownership, listening and explicit reviews. The API supplies this
-as `display_roles`; existing `roles` and CLI/MCP affinity semantics remain unchanged. This is
-a UX summary, not an inferred model coefficient or a new assessment input.
+The Artists directory on desktop and profiles on all screens show independent Producer
+and Selector sliders. The thumb and fill show the effective `roles[role].value`
+relative to the neutral midpoint. Screen readers announce the signed value to two decimal
+places. This is the artist-level input to local feedback.
+A track’s actual contribution also depends on its frozen baseline, exclusions and caps.
+
+Dragging previews the target locally. Releasing the thumb or using the keyboard saves
+`target - roles[role].automatic` via `PUT /api/affinities/{person_id}`. Use the full
+automatic value for the subtraction. Setting the slider to zero offsets the current
+evidence. Setting the adjustment to zero restores the automatic rating. The editor
+serialises writes and keeps the latest pending adjustment per role across navigation.
+After an uncertain save it reads back the adjustment and retries the same value on request.
+
+The API also supplies a separate collection, listening and review summary in
+`display_roles`. Artist search uses this summary for selector ordering. The sliders
+and local feedback use `roles` independently of that ordering.
 
 Each distinct owned recording contributes 0.25 support. Listening uses the existing session
 recency, established-share and shrinkage policy, once per person per session. Known undated
@@ -71,25 +92,10 @@ provisional display scale, not learned musical weights. Collection and listening
 create negative evidence. Production/remix credits and independent selection retain the same
 recording identity, counted-set and self-selection boundaries as existing local feedback.
 
-Web nudges move this displayed value by 0.1 and save the corresponding offset through the
-existing atomic, idempotent adjustment path. Future evidence still moves the display. Assessment
-prompts, payloads, hashes, frozen snapshots, coefficients and scoring calculations are unchanged;
-reads make no paid calls and no reassessment or data migration is required.
-
-The existing shadcn minus/plus buttons are the only editing controls. Each click nudges
-one role by 0.1; keyboard users activate the native buttons with Enter or Space. The current
-rating appears between them as a read-only bar with a fixed neutral midpoint. Positive values
-fill right in the primary theme colour; negative values fill left in the destructive theme colour.
-The accessible meter retains the signed value. Buttons have tooltips, hover and focus states,
-and 44px touch targets. Wider Artists cards place the controls beside the identity, with the
-controls below it on narrow screens. Step operation IDs remain stable across retries and navigation so a lost response
-cannot apply a nudge twice. Direct CLI/MCP/API adjustment writes remain available and
-idempotent; the web editor has no arbitrary-value setting path.
-
 Successful digs and explicit `model train` incorporate current review examples into the frozen
 context. Ordinary digs preserve fitted coefficients; explicit training evaluates weights using the
 existing conservative promotion gate. Refreshed fits absorb their supplied review examples, while
-retained fits continue using their original review baseline. Manual adjustments persist.
+retained fits continue using their original review baseline. Manual adjustments persist across assessment refreshes.
 Changed exact inputs are refreshed within the policy below. Unchanged inputs reuse their answers. Reviews never
 start an implicit sync, training run, assessment refresh or provider lookup.
 

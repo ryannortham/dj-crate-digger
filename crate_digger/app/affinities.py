@@ -1,5 +1,7 @@
 """Artist controls and bulk person values, without constructing a judge."""
 
+from collections import Counter
+
 from crate_digger.db import affinities as storage
 from crate_digger.db.names import person_id as canonical_person_id
 from crate_digger.db.settings import SettingsRepository
@@ -88,3 +90,43 @@ def update(
         else:
             storage.save(conn, person_id, role, adjustment)
         return show(conn, person_id, operation_id, display=display)
+
+
+def trim_review_excess(conn, catalogue: Corpus, track_id: int, verdict: str) -> None:
+    """Keep adjusted trust within bounds across a change to one resolved review."""
+    target = catalogue.identity.representative[track_id]
+    previous = catalogue.review_labels.get(target)
+    if previous == verdict or {previous, verdict}.isdisjoint({"up", "down"}):
+        return
+
+    affected = artists.candidate(catalogue, target)
+    offsets = {
+        (row["person_id"], row["role"]): storage.decimal_value(row["value"], 2)
+        for row in storage.all_adjustments(conn)
+        if row["person_id"] in affected[row["role"]]
+    }
+    if not offsets:
+        return
+
+    # Count the other recordings once, using the same credits and resolved votes as ranking.
+    votes = {key: Counter() for key in offsets}
+    for tid, label in catalogue.review_labels.items():
+        if tid == target or label not in ("up", "down"):
+            continue
+        for role, people in artists.candidate(catalogue, tid).items():
+            for pid in people:
+                if (pid, role) in votes:
+                    votes[pid, role][label] += 1
+
+    for (pid, role), offset in offsets.items():
+        counts = votes[pid, role]
+        trimmed = offset
+        # Trim older hidden excess before applying the new vote, then discard any new excess.
+        for vote in (previous, verdict):
+            automatic = artists.automatic_affinity(
+                counts["up"] + (vote == "up"), counts["down"] + (vote == "down")
+            )
+            base = storage.decimal_value(automatic)
+            trimmed = max(-1 - base, min(1 - base, trimmed))
+        if trimmed != offset:
+            storage.save(conn, pid, role, trimmed)

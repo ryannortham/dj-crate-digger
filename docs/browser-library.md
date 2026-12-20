@@ -11,7 +11,7 @@ and recovery checks, including the empty screens used by the screenshot command.
 | `test_web_roundtrip.py` | 3 | Single-field discovery updates, clear and history receipts, pagination after a review, search in both tabs |
 | `test_web_track_filters.py` | 1 | Filters remain editable during refresh, long chip truncation and removal, role matches and stored choices across reload |
 | `test_web_review_controls.py` | 4 | Date and hover alignment, keyboard reviews, phone gestures, row padding and modal focus, real provider popup, history and expired session |
-| `test_web_local_feedback.py` | 1 | Phone reviews, clearing and changing a verdict, persisted affinity nudges and a forbidden judge |
+| `test_web_local_feedback.py` | 1 | Phone reviews, clearing and changing a verdict, persisted trust slider edits and a forbidden judge |
 | `test_web_outcomes.py` | 1 | Visible-row receipts and reload deduplication |
 
 ## Where state checks moved

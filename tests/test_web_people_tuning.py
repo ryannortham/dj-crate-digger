@@ -340,7 +340,7 @@ def check_loaded_profile(app_page):
     assert gap > 0
     assert tracks["y"] - trust["y"] - trust["height"] == pytest.approx(gap, abs=1)
     expect(facts.locator("dt")).to_have_text(["Liked:", "Passed:", "Disliked:", "Cooldown until:"])
-    expect(card.locator(".artist-affinity-track")).to_have_count(2)
+    expect(card.locator(".artist-trust-slider")).to_have_count(2)
     for section, label in (
         ("collection", "Collection · 6"),
         ("recommendations", "Tracks · 3"),
@@ -360,7 +360,7 @@ def check_loaded_profile(app_page):
         app_page.keyboard.press("Escape")
         expect(app_page.get_by_role("tooltip")).not_to_be_visible()
     label_colour = facts.locator("dt").first.evaluate("el => getComputedStyle(el).color")
-    assert card.locator(".artist-affinity > span").evaluate_all(
+    assert card.locator(".artist-affinity > .text-muted-foreground").evaluate_all(
         "els => els.map(el => getComputedStyle(el).color)"
     ) == [label_colour, label_colour]
     # Check the same artist as the biography moves between columns and a stack.
@@ -478,7 +478,7 @@ def check_profile_layout(app_page, card, facts, links):
         expect(card.get_by_role("button", name="Back", exact=True)).to_have_css(
             "background-color", "rgba(0, 0, 0, 0.5)"
         )
-    assert card.locator(".artist-affinity-track").first.bounding_box()["width"] >= 100
+    assert card.locator(".artist-trust-slider").first.bounding_box()["width"] >= 100
 
 
 def check_artist_card_layout(app_page, cards, width):
@@ -491,8 +491,7 @@ def check_artist_card_layout(app_page, cards, width):
         assert second["y"] >= first["y"] + first["height"]
     card = cards.first
     if width <= 600:
-        expect(card.get_by_role("meter")).to_have_count(0)
-        expect(card.get_by_role("button", name=re.compile("affinity for Both"))).to_have_count(0)
+        expect(card.get_by_role("slider")).to_have_count(0)
         expect(card.locator(".portrait-card-summary")).to_contain_text("3 tracks")
         assert first["height"] == 92
         assert second["y"] - first["y"] - first["height"] == 8
@@ -512,8 +511,10 @@ def check_artist_card_layout(app_page, cards, width):
         return
     tags = card.get_by_role("list", name="Genres", exact=True)
     expect(card.locator(".person-genres > span")).to_have_text("Genres:")
-    expect(card.locator(".artist-affinity > span")).to_have_text(["Producer:", "Selector:"])
-    labels = card.locator(".artist-affinity > span").all()
+    expect(card.locator(".artist-affinity > .text-muted-foreground")).to_have_text(
+        ["Producer:", "Selector:"]
+    )
+    labels = card.locator(".artist-affinity > .text-muted-foreground").all()
     metadata = card.locator(".person-metadata dt").all()
     if width >= 1440:
         for label, fact in zip(labels, metadata, strict=False):
@@ -590,9 +591,9 @@ def check_artist_card_layout(app_page, cards, width):
         assert controls["x"] >= identity["x"] + identity["width"]
         assert abs(controls["y"] - identity["y"]) < 1
         assert abs(controls["y"] - first["y"] - 16) < 1
-    expect(card.get_by_role("meter")).to_have_count(2)
-    expect(card.get_by_role("button", name="Increase Producer affinity for Both")).to_be_visible()
-    assert round(card.locator(".artist-affinity-track").first.bounding_box()["width"]) >= 50
+    expect(card.get_by_role("slider")).to_have_count(2)
+    expect(card.get_by_role("slider", name="Producer trust for Both")).to_be_visible()
+    assert round(card.locator(".artist-trust-slider").first.bounding_box()["width"]) >= 50
     assert (
         abs(
             card.locator(".person-genres").bounding_box()["x"]
@@ -1786,7 +1787,7 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page):
             expect(text).not_to_have_attribute("title")
     profile_view.get_by_role("button", name="Back").click()
     expect(
-        app_page.get_by_role("button", name="Increase Selector affinity for Both", exact=True)
+        app_page.get_by_role("slider", name="Selector trust for Both", exact=True)
     ).to_be_visible()
     app_page.go_forward()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")

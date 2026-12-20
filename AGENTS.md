@@ -352,8 +352,10 @@ For review effects, manual adjustments, frozen coefficients and assessment reuse
 [docs/local-feedback.md](docs/local-feedback.md). Preserve exact song input hashes and retained
 assessment feedback baselines. Search selection remains independent and makes no judge calls.
 Validate migrations on an isolated database before live activation.
-Affinity edits store offsets from automatic evidence; future reviews continue to move the rating.
-The web UI uses minus/plus nudge buttons for independent Producer and Selector trust.
+Affinity edits store offsets from automatic evidence. On review changes, discard excess at
+either limit so the next opposing vote immediately moves the rating.
+The web sliders show effective Producer and Selector trust from `roles`. Save each target
+as an offset from that role's automatic review value. Keep `display_roles` out of the editor.
 
 
 ## Track genres

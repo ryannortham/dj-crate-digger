@@ -244,10 +244,9 @@
     grid-template-rows: var(--touch-target);
   }
   .profile-controls .artist-affinity {
-    grid-template-columns: 4.5rem 44px minmax(0, 1fr) 44px;
+    min-height: var(--touch-target);
     gap: 0.25rem;
   }
-  .profile-controls .artist-affinity button,
   .person-profile :is(.profile-back, .profile-dig-toggle, .profile-links a),
   .dig-person-card .dig-membership-toggle {
     width: 44px;
@@ -342,21 +341,8 @@
     gap: 0;
     max-width: none;
   }
-  .person-profile .profile-controls .artist-affinity-meter {
-    display: flex;
-    justify-content: center;
-    align-items: center;
+  .profile-controls .artist-trust-slider {
     height: var(--touch-target);
-    padding-bottom: var(--item-gap);
-  }
-  .person-profile .profile-controls .artist-affinity-meter::after {
-    content: attr(aria-valuetext);
-    font-size: var(--caption);
-    font-variant-numeric: tabular-nums;
-  }
-  .person-profile .profile-controls .artist-affinity-track,
-  .person-profile .profile-controls .artist-affinity-zero {
-    top: 75%;
   }
   .person-profile .profile-links {
     margin-bottom: 0;

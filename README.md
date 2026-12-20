@@ -733,8 +733,18 @@ Image load failures try a smaller rendition of the same verified image once; una
 uses stable coloured initials. Images load directly from `resources.tidal.com`,
 `geo-media.beatport.com`, `i1.sndcdn.com` or `i2.sndcdn.com`; playback uses
 the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
-login or failure hints without failing a sync; explicit `links match` reports failures. Artists lists DJs and producers separately, with levels from Block to Favourite and a view of who
-will be searched next. Dig a selector or add a tracklist from Artists.
+login or failure hints without failing a sync; explicit `links match` reports failures.
+
+In **Artists**, use **Producer** to favour tracks someone makes or remixes and
+**Selector** to favour tracks they play in their sets. On phones, open the artist’s
+profile to find the sliders. Drag left to lower trust or right to raise it.
+The centre is neutral. Release to save. You can also use the arrow keys for
+small changes or Page Up and Page Down for larger ones.
+
+Reviews keep moving trust after you adjust it. At maximum trust, extra likes
+cannot build up beyond the end of the slider. The next dislike for that role
+lowers trust immediately. The reverse applies at minimum trust. These sliders
+affect track recommendations. Use the pickaxe to change who is in your next dig.
 
 **Settings** groups Account, Appearance, Connections, Discovery, Grouping and Logs.
 On phones, tap the Crate Digger logo at the top right to open Settings, then choose a

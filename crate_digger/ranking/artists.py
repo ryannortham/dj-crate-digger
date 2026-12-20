@@ -113,6 +113,10 @@ def load(conn):
     return SettingsRepository().get(conn, SNAPSHOT_KEY)
 
 
+def automatic_affinity(likes: int, dislikes: int) -> float:
+    return (likes - dislikes) / (likes + dislikes + 2)
+
+
 def profile(snapshot, adjustments=(), excluded=()):
     excluded = set(excluded)
     rows = [
@@ -144,7 +148,7 @@ def profile(snapshot, adjustments=(), excluded=()):
         fields, roles = {}, {}
         for role in ROLES:
             counts = votes[(pid, role)]
-            automatic = (counts["up"] - counts["down"]) / (counts["up"] + counts["down"] + 2)
+            automatic = automatic_affinity(counts["up"], counts["down"])
             adjustment = adjustments.get((pid, role))
             offset = decimal_value(adjustment["value"], 2) if adjustment is not None else 0
             value = float(max(-1, min(1, decimal_value(automatic) + offset)))

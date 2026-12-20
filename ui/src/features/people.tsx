@@ -1224,10 +1224,6 @@ export function People({
     );
   return (
     <div className="people-directory flex flex-col gap-6">
-      <p id="people-priority-help" className="sr-only">
-        Producer and Selector trust summaries use collection, listening and
-        reviews. Changes adjust only the selected role.
-      </p>
       <DigSelectionError selection={digSelection} />
       <LoadingTransition
         page={compact}

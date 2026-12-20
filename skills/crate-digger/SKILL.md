@@ -107,8 +107,8 @@ Call `tracks_review` with `up`, `down` or `dismiss` only when the owner explicit
 
 `affinities_show(person_id)` reads current producer/selector review values, collection
 aggregates and recording provenance. `affinities_set(person_id, role, adjustment)` saves
-an offset from automatic evidence in [-2,2]; zero restores automatic. Future reviews continue
-to tune the effective rating, clamped to [-1,1]. `affinities_step(person_id, role, direction,
+an offset from automatic evidence in [-2,2]. Zero restores automatic. Reviews trim any
+excess offset at either limit of [-1,1] so the next opposing vote moves trust immediately. `affinities_step(person_id, role, direction,
 operation_id)` atomically steps by ±0.1. Use producer or selector and direction -1 or 1.
 Reuse the same operation ID after an uncertain response; `affinities_show` with that ID
 reports whether it applied. Save only the requested person/role change.

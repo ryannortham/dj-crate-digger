@@ -1041,6 +1041,8 @@ class Services:
     # Writes
 
     def tracks_review(self, track_id: int, verdict: str) -> dict:
+        from crate_digger.app.affinities import trim_review_excess
+
         with self.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             track = self.db.tracks.get(conn, track_id)
@@ -1057,6 +1059,7 @@ class Services:
                 self.db.reviews.clear(conn, track_id, queue_slot=slot)
             else:
                 self.db.reviews.set(conn, track_id, verdict, queue_slot=slot)
+            trim_review_excess(conn, catalogue, track_id, verdict)
             if verdict == "up":
                 corpus = copy(catalogue)
                 corpus.load_reviews(conn)

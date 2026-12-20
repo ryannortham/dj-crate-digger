@@ -1,4 +1,4 @@
-"""Overall trust controls over real local HTTP, with assessment calls forbidden."""
+"""Effective trust controls over real local HTTP, with assessment calls forbidden."""
 
 from urllib.parse import urlsplit
 
@@ -12,7 +12,7 @@ from test_display_trust import library as library
 from web_helpers import fulfil_web_response
 
 
-def test_web_uses_overall_summary_and_saves_through_existing_adjustments(
+def test_web_uses_effective_trust_and_saves_through_existing_adjustments(
     library, browser_page, monkeypatch
 ):
     app, api, maker, _ = library
@@ -41,18 +41,17 @@ def test_web_uses_overall_summary_and_saves_through_existing_adjustments(
 
         page.route("**/*", route)
         page.goto("http://crate.test/?view=people#token=fixture")
-        meter = page.get_by_role("meter", name="Producer affinity for Maker")
-        expect(meter).to_have_attribute("aria-valuetext", "+0.11")
-        page.get_by_role("button", name="Increase Producer affinity for Maker").click()
-        expect(meter).to_have_attribute("aria-valuetext", "+0.21")
-        expect(
-            page.get_by_role("button", name="Increase Producer affinity for Maker")
-        ).to_be_enabled()
+        slider = page.get_by_role("slider", name="Producer trust for Maker")
+        # Collection support gives a display summary of +0.11, effective trust is zero.
+        expect(slider).to_have_attribute("aria-valuetext", "0")
+        slider.press("PageUp")
+        expect(slider).to_have_attribute("aria-valuetext", "+0.1")
+        expect(page.locator('.artist-affinities[aria-busy="true"]')).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.set_viewport_size({"width": 390, "height": 900})
         page.reload()
         page.get_by_role("button", name="Maker", exact=True).click()
-        expect(meter).to_have_attribute("aria-valuetext", "+0.21")
+        expect(slider).to_have_attribute("aria-valuetext", "+0.1")
         assert app.affinities_show(maker)["roles"]["producer"]["value"] == pytest.approx(0.1)
         assert assessment_keys(app) == keys
         assert len(api.requests) == calls

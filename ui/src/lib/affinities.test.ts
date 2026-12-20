@@ -20,53 +20,56 @@ afterEach(() => {
   queryClient.clear();
 });
 
-it("optimistically changes one role and reconciles the saved decimal value", async () => {
-  let resolve!: (value: Response) => void;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(
-      () =>
-        new Promise<Response>((done) => {
-          resolve = done;
-        }),
-    ),
-  );
-  const editor = new AffinityEditor(saved(0.3333333333333333, -0.2));
-  const pending = editor.step("producer", 1);
-  expect(editor.getSnapshot().saved.roles.selector.value).toBe(-0.2);
-  expect(editor.getSnapshot().saving).toBe(true);
+it("saves a target relative to the review value, ignoring the collection summary", async () => {
+  const initial = saved(1 / 3, -0.2);
+  initial.roles.producer = { value: 1 / 3, automatic: 1 / 3, adjustment: 0 };
+  initial.display_roles = saved(0.6, 0.3).roles;
+  const result = saved(0.5, -0.2);
+  result.roles.producer = {
+    value: 0.5,
+    automatic: 1 / 3,
+    adjustment: 0.5 - 1 / 3,
+  };
+  const fetch = vi
+    .fn<typeof window.fetch>()
+    .mockResolvedValueOnce(Response.json(result));
+  vi.stubGlobal("fetch", fetch);
+  const editor = new AffinityEditor(initial);
+  const pending = editor.setValue("producer", 0.5);
   editor.reconcile(saved());
-  expect(editor.getSnapshot().saved.roles.producer.value).toBeCloseTo(
-    0.4333333333333333,
+  expect(editor.getSnapshot().saved.roles).toEqual(result.roles);
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/affinities/1",
+    expect.objectContaining({
+      method: "PUT",
+      body: JSON.stringify({ role: "producer", adjustment: 0.5 - 1 / 3 }),
+    }),
   );
-  resolve(Response.json(saved(0.4333333333333333, -0.2)));
   await pending;
-  expect(editor.getSnapshot().saved.roles.producer.value).toBe(
-    0.4333333333333333,
-  );
+  expect(editor.getSnapshot().saved).toEqual(result);
 });
 
-it("confirms a saved step after an HTTP failure without applying it twice", async () => {
+it("confirms an adjustment after an HTTP failure without applying it twice", async () => {
   const fetch = vi
     .fn<typeof window.fetch>()
     .mockResolvedValueOnce(Response.json({}, { status: 500 }))
     .mockResolvedValueOnce(Response.json(saved(0.1)));
   vi.stubGlobal("fetch", fetch);
   const editor = new AffinityEditor(saved());
-  await editor.step("producer", 1);
+  await editor.setValue("producer", 0.1);
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(fetch.mock.calls[1][0]).toContain("?operation_id=");
+  expect(fetch.mock.calls[1][0]).toBe("/api/affinities/1");
   expect(editor.getSnapshot().error).toBe("");
   expect(editor.getSnapshot().saved.roles.producer.value).toBe(0.1);
 });
 
-it("retains uncertain operation IDs across navigation and retries", async () => {
+it("retains the exact adjustment across navigation and retries", async () => {
   const fetch = vi
     .fn<typeof window.fetch>()
     .mockRejectedValue(new Error("connection lost"));
   vi.stubGlobal("fetch", fetch);
   const editor = affinityEditor(saved());
-  await editor.step("selector", -1);
+  await editor.setValue("selector", -0.1);
   const firstBody: unknown = JSON.parse(fetch.mock.calls[0][1]!.body as string);
   expect(editor.getSnapshot().error).toBeTruthy();
   const remounted = affinityEditor(saved());
@@ -77,42 +80,40 @@ it("retains uncertain operation IDs across navigation and retries", async () => 
   expect(remounted.getSnapshot().error).toBe("");
 });
 
-it("clamps boundaries without storing excess", async () => {
+it("does not accept a failed write when a read returns an older adjustment", async () => {
   const fetch = vi
     .fn<typeof window.fetch>()
-    .mockResolvedValueOnce(Response.json(saved(1)))
-    .mockResolvedValueOnce(Response.json(saved(0.9)));
+    .mockResolvedValueOnce(Response.json({}, { status: 500 }))
+    .mockResolvedValueOnce(Response.json(saved(0.3)));
   vi.stubGlobal("fetch", fetch);
-  const editor = new AffinityEditor(saved(1));
-  await editor.step("producer", 1);
-  expect(editor.getSnapshot().saved.roles.producer.value).toBe(1);
-  await editor.step("producer", -1);
-  expect(editor.getSnapshot().saved.roles.producer.value).toBe(0.9);
+  const editor = new AffinityEditor(saved(0.3));
+  await editor.setValue("producer", -1);
+  expect(editor.getSnapshot().error).toBeTruthy();
 });
 
-it("nudges the overall display while retaining the underlying values until confirmation", async () => {
-  const initial = saved();
-  initial.display_roles = saved(0.6, 0.3).roles;
-  let resolve!: (value: Response) => void;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(
-      () =>
-        new Promise<Response>((done) => {
-          resolve = done;
-        }),
-    ),
-  );
-  const editor = new AffinityEditor(initial);
-  const pending = editor.step("producer", 1);
-  expect(editor.getSnapshot().saved.display_roles?.producer.value).toBeCloseTo(
-    0.7,
-  );
-  expect(editor.getSnapshot().saved.display_roles?.selector.value).toBe(0.3);
-  expect(editor.getSnapshot().saved.roles.producer.value).toBe(0);
-  const confirmed = saved(0.1);
-  confirmed.display_roles = saved(0.7, 0.3).roles;
-  resolve(Response.json(confirmed));
+it("coalesces rapid edits and preserves the other role across slow saves", async () => {
+  const fetch = vi
+    .fn<typeof window.fetch>()
+    .mockResolvedValueOnce(Response.json(saved(0.1)))
+    .mockResolvedValueOnce(Response.json(saved(0.3)))
+    .mockResolvedValueOnce(Response.json(saved(0.3, -1)));
+  vi.stubGlobal("fetch", fetch);
+  const editor = new AffinityEditor(saved());
+  const pending = editor.setValue("producer", 0.1);
+  void editor.setValue("producer", 0.2);
+  void editor.setValue("producer", 0.3);
+  void editor.setValue("selector", -1);
+  expect(editor.getSnapshot().saved.roles).toEqual(saved(0.3, -1).roles);
+  expect(fetch).toHaveBeenCalledTimes(1);
   await pending;
-  expect(editor.getSnapshot().saved).toEqual(confirmed);
+  expect(
+    fetch.mock.calls.map(
+      ([, options]) => JSON.parse(options!.body as string) as unknown,
+    ),
+  ).toEqual([
+    { role: "producer", adjustment: 0.1 },
+    { role: "producer", adjustment: 0.3 },
+    { role: "selector", adjustment: -1 },
+  ]);
+  expect(editor.getSnapshot().saved.roles).toEqual(saved(0.3, -1).roles);
 });

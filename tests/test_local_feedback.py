@@ -183,6 +183,66 @@ def test_manual_adjustment_keeps_learning_from_reviews_and_survives_refresh(song
     assert len(api.requests) == calls
 
 
+@pytest.mark.parametrize(("sign", "outward", "inward"), [(1, "up", "down"), (-1, "down", "up")])
+def test_trust_discards_excess_at_both_limits_and_reverses_immediately(
+    songs, sign, outward, inward
+):
+    app, api, maker, selector = songs
+    calls = len(api.requests)
+    vote = track_id(app.db, "Maker - Vote")
+    other = track_id(app.db, "Maker - Elsewhere")
+    app.affinities_set(maker, "producer", sign)
+    app.affinities_set(selector, "selector", sign)
+    app.affinities_set(maker, "selector", 0.4)
+    app.tracks_review(vote, outward)
+    for person, role in ((maker, "producer"), (selector, "selector")):
+        trust = app.affinities_show(person)["roles"][role]
+        assert trust["value"] == sign
+        assert trust["adjustment"] == pytest.approx(sign * 2 / 3)
+
+    # A second outward vote affects only the maker. Flipping the first vote
+    # then moves both sliders away from the limit.
+    app.tracks_review(other, outward)
+    assert app.affinities_show(maker)["roles"]["producer"]["adjustment"] == sign * 0.5
+    app.tracks_review(vote, inward)
+    assert app.affinities_show(maker)["roles"]["producer"]["value"] == sign * 0.5
+    assert app.affinities_show(selector)["roles"]["selector"]["value"] == pytest.approx(sign / 3)
+    contributions = score(app, "Maker - Sibling")["contributions"]
+    assert contributions["producer_feedback"] == pytest.approx(PRODUCER_LIMIT * sign * 0.5)
+    assert contributions["selector_feedback"] == pytest.approx(
+        SELECTOR_LIMIT * sign / 3, abs=0.0001
+    )
+    assert app.affinities_show(maker)["roles"]["selector"]["adjustment"] == 0.4
+    assert len(api.requests) == calls
+
+
+def test_clearing_a_vote_can_cross_the_limit_and_dismissing_the_other_moves_back(songs):
+    app, _, maker, _ = songs
+    up = track_id(app.db, "Maker - Vote")
+    down = track_id(app.db, "Maker - Elsewhere")
+    app.tracks_review(up, "up")
+    app.tracks_review(down, "down")
+    app.affinities_set(maker, "producer", 0.9)
+    app.tracks_review(down, "clear")
+    assert app.affinities_show(maker)["roles"]["producer"]["value"] == 1
+    app.tracks_review(up, "dismiss")
+    assert app.affinities_show(maker)["roles"]["producer"]["value"] == pytest.approx(2 / 3)
+
+
+def test_existing_excess_is_discarded_before_an_opposing_vote_and_on_clear(songs):
+    app, _, maker, _ = songs
+    vote = track_id(app.db, "Maker - Vote")
+    app.affinities_set(maker, "producer", 1)
+    # Simulate an older database where a like took trust beyond the upper limit.
+    with app.db.connect() as conn:
+        app.db.reviews.set(conn, vote, "up")
+    assert app.affinities_show(maker)["roles"]["producer"]["adjustment"] == 1
+    app.tracks_review(track_id(app.db, "Maker - Elsewhere"), "down")
+    assert app.affinities_show(maker)["roles"]["producer"]["value"] == pytest.approx(2 / 3)
+    app.tracks_review(vote, "clear")
+    assert app.affinities_show(maker)["roles"]["producer"]["value"] == pytest.approx(1 / 3)
+
+
 def test_reviewed_target_and_equivalent_never_supply_their_own_feedback(songs):
     app, _, _, _ = songs
     tid = track_id(app.db, "Maker - Vote")

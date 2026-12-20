@@ -1068,9 +1068,6 @@ main:has(.activity-history[data-split="true"]) {
 .person-preference .artist-affinities {
   gap: 0;
 }
-.person-preference .artist-affinity {
-  min-height: 2rem;
-}
 @container people-layout (max-width: 36rem) {
   .people-grid .person-row {
     padding-right: --spacing(4);
@@ -4328,38 +4325,42 @@ button.profile-track-select::after {
 }
 .artist-affinity {
   display: grid;
-  grid-template-columns: 4.5rem 2rem minmax(0, 1fr) 2rem;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
   align-items: center;
   gap: 0.5rem;
+  min-height: 2rem;
   font-size: 0.875rem;
 }
-.artist-affinity-meter {
-  position: relative;
-  height: 1.5rem;
-  min-width: 0;
+.artist-trust-slider {
+  --trust-colour: var(--primary);
+  height: 2rem;
+  cursor: pointer;
 }
-.artist-affinity-track {
-  position: absolute;
-  inset: 50% 0 auto;
-  height: 0.5rem;
-  transform: translateY(-50%);
-  overflow: hidden;
-  border-radius: var(--radius-sm);
-  background: var(--muted);
+.artist-trust-slider[data-negative="true"] {
+  --trust-colour: var(--destructive);
 }
-.artist-affinity-fill {
-  position: absolute;
-  inset-block: 0;
-  background: currentColor;
+.artist-trust-slider [data-slot="slider-track"] {
+  background: linear-gradient(
+    to right,
+    var(--muted) min(50%, var(--trust-position)),
+    var(--trust-colour) min(50%, var(--trust-position))
+      max(50%, var(--trust-position)),
+    var(--muted) max(50%, var(--trust-position))
+  );
 }
-.artist-affinity-zero {
+.artist-trust-slider [data-slot="slider-range"] {
+  display: none;
+}
+.artist-trust-slider [data-slot="slider-track"]::after {
+  content: "";
   position: absolute;
-  inset: 50% auto auto 50%;
+  inset: 0 auto 0 50%;
   width: 2px;
-  height: 0.625rem;
-  transform: translate(-50%, -50%);
-  border-radius: 1px;
+  transform: translateX(-50%);
   background: var(--foreground);
+}
+.artist-trust-slider [data-slot="slider-thumb"] {
+  border-color: var(--trust-colour);
 }
 
 .artist-names {

@@ -29,11 +29,11 @@ def test_people_load_automatically_and_share_portrait_cooldowns(browser_page):
             },
         }
 
-    def step(route):
-        state["selector"] += 0.1 * route.request.post_data_json["direction"]
+    def save_trust(route):
+        state["selector"] = route.request.post_data_json["adjustment"]
         route.fulfill(json=affinity(2001))
 
-    page.route("**/api/affinities/2001/step", step)
+    page.route("**/api/affinities/2001", save_trust)
 
     def person(pid):
         return {
@@ -121,19 +121,17 @@ def test_people_load_automatically_and_share_portrait_cooldowns(browser_page):
     expect(cards.first.locator(".artwork-spinner")).to_have_count(1)
     expect(cards.nth(1).locator("img")).to_have_attribute("src", photo)
     expect(cards.nth(2).locator(".artwork-spinner")).to_have_count(0)
-    expect(
-        cards.first.get_by_role("meter", name="Selector affinity for DJ 2001")
-    ).to_have_attribute("aria-valuenow", "0")
-    cards.first.get_by_role("button", name="Increase Selector affinity for DJ 2001").click()
-    expect(
-        cards.first.get_by_role("button", name="Increase Selector affinity for DJ 2001")
-    ).to_be_enabled()
+    expect(cards.first.get_by_role("slider", name="Selector trust for DJ 2001")).to_have_attribute(
+        "aria-valuenow", "0"
+    )
+    cards.first.get_by_role("slider", name="Selector trust for DJ 2001").press("PageUp")
+    expect(cards.first.locator(".artist-affinities")).to_have_attribute("aria-busy", "false")
     state["ready"] = True
     expect(cards.first.locator("img")).to_have_attribute("src", photo)
     expect(cards.first.locator(".artwork-spinner")).to_have_count(0)
-    expect(
-        cards.first.get_by_role("meter", name="Selector affinity for DJ 2001")
-    ).to_have_attribute("aria-valuenow", "0.1")
+    expect(cards.first.get_by_role("slider", name="Selector trust for DJ 2001")).to_have_attribute(
+        "aria-valuenow", "0.1"
+    )
     assert batches == [[pid for pid in range(2001, 2031) if pid != 2002]]
     assert 30 not in reads
     expect(page.get_by_role("button", name="Next", exact=True)).to_have_count(0)
@@ -147,9 +145,9 @@ def test_people_load_automatically_and_share_portrait_cooldowns(browser_page):
     expect(page.locator(".person-profile h1")).to_have_text("DJ 2031")
     page.get_by_role("button", name="Back", exact=True).click()
     expect(cards).to_have_count(31)
-    expect(
-        cards.first.get_by_role("meter", name="Selector affinity for DJ 2001")
-    ).to_have_attribute("aria-valuenow", "0.1")
+    expect(cards.first.get_by_role("slider", name="Selector trust for DJ 2001")).to_have_attribute(
+        "aria-valuenow", "0.1"
+    )
     assert page.locator("main").evaluate("el => el.scrollTop") > 0
     assert len(batches) == 2
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
