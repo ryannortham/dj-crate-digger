@@ -8,7 +8,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { ChevronDown, ChevronLeft, ChevronUp } from "lucide-react";
+import { ChevronLeft, ChevronUp } from "lucide-react";
 import { ScreenBrandMark } from "@/components/brand-mark";
 import {
   Sheet,
@@ -68,16 +68,19 @@ function PlayerHeader({
   return (
     <div className="inspector-bar" onTouchStart={onPull ?? dismiss}>
       {modal ? <SheetTitle>{title}</SheetTitle> : <h1>{title}</h1>}
-      <Button
-        id={page === "genre" ? undefined : "close-detail"}
-        variant="ghost"
-        size="icon"
-        tooltip={false}
-        aria-label={page === "queue" ? "Close play queue" : "Close"}
-        onClick={closePlayerPage}
-      >
-        {page === "player" ? <ChevronDown /> : <ChevronLeft />}
-      </Button>
+      {page !== "player" && (
+        <Button
+          className="player-back-button"
+          id={page === "genre" ? undefined : "close-detail"}
+          variant="ghost"
+          size="icon"
+          tooltip={false}
+          aria-label={page === "queue" ? "Close play queue" : "Close"}
+          onClick={closePlayerPage}
+        >
+          <ChevronLeft />
+        </Button>
+      )}
       <ScreenBrandMark />
     </div>
   );
@@ -142,8 +145,9 @@ function PlayerSheet({
             ? ".player-skip"
             : from === "genre"
               ? ".genre-action"
-              : "#close-detail";
-      (root.querySelector<HTMLElement>(selector) ?? root).focus({
+              : undefined;
+      const target = selector && root.querySelector<HTMLElement>(selector);
+      (target || root).focus({
         preventScroll: true,
       });
     }
@@ -401,7 +405,10 @@ export function PhoneListening({
               ) : (
                 <PlaybackQueue
                   library={library}
-                  onSelect={actions.playFromQueue}
+                  onSelect={(track) => {
+                    actions.playFromQueue(track);
+                    props.openPlayer();
+                  }}
                 />
               )}
             </ListeningPage>

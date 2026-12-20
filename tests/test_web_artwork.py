@@ -253,13 +253,13 @@ def _check_artwork_bounds(page, width, url, sets):
         expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
         expect(cover).to_be_in_viewport(ratio=1)
         page.set_viewport_size({"width": width, "height": 900})
-        page.locator("#close-detail").click()
+        page.go_back()
     else:
         # Check the light, monochrome palette only where the artwork drives a background.
         page.set_viewport_size({"width": 390, "height": 900})
         page.get_by_role("button", name="Play Discovery", exact=True).click()
         _check_sheet_palette(page, grey=True)
-        page.locator("#close-detail").click()
+        page.go_back()
         page.set_viewport_size({"width": width, "height": 900})
     page.unroute("https://resources.tidal.com/**", image_route)
     page.reload()
@@ -395,7 +395,7 @@ def _check_artwork_bounds(page, width, url, sets):
         actions = page.locator("#detail-actions").bounding_box()
         sheet = page.locator("#inspector").bounding_box()
         assert actions["y"] + actions["height"] <= sheet["y"] + sheet["height"]
-        page.locator("#close-detail").click()
+        page.go_back()
         expect(page.locator(".mobile-mini .audio-player")).to_have_count(1)
         page.locator(".mini-identity").click()
         expect(page.locator("#sheet-embed .audio-player")).to_have_count(1)

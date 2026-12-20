@@ -1535,8 +1535,8 @@ def test_artist_collection_lookup_updates_covers_and_plays_in_shared_player(app_
         "Added to rekordbox: 1 Sept 2026"
     )
     app_page.keyboard.press("Escape")
-    if app_page.locator("#close-detail").is_visible():
-        app_page.locator("#close-detail").click()
+    if player.is_visible():
+        app_page.go_back()
     app_page.evaluate("window.collectionAudio = document.querySelector('audio')")
     app_page.locator(".mobile-mini").get_by_role("button", name="Pause", exact=True).click()
     app_page.wait_for_function("document.querySelector('audio').paused")

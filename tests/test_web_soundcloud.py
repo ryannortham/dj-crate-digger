@@ -123,7 +123,7 @@ def test_soundcloud_plays_seeks_pauses_and_switches_using_the_same_audio_element
     page.wait_for_function("document.querySelector('audio').currentTime > 20")
     # Stay away from the end while checking responsive continuity.
     page.locator("audio").evaluate("element => element.currentTime = 5")
-    page.locator("#close-detail").click()
+    page.go_back()
     page.get_by_role("button", name="Settings", exact=True).click()
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     page.set_viewport_size({"width": 1440, "height": 900})

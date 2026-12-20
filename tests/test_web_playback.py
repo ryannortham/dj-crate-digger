@@ -442,7 +442,7 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
     page.get_by_role("button", name="Next track", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 2")
     assert page.locator("audio").evaluate("node => node.volume") == 0.01
-    page.locator("#close-detail").click()
+    page.go_back()
     expect(page.locator(".mini-identity")).to_be_visible()
     page.set_viewport_size({"width": 1440, "height": 900})
     expect(slider).to_have_attribute("aria-valuenow", "0.01")
@@ -452,7 +452,7 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
     page.locator(".mini-identity").click()
     expect(restore).to_be_visible()
     assert audio.evaluate("node => node === document.querySelector('audio') && node.volume === 0")
-    page.locator("#close-detail").click()
+    page.go_back()
     expect(page.locator(".mini-identity")).to_be_visible()
     page.reload()
     page.locator(".mini-identity").click()
@@ -536,7 +536,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     expect(page.locator("#detail h2")).to_have_text("Discovery 1")
     page.set_viewport_size({"width": 390, "height": 900})
     page.locator(".mini-identity").click()
-    page.locator("#close-detail").click()
+    page.go_back()
     expect(page.locator(".mobile-mini .audio-player")).to_be_visible()
     assert page.evaluate("window.savedAudio === document.querySelector('audio')")
     assert page.locator("audio").evaluate("node => !node.paused && node.currentTime > 45")
@@ -558,7 +558,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     expect(page.locator("#playing strong")).to_have_text("Discovery 1")
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Previous track", exact=True)).to_be_disabled()
-    page.locator("#close-detail").click()
+    page.go_back()
     expect(page.get_by_role("heading", name="Discovery", exact=True)).to_be_visible()
     page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.locator(".track-row.selected")).to_contain_text("Discovery 1")
@@ -627,7 +627,7 @@ def check_mobile_playback_icons(page):
     player = page.get_by_role("dialog", name="Now playing", exact=True)
     expect(player).to_be_visible()
     check_icon(full, "loader-circle")
-    player.get_by_role("button", name="Close", exact=True).click()
+    page.go_back()
     expect(player).to_be_hidden()
     expect(row).to_have_attribute("aria-busy", "true")
     check_icon(mini, "loader-circle")
@@ -730,7 +730,7 @@ def check_mobile_playback_icons(page):
     full.click()
     check_icon(full, "pause")
     page.emulate_media(reduced_motion="reduce")
-    page.locator("#close-detail").click()
+    page.go_back()
     check_icon(mini, "pause")
     expect(row.locator(".track-meter")).to_be_visible()
     expect(row).to_have_attribute("data-playing", "true")
@@ -835,9 +835,8 @@ def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
         "button", name="Play Discovery 12", exact=True
     ).dispatch_event("click")
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
-    page.get_by_role("dialog", name="Now playing", exact=True).get_by_role(
-        "button", name="Close", exact=True
-    ).click()
+    expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
+    page.go_back()
     expect(page.locator(".mini-identity")).to_contain_text("Discovery 12")
     assert len(pending) == 1 and "offset=12" in pending[0].request.url
     audio.evaluate("node => node.currentTime = node.duration - 0.1")
@@ -1164,7 +1163,7 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
         });
     }""")
     assert calls == ["POST", "GET"]
-    page.locator("#close-detail").click()
+    page.go_back()
     expect(page.locator("#sheet-embed")).to_be_hidden()
     page.reload()
     page.locator(".track-select").first.click()

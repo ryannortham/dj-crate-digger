@@ -245,13 +245,13 @@
     justify-self: end;
   }
 
-  [data-player-page] .inspector-bar > button:first-of-type {
+  [data-player-page] .inspector-bar > .player-back-button {
     grid-area: 1 / 1;
     width: var(--touch-target);
     padding: 0;
   }
 
-  [data-player-page] .inspector-bar > button:first-of-type svg {
+  [data-player-page] .inspector-bar > .player-back-button svg {
     width: 24px;
     height: 24px;
   }

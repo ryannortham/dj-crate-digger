@@ -163,7 +163,7 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None, 
         page.get_by_role("button", name="Play Track 1", exact=True).click()
         player = page.get_by_role("dialog", name="Now playing", exact=True)
         player.get_by_role("button", name="Pause", exact=True).click()
-        player.get_by_role("button", name="Close", exact=True).click()
+        page.go_back()
         expect(player).to_be_hidden()
     expect(page.locator("#playing strong")).to_have_text("Track 1")
     return page, verdicts, reviews, provider_requests, errors
@@ -281,7 +281,7 @@ def test_phone_reviews_are_explicit_and_can_be_cleared(web_browser):
     action.click()
     expect(action).to_have_attribute("aria-pressed", "false")
     assert verdicts[1] is None
-    page.locator("#close-detail").click()
+    page.go_back()
     expect(page.locator("#inspector")).to_be_hidden()
     page.set_viewport_size({"width": 320, "height": 640})
     page.locator(".row-details").nth(1).click()
@@ -334,7 +334,7 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     first = page.locator(".mini-identity")
     first.click()
     expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
-    expect(page.locator("#close-detail")).to_be_focused()
+    expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_focused()
     for _ in range(15):
         page.keyboard.press("Tab")
         assert page.evaluate(
@@ -420,7 +420,7 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     expect(page.locator("audio")).to_have_count(1)
     assert audio.evaluate("node => node === document.querySelector('audio')")
     assert audio.evaluate("node => node.src") != original
-    player.get_by_role("button", name="Close", exact=True).click()
+    page.go_back()
     expect(sheet).to_be_visible()
     sheet.get_by_role("button", name="Previous track").tap()
     expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
