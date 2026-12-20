@@ -1054,15 +1054,23 @@ export function PlaybackQueue({
   library: LibraryState;
   onSelect: (track: Track) => void;
 }) {
+  // Keep the outgoing phone list at its current scroll position until
+  // navigation captures it. Playback itself starts in the tap handler.
+  const [outgoing, setOutgoing] =
+    useState<Pick<LibraryState, "playbackTrack" | "playbackTracks">>();
+  const { playbackTrack, playbackTracks } = outgoing ?? library;
   return (
-    library.playbackTrack && (
+    playbackTrack && (
       <QueueList
         onReorder={library.reorderPlayback}
-        tracks={library.playbackTracks}
-        current={library.playbackTrack}
+        tracks={playbackTracks}
+        current={playbackTrack}
         continuation={library.continuation}
         includeReviewed={library.playbackIncludesReviewed}
-        onSelect={onSelect}
+        onSelect={(track) => {
+          setOutgoing({ playbackTrack, playbackTracks });
+          onSelect(track);
+        }}
       />
     )
   );

@@ -9,17 +9,17 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-export function useScreenTransition<T>(
-  value: T,
-  setValue: (next: T) => void,
-  scope?: "player" | "pull",
-) {
+export function useScreenTransition<T>(value: T, setValue: (next: T) => void) {
   const navigating = useRef(false);
   useEffect(() => {
     navigating.current = false;
   }, [value]);
   return useCallback(
-    (next: T) => {
+    (
+      next: T,
+      motion:
+        "workspace" | "player" | "pull" | "forward" | "back" = "workspace",
+    ) => {
       // A second navigation takes over instead of waiting for the previous animation.
       if (navigating.current || document.activeViewTransition)
         flushSync(() => setValue(next));
@@ -28,15 +28,16 @@ export function useScreenTransition<T>(
       else {
         navigating.current = true;
         startTransition(() => {
-          if (scope) addTransitionType("player");
-          if (scope === "pull") addTransitionType("pull");
+          addTransitionType(motion);
           setValue(next);
         });
       }
     },
-    [setValue, scope],
+    [setValue],
   );
 }
+
+export type PlayerDirection = "forward" | "back" | "up" | "down";
 
 // Wrap the workspace that stays the same size across routes, including its
 // optional side panels. Capturing a resizing child scales the outgoing image.
@@ -45,7 +46,7 @@ export function ScreenTransition({
   playerDirection,
 }: {
   children: ReactElement;
-  playerDirection?: "forward" | "back" | "collapse" | "expand";
+  playerDirection?: PlayerDirection;
 }) {
   return (
     <ViewTransition
@@ -53,8 +54,20 @@ export function ScreenTransition({
       default="none"
       update={
         playerDirection
-          ? { default: "none", player: `player-${playerDirection}` }
-          : { default: "screen-transition", player: "none" }
+          ? {
+              default: "none",
+              player: `player-${playerDirection}`,
+              pull:
+                playerDirection === "down"
+                  ? "player-expand"
+                  : "player-collapse",
+            }
+          : {
+              default: "none",
+              workspace: "screen-transition",
+              forward: "page-forward",
+              back: "page-back",
+            }
       }
     >
       {children}

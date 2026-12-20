@@ -186,7 +186,7 @@ export function QueueList({
       disabled: !onSelect || !isPlayable(track),
       onClick: (event: MouseEvent<HTMLButtonElement>) => {
         const list = viewport.current;
-        if (list && !active) {
+        if (!mobile && list && !active) {
           const { top, bottom } = event.currentTarget.getBoundingClientRect();
           pending.current = {
             id: track.track_id,

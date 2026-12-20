@@ -212,16 +212,36 @@ function readRoute() {
     person: Number(params.get("person")) || undefined,
   };
 }
+function routeDirection(
+  from: ReturnType<typeof readRoute>,
+  to: ReturnType<typeof readRoute>,
+) {
+  if (to.view === "people" && to.person && !from.person) return "forward";
+  if (from.view === "people" && from.person && !to.person) return "back";
+  if (matchMedia(mobileQuery).matches) {
+    if (from.view === "settings" && settingsViews.includes(to.view))
+      return "forward";
+    if (to.view === "settings" && settingsViews.includes(from.view))
+      return "back";
+  }
+}
+
 function useRoute() {
   const lastTabs = useRef(new Map<View, string>());
   const [route, setRoute] = useState(readRoute);
-  const commitRoute = useScreenTransition(route, setRoute);
+  const commit = useScreenTransition(route, setRoute);
+  const commitRoute = useCallback(
+    (current: typeof route, next: typeof route) => {
+      commit(next, routeDirection(current, next));
+    },
+    [commit],
+  );
   // Keep one listener across commits. Re-subscribing on a route change
   // can cancel a Forward event queued immediately after Back.
   const restoreRoute = useEffectEvent(() => {
     const next = readRoute();
     if (next.view !== route.view || next.person !== route.person)
-      commitRoute(next);
+      commitRoute(route, next);
   });
   useEffect(() => {
     let frame: number;
@@ -258,7 +278,7 @@ function useRoute() {
         if (from === "settings") history.back();
         else {
           history.replaceState({ from }, "", "?view=settings");
-          commitRoute({ view, person });
+          commitRoute(current, { view, person });
         }
         return;
       }
@@ -280,7 +300,7 @@ function useRoute() {
         "",
         `?${params}`,
       );
-      commitRoute({ view, person });
+      commitRoute(current, { view, person });
     },
     [commitRoute],
   );

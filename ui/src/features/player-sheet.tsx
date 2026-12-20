@@ -8,7 +8,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { ChevronLeft, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp } from "lucide-react";
 import { ScreenBrandMark } from "@/components/brand-mark";
 import {
   Sheet,
@@ -64,7 +64,11 @@ function PlayerHeader({
 }) {
   const title = titles[page];
   const modal = page === "genre" || page === "player";
-  const dismiss = useSwipeDismiss(closePlayerPage);
+  const dismiss = useSwipeDismiss(
+    closePlayerPage,
+    undefined,
+    modal ? "down" : "right",
+  );
   return (
     <div className="inspector-bar" onTouchStart={onPull ?? dismiss}>
       {modal ? <SheetTitle>{title}</SheetTitle> : <h1>{title}</h1>}
@@ -78,7 +82,7 @@ function PlayerHeader({
           aria-label={page === "queue" ? "Close play queue" : "Close"}
           onClick={closePlayerPage}
         >
-          <ChevronLeft />
+          {page === "genre" || onPull ? <ChevronDown /> : <ChevronLeft />}
         </Button>
       )}
       <ScreenBrandMark />
@@ -249,7 +253,10 @@ function TrackViewport({
     <ViewTransition
       name={retaining ? "outgoing-scroll" : "player-body"}
       default="none"
-      share={detailsOpen ? "body-collapse" : "body-expand"}
+      share={{
+        default: "none",
+        pull: detailsOpen ? "body-collapse" : "body-expand",
+      }}
     >
       <ScrollArea
         id={retaining ? undefined : "sheet-detail"}
@@ -378,7 +385,7 @@ export function PhoneListening({
     navigation.beginPull,
     details ? expand : collapse,
   );
-  const pullHeader = details && expand;
+  const pullHeader = details && navigation.parent === "player" && expand;
   return (
     <>
       <ScreenTransition>

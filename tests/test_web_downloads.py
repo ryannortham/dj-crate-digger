@@ -83,7 +83,7 @@ def check_phone_download_tabs(page):
     assert page.get_by_role("heading", level=1).evaluate("el => el.scrollWidth <= el.clientWidth")
     assert tabs.evaluate("el => el.scrollWidth <= el.clientWidth")
     page.set_viewport_size({"width": 390, "height": 900})
-    page.wait_for_function("!document.activeViewTransition")
+    page.wait_for_function("() => !document.activeViewTransition")
     page.evaluate("""() => {
         document.documentElement.style.setProperty('--motion-content', '240ms');
         document.documentElement.style.setProperty('--ease-standard', 'linear');
@@ -107,15 +107,20 @@ def check_phone_download_tabs(page):
         "aria-selected", "true"
     )
     expect(tabs.get_by_role("tab", selected=True)).to_have_text("History")
-    page.wait_for_function("!document.activeViewTransition")
+    page.wait_for_function("() => !document.activeViewTransition")
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '700ms')")
     tabs.get_by_role("tab", name="Queue", exact=True).dispatch_event("mousedown", {"button": 0})
     expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
     tabs.get_by_role("tab", name="History", exact=True).dispatch_event("mousedown", {"button": 0})
     expect(tabs.get_by_role("tab", selected=True)).to_have_text("History")
-    page.wait_for_function("!document.activeViewTransition")
+    page.wait_for_function("() => !document.activeViewTransition")
+    history_length = page.evaluate("history.length")
     tabs.get_by_role("tab", name="Queue", exact=True).click()
     expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
+    page.wait_for_function(
+        "() => document.getAnimations().some(a => a.animationName === 'screen-in')"
+    )
+    assert page.evaluate("history.length") == history_length + 1
     page.reload()
     expect(tabs.get_by_role("tab", name="Queue", exact=True)).to_have_attribute(
         "aria-selected", "true"
@@ -128,7 +133,7 @@ def check_interrupted_history_load(page):
     page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 1440, "height": 900})
     expect(page.locator(".downloads-list .track-row")).to_have_count(1)
-    page.wait_for_function("!document.activeViewTransition")
+    page.wait_for_function("() => !document.activeViewTransition")
     held = []
     page.route("**/api/downloads?tab=history&**", lambda route: held.append(route))
     history_tab = page.get_by_role("tab", name="History", exact=True)

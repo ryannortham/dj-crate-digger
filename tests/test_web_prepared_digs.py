@@ -11,7 +11,7 @@ from web_helpers import PreparedDigDouble, fulfil_web_response, resize_and_settl
 
 
 def _click_card_body(page, card):
-    """Click away from the name, set links and controls, then check the workspace fade."""
+    """Click away from the name, set links and controls, then check the forward slide."""
     page.wait_for_function("!document.activeViewTransition")
     page.evaluate("""() => {
         document.documentElement.style.setProperty('--motion-content', '600ms');
@@ -21,9 +21,11 @@ def _click_card_body(page, card):
     box = card.bounding_box()
     # The middle of the card can contain a set link as the disclosure opens.
     card.click(position={"x": box["width"] * 0.15, "y": box["height"] * 0.30})
-    page.wait_for_function("""() => ['screen-in', 'screen-out'].every(name =>
+    page.wait_for_function("""() => ['page-in', 'page-out'].every(name =>
         document.getAnimations().some(a => a.animationName === name &&
-            a.effect.getTiming().duration === 600 && a.effect.getTiming().easing === 'linear'))""")
+            a.effect.getTiming().duration === 600 && a.effect.getTiming().easing === 'linear' &&
+            new DOMMatrix(a.effect.getKeyframes().find(f => f.opacity === '0').transform).m41 ===
+                (name === 'page-in' ? 24 : -24)))""")
     page.wait_for_function("!document.activeViewTransition")
 
 

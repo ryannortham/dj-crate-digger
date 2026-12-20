@@ -229,20 +229,25 @@ export function Downloads({
   const sentinel = useRef<HTMLDivElement>(null);
   const { jobs, connection } = useDownloads();
   const queryClient = useQueryClient();
-  const requestedTab = useRef(tab);
+  // Pointer down and focus can both request the same tab before its data
+  // arrives. Only the latest request may animate and push a history entry.
+  const request = useRef(0);
+  function cancelTabChange() {
+    request.current++;
+  }
   useTabBack("downloads", "on-deck", (value) => {
-    requestedTab.current = value;
+    cancelTabChange();
     commitTab(value);
   });
   async function changeTab(value: string) {
-    requestedTab.current = value;
+    const id = ++request.current;
     if (value === tab) return;
     try {
       await queryClient.ensureInfiniteQueryData(tabQuery(value));
     } catch {
       // Commit the destination's error state so its Retry control stays available.
     }
-    if (requestedTab.current !== value) return;
+    if (request.current !== id) return;
     commitTab(value);
     const params = new URLSearchParams(location.search);
     params.set("tab", value === "history" ? "history" : "queue");
@@ -385,12 +390,10 @@ export function Downloads({
             <ScreenTabs aria-label="Downloads" id="downloads-tabs">
               <TabsTrigger
                 value="on-deck"
-                onMouseDown={() => {
-                  requestedTab.current = "on-deck";
-                }}
+                onMouseDown={cancelTabChange}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ")
-                    requestedTab.current = "on-deck";
+                    cancelTabChange();
                 }}
                 onPointerEnter={() =>
                   void queryClient.prefetchInfiniteQuery(tabQuery("on-deck"))
@@ -403,12 +406,10 @@ export function Downloads({
               </TabsTrigger>
               <TabsTrigger
                 value="history"
-                onMouseDown={() => {
-                  requestedTab.current = "history";
-                }}
+                onMouseDown={cancelTabChange}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ")
-                    requestedTab.current = "history";
+                    cancelTabChange();
                 }}
                 onPointerEnter={() =>
                   void queryClient.prefetchInfiniteQuery(tabQuery("history"))

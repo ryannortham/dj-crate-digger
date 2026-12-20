@@ -7,6 +7,34 @@ from test_web_review_controls import swipe
 from web_helpers import check_phone_brand, check_phone_navigation, settle
 
 
+def check_player_return(page, offset):
+    # Inspect both snapshots before finishing early. A second sheet entrance
+    # would expose the library through the incoming page.
+    page.wait_for_function("document.getAnimations().some(a => a.animationName === 'page-in')")
+    assert page.evaluate(
+        """offset => {
+        const animations = document.getAnimations();
+        const sheet = document.querySelector('.now-playing-sheet');
+        const incoming = animations.find(a => a.animationName === 'page-in').effect;
+        const outgoing = animations.find(a => a.animationName === 'page-out').effect;
+        const start = incoming.getKeyframes()[0];
+        const end = outgoing.getKeyframes().at(-1);
+        const from = new DOMMatrix(start.transform);
+        const to = new DOMMatrix(end.transform);
+        const correct = start.opacity === '0' && end.opacity === '0' &&
+            from.m41 === offset[0] && from.m42 === offset[1] &&
+            from.m41 === -to.m41 && from.m42 === -to.m42 &&
+            getComputedStyle(sheet).opacity === '1' && sheet.getBoundingClientRect().top === 0 &&
+            !animations.some(a => a.effect.pseudoElement?.includes('player-body') ||
+                a.id === 'queue-promote');
+        document.activeViewTransition.skipTransition();
+        return correct;
+    }""",
+        offset,
+    )
+    page.wait_for_function("!document.activeViewTransition")
+
+
 def test_play_queue_dismissal_and_selection(browser_page):
     page = browser_page
     page.emulate_media(reduced_motion="no-preference")
@@ -122,7 +150,11 @@ def test_play_queue_dismissal_and_selection(browser_page):
     page.keyboard.press("ArrowDown")
     expect(page.locator(".track-row.selected")).to_contain_text("Discovery 2")
     expect(drawer).to_be_visible()
+    page.emulate_media(reduced_motion="no-preference")
+    page.evaluate("document.documentElement.style.setProperty('--motion-content', '1500ms')")
     drawer.locator(".queue-item").get_by_role("button", name="Discovery 2 Producer").click()
+    check_player_return(page, [-24, 0])
+    page.emulate_media(reduced_motion="reduce")
     player = page.get_by_role("dialog", name="Now playing", exact=True)
     expect(player.locator("#playing strong")).to_have_text("Discovery 2")
     expect(drawer).to_be_hidden()
@@ -701,7 +733,7 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(rows.nth(2)).to_contain_text("Discovery 4")
     expect(rows.last).to_be_in_viewport(ratio=1)
     assert audio.evaluate("node => node === document.querySelector('audio') && node.paused")
-    page.go_back()
+    swipe(page, (90, 30), (290, 30))
     expect(drawer).to_be_hidden()
     expect(player).to_be_visible()
     expect(player.get_by_role("button", name="Play queue", exact=True)).to_be_focused()
@@ -713,10 +745,10 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     }""")
     player.get_by_role("button", name="Play queue", exact=True).tap()
     expect(drawer).to_be_visible()
-    page.wait_for_function("document.getAnimations().some(a => a.animationName === 'player-in')")
+    page.wait_for_function("document.getAnimations().some(a => a.animationName === 'page-in')")
     assert page.evaluate("""() => {
         const animations = document.getAnimations();
-        return animations.some(a => a.animationName === 'player-in' &&
+        return animations.some(a => a.animationName === 'page-in' &&
             a.effect.getTiming().duration === 1500) &&
             !animations.some(a => a.effect.pseudoElement?.includes('workspace'));
     }""")
@@ -745,7 +777,12 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(page.locator(".mobile-mini")).to_have_count(0)
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 2")
     expect(details.get_by_role("button", name="Like Discovery 2", exact=True)).to_be_visible()
+    page.emulate_media(reduced_motion="no-preference")
+    page.evaluate("document.documentElement.style.setProperty('--motion-content', '1500ms')")
     page.go_back()
+    check_player_return(page, [0, -24])
+    page.evaluate("document.documentElement.style.removeProperty('--motion-content')")
+    page.emulate_media(reduced_motion="reduce")
     expect(player.locator("#playing strong")).to_have_text("Discovery 2")
     player.get_by_role("button", name="Pause", exact=True).tap()
     page.go_back()

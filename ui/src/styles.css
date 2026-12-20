@@ -2420,23 +2420,44 @@ main:has(#workspace[data-view="dig"]) {
   animation: screen-in var(--motion-content) var(--ease-standard) both;
   mix-blend-mode: normal;
 }
-/* Keep the sheet chrome and the workspace out of player page changes. */
+/* A destination and its parent share one axis, reversed on return. */
+::view-transition-group(.page-forward),
+::view-transition-group(.page-back),
 ::view-transition-group(player) {
   animation: none;
   overflow: clip;
+  --page-x: 24px;
+  --page-y: 0px;
 }
+::view-transition-group(.page-back),
+::view-transition-group(.player-back) {
+  --page-x: -24px;
+}
+::view-transition-group(.player-up) {
+  --page-x: 0px;
+  --page-y: 24px;
+}
+::view-transition-group(.player-down) {
+  --page-x: 0px;
+  --page-y: -24px;
+}
+::view-transition-old(.page-forward),
+::view-transition-new(.page-forward),
+::view-transition-old(.page-back),
+::view-transition-new(.page-back),
 ::view-transition-old(player),
 ::view-transition-new(player) {
-  /* Keep overlapping page snapshots at full brightness during the crossfade. */
   mix-blend-mode: plus-lighter;
-  animation: player-in var(--motion-content) var(--ease-standard) both;
+  animation: page-in var(--motion-content) var(--ease-standard) both;
 }
+::view-transition-old(.page-forward),
+::view-transition-old(.page-back),
 ::view-transition-old(player) {
-  animation-name: player-out;
+  animation-name: page-out;
 }
-::view-transition-new(.player-back),
-::view-transition-old(.player-back) {
-  --player-offset: -24px;
+/* Only opening the player over the library needs a separate sheet entrance. */
+:root:active-view-transition-type(player, pull) .now-playing-sheet[data-state] {
+  transition: none;
 }
 /* Keep the cover, title and timeline together in the scrolling snapshot.
    Only the controls that have to change position leave that surface. */
@@ -2447,11 +2468,6 @@ main:has(#workspace[data-view="dig"]) {
   }
   &:has([data-player-page="scroll"]) #sheet-detail {
     view-transition-class: body-expand;
-  }
-  /* The gesture already drives the sheet. Its entrance translation would
-     put the buttons below their track on the return trip. */
-  .now-playing-sheet[data-state] {
-    transition: none;
   }
   #sheet-embed {
     .transport button:first-child {
@@ -2696,41 +2712,16 @@ main:has(#workspace[data-view="dig"]) {
     animation-timing-function: linear;
   }
 }
-/* A tap or Back uses the standard fade, without any drag measurements. */
-:root:not(:active-view-transition-type(pull)) {
-  &::view-transition-old(.body-collapse),
-  &::view-transition-new(.body-expand),
-  &::view-transition-old(.player-collapse),
-  &::view-transition-new(.player-expand) {
-    animation: player-tap var(--motion-content) var(--ease-standard) both;
-  }
-  &::view-transition-new(.body-collapse),
-  &::view-transition-old(.body-expand),
-  &::view-transition-new(.player-collapse),
-  &::view-transition-old(.player-expand) {
-    animation: player-tap var(--motion-content) var(--ease-standard) reverse
-      both;
-  }
-}
-@keyframes player-tap {
-  from {
-    opacity: 1;
-  }
-  50%,
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes player-in {
+@keyframes page-in {
   from {
     opacity: 0;
-    transform: translateX(var(--player-offset, 24px));
+    transform: translate(var(--page-x), var(--page-y));
   }
 }
-@keyframes player-out {
+@keyframes page-out {
   to {
     opacity: 0;
-    transform: translateX(calc(-1 * var(--player-offset, 24px)));
+    transform: translate(calc(-1 * var(--page-x)), calc(-1 * var(--page-y)));
   }
 }
 .track-transition {

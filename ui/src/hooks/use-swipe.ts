@@ -55,7 +55,8 @@ export function useSwipe(
     const pull = gesture.threshold === undefined ? trackPull(at) : undefined;
     const sign = gesture.directions.up ? -1 : 1;
     const slide =
-      gesture.directions.left || gesture.directions.right
+      gesture.threshold === undefined &&
+      (gesture.directions.left || gesture.directions.right)
         ? trackPull(at)
         : undefined;
     const controller = new AbortController();
@@ -143,11 +144,12 @@ export function useSwipe(
 export function useSwipeDismiss(
   dismiss: () => void,
   enabled: (target: Element) => boolean = () => true,
+  direction: "right" | "down" = "down",
 ) {
   return useSwipe((_, target) =>
     enabled(target)
       ? {
-          directions: { down: dismiss },
+          directions: { [direction]: dismiss },
           threshold: 72,
         }
       : undefined,

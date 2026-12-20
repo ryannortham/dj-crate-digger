@@ -5,7 +5,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useScreenTransition } from "@/components/screen-transition";
+import {
+  useScreenTransition,
+  type PlayerDirection,
+} from "@/components/screen-transition";
 import { playerPull } from "./player-pull";
 import { mobileQuery } from "./use-mobile";
 
@@ -67,32 +70,33 @@ export function usePhoneLayer(key: string) {
 // React can capture the old screen before committing the next one.
 function useDestination<T>(
   target: T,
-  motion?: (from: T, to: T) => "player" | "workspace" | "sheet",
+  motion: (
+    from: T,
+    to: T,
+  ) => "player" | "forward" | "back" | "workspace" | "sheet",
 ) {
   const [screens, setScreens] = useState({ current: target, previous: target });
   const change = useCallback((next: T) => {
     setScreens(({ current }) => ({ current: next, previous: current }));
   }, []);
   const { current } = screens;
-  const scope = motion?.(current, target);
-  const commit = useScreenTransition(
-    current,
-    change,
-    scope === "player" ? scope : undefined,
-  );
-  const animate = scope !== "sheet";
-  if (!animate && target !== current) change(target);
+  const scope = motion(current, target);
+  const commit = useScreenTransition(current, change);
+  if (scope === "sheet" && target !== current) change(target);
   useEffect(() => {
-    if (!animate || target === current) return;
-    const frame = requestAnimationFrame(() => commit(target));
+    if (scope === "sheet" || target === current) return;
+    const frame = requestAnimationFrame(() => commit(target, scope));
     return () => cancelAnimationFrame(frame);
-  }, [target, current, commit, animate]);
+  }, [target, current, commit, scope]);
   return screens;
 }
 
 export function useTransitionedPhoneLayer(key: string) {
   const [layer, setLayer] = usePhoneLayer(key);
-  return [useDestination(layer).current, setLayer] as const;
+  const { current } = useDestination(layer, (_, to) =>
+    to ? "forward" : "back",
+  );
+  return [current, setLayer] as const;
 }
 
 export function closePlayerPage() {
@@ -180,10 +184,12 @@ function usePlayerScreens() {
   // The preview changes only the rendered page. History and the selected
   // library row change once, when the gesture is accepted.
   const [preview, setPreview] = useState<Preview>();
-  const stage = useScreenTransition(preview, setPreview, "pull");
+  const stage = useScreenTransition(preview, setPreview);
   const screens = useDestination(target, (from, to) => {
     if (preview) return "sheet";
     if (from && to) return "player";
+    if (to?.page === "details") return "forward";
+    if (from?.page === "details") return "back";
     // Radix handles opening and dismissing the immersive player over a tab.
     return (from ?? to)?.page === "player" ? "sheet" : "workspace";
   });
@@ -210,7 +216,7 @@ function usePlayerScreens() {
     const pull = playerPull(() =>
       setPreview((p) => (p?.pull === pull ? undefined : p)),
     );
-    stage({ from: target, to, pull });
+    stage({ from: target, to, pull }, "pull");
     return pull;
   }
   const current = preview?.to ?? screens.current;
@@ -228,16 +234,15 @@ export function usePlayerNavigation() {
   const { page, parent } = current ?? {};
   const destination = page === "genre" ? parent : page;
   const back = !!page && previous?.parent === page;
-  const direction: "collapse" | "expand" | "forward" | "back" =
-    page === "details" && previous?.page === "player"
-      ? "collapse"
-      : page === "player" && previous?.page === "details"
-        ? "expand"
-        : back
-          ? "back"
-          : "forward";
+  function direction(): PlayerDirection {
+    if (page === "genre") return "up";
+    if (previous?.page === "genre") return "down";
+    if (page === "details" && previous?.page === "player") return "up";
+    if (page === "player" && previous?.page === "details") return "down";
+    return back ? "back" : "forward";
+  }
   return {
-    direction,
+    direction: direction(),
     expanding,
     beginPull,
     page,
