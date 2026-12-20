@@ -492,7 +492,7 @@ it("renders profile biography as plain text and opens the shared read-more dialo
   const facts = container.querySelector(".profile-facts")!;
   expect(
     Array.from(facts.querySelectorAll("dt"), (el) => el.textContent),
-  ).toEqual(["Liked:", "Skipped:", "Disliked:", "Cooldown until:"]);
+  ).toEqual(["Liked:", "Passed:", "Disliked:", "Cooldown until:"]);
   expect(
     Array.from(facts.querySelectorAll("dd"), (el) => el.textContent).slice(
       0,

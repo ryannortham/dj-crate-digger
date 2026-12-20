@@ -1,10 +1,13 @@
 import {
+  createContext,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   type MouseEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { milliseconds } from "@/components/card-entrance";
 import { MobilePanel } from "@/components/screen";
 import { ListLoading } from "@/components/shared";
@@ -17,7 +20,7 @@ import { providerLabel } from "@/lib/providers";
 import { useMobile } from "@/hooks/use-mobile";
 import { SidebarDrawer } from "@/components/ui/sidebar-drawer";
 import { openPlayerPage, pageState } from "@/hooks/use-phone-navigation";
-import { ListMusic } from "lucide-react";
+import { ListMusic, Pin, PinOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackIdentity, TrackTitle } from "@/components/track-title";
 import type { Track } from "@/lib/types";
@@ -273,12 +276,69 @@ export function PhoneQueueButton() {
   );
 }
 
+export const QueueDock = createContext<{
+  pinned: boolean;
+  target: HTMLElement | null;
+  setPinned: (pin: boolean) => void;
+} | null>(null);
+
 export function PlayQueue(props: QueueProps) {
+  const dock = useContext(QueueDock);
+  if (dock?.pinned) {
+    return (
+      <>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="rounded-full bg-accent text-primary"
+          tooltip="Unpin play queue"
+          aria-label="Play queue"
+          aria-pressed="true"
+          onClick={() => dock.setPinned(false)}
+        >
+          <ListMusic />
+        </Button>
+        {dock.target &&
+          createPortal(
+            <>
+              <div className="flex items-center justify-between px-5 py-4">
+                <h2 className="text-lg font-semibold">Play queue</h2>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Unpin play queue"
+                  className="queue-unpin"
+                  tooltip="Unpin play queue"
+                  onClick={() => dock.setPinned(false)}
+                >
+                  <PinOff />
+                </Button>
+              </div>
+              <QueueList {...props} />
+            </>,
+            dock.target,
+          )}
+      </>
+    );
+  }
   return (
     <SidebarDrawer
       title="Play queue"
       slot="play-queue"
       icon={<ListMusic />}
+      action={
+        dock && (
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Pin play queue"
+            tooltip="Pin play queue"
+            onClick={() => dock.setPinned(true)}
+          >
+            <Pin />
+          </Button>
+        )
+      }
       description="Current and upcoming tracks in playback order."
     >
       <QueueList {...props} />

@@ -1,5 +1,5 @@
 import type { Assessment, Queue, Run } from "./types";
-export const labels = { up: "Liked", down: "Disliked", dismiss: "Skipped" };
+export const labels = { up: "Liked", down: "Disliked", dismiss: "Passed" };
 export function safeUrl(value?: string | null) {
   if (!value) return null;
   try {

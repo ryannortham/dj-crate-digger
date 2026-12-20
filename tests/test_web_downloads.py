@@ -528,7 +528,9 @@ def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page):
         })""")
         expect(panel.locator(".dig-run-counts > div").first).to_have_text("Tracks5")
         expect(panel.get_by_text("Active", exact=True)).to_have_count(0)
-        button = panel.get_by_role("button", name="Download tracks", exact=True)
+        button = page.locator(".workspace-header").get_by_role(
+            "button", name="Download tracks", exact=True
+        )
         expect(button.locator("svg")).to_have_count(0)
         assert button.evaluate("""el => {
             const range = document.createRange();
@@ -834,7 +836,7 @@ def test_track_table_adapts_as_each_panel_closes(download_page):
             expect(row.locator(".compact-portrait-count")).to_have_text("+3")
         assert row.locator(".track-providers").is_visible() == (width > 832)
         assert row.locator(".last-seen").is_visible() == (width > 768)
-        assert row.locator(".review-actions").is_visible() == (width > 928)
+        expect(row.locator(".review-actions")).to_be_visible()
         assert row.evaluate("el => el.scrollWidth <= el.clientWidth")
 
     resize_and_settle(page, 2560, 1376)

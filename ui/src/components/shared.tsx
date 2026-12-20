@@ -94,9 +94,11 @@ export function Loading({
 export function ListLoading({
   label,
   inline = false,
+  visible = false,
 }: {
   label: string;
   inline?: boolean;
+  visible?: boolean;
 }) {
   return (
     <div
@@ -109,7 +111,7 @@ export function ListLoading({
         className="size-4 motion-safe:animate-spin"
         aria-hidden="true"
       />
-      <span className="sr-only">{label}</span>
+      <span className={visible ? "ml-2 text-sm" : "sr-only"}>{label}</span>
     </div>
   );
 }

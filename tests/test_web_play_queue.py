@@ -133,8 +133,20 @@ def test_play_queue_dismissal_and_selection(browser_page):
     expect(drawer).not_to_be_visible()
     expect(trigger).to_be_focused()
 
-    # Verify player and review shortcuts while the phone play queue drawer is open.
     page.emulate_media(reduced_motion="reduce")
+    # Pin the same queue beside the list without moving the player's controls.
+    trigger_x = trigger.bounding_box()["x"]
+    trigger.click()
+    drawer.get_by_role("button", name="Pin play queue", exact=True).click()
+    pinned = page.get_by_role("complementary", name="Play queue", exact=True)
+    expect(pinned.locator(".play-queue-track[aria-current]")).to_contain_text("Discovery 2")
+    expect(backdrop).to_have_count(0)
+    assert abs(trigger.bounding_box()["x"] - trigger_x) < 1
+    pinned.get_by_role("button", name="Unpin play queue").click()
+    expect(trigger).to_be_focused()
+    expect(page.locator("#detail")).to_be_visible()
+
+    # Verify player and review shortcuts while the phone play queue drawer is open.
     page.set_viewport_size({"width": 390, "height": 844})
     page.get_by_role("button", name="Play Discovery 1", exact=True).click()
     page.get_by_role("button", name="Pause", exact=True).click()

@@ -10,6 +10,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -25,11 +26,7 @@ import {
   Settings,
   Users,
 } from "lucide-react";
-import {
-  useDefaultLayout,
-  useGroupRef,
-  usePanelRef,
-} from "react-resizable-panels";
+import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { ThemeProvider, useTheme } from "next-themes";
 import { Choice, ChoiceGroup } from "@/components/ui/choice-group";
 import { AppearancePreview } from "@/components/appearance-preview";
@@ -60,6 +57,7 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { QueueDock } from "@/features/play-queue";
 import { PhoneListening } from "@/features/player-sheet";
 import {
   ResizableHandle,
@@ -164,8 +162,7 @@ import {
 } from "@/hooks/use-phone-navigation";
 import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
 
-const tabletQuery =
-  "(min-width: 851px) and (max-width: 1100px) and (pointer: coarse)";
+const compactDesktopQuery = "(min-width: 851px) and (max-width: 1100px)";
 const settingsViews: View[] = [
   "security",
   "appearance",
@@ -623,58 +620,36 @@ function Workspace({
     const main = mainRef.current;
     if (main && mobile && view === "people") main.scrollTop = 0;
   }, [mobile, view, person]);
-  const observeMain = useCallback((main: HTMLElement | null) => {
-    mainRef.current = main;
-    if (!main) return;
-    const update = () => {
-      playerFooter.current?.style.setProperty(
-        "--workspace-scrollbar",
-        `${main.offsetWidth - main.clientWidth}px`,
-      );
-    };
-    const observer = new ResizeObserver(update);
-    observer.observe(main);
-    update();
-    return () => observer.disconnect();
-  }, []);
   const obscuredPlayerHeight = useRef<number | undefined>(undefined);
-  const tablet = useMedia(tabletQuery);
-
+  const compactDesktop = useMedia(compactDesktopQuery);
+  const { pinned, setQueueTarget, queueDock } = useQueueDock(
+    view,
+    listening,
+    compactDesktop,
+    library.playbackTrack,
+  );
   const [navCollapsed, setNavCollapsed] = useState(
-      readStorage("crate-digger-nav-collapsed") === "true",
-    ),
-    [detailCollapsed, setDetailCollapsed] = useState(
-      readStorage("crate-digger-detail-collapsed") === "true",
-    );
-  const initialPanelSizes = useRef(panelSizes(navCollapsed, detailCollapsed));
-  const navRef = usePanelRef(),
-    detailRef = usePanelRef();
+    () => readStorage("crate-digger-nav-collapsed") === "true",
+  );
+  const navRef = usePanelRef();
   const panels = usePanelMotion();
-  const inspectorPanels = usePanelMotion();
-  const inspectorGroup = useGroupRef();
-  const inspectorWidth = useRef<number | undefined>(undefined);
-  const inspectorPresent = useRef(false);
-  // Keep the last wide layout independent of temporary tablet constraints.
-  const wideSizes = useRef({ ...initialPanelSizes.current });
+  const initialNav = useRef(navCollapsed ? 64 : 224);
+  const wideNav = useRef(initialNav.current);
   const adapting = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (mobile) return;
-    if (tablet) {
+    if (compactDesktop) {
       adapting.current = true;
       navRef.current?.collapse();
-      if (wideSizes.current.detail >= 100) detailRef.current?.resize(288);
     } else if (adapting.current) {
-      navRef.current?.resize(wideSizes.current.nav);
-      detailRef.current?.resize(wideSizes.current.detail);
+      navRef.current?.resize(wideNav.current);
       adapting.current = false;
     }
-  }, [tablet, mobile, navRef, detailRef]);
+  }, [compactDesktop, mobile, navRef]);
   useEffect(() => {
-    if (!tablet && !mobile) {
+    if (!compactDesktop && !mobile)
       writeStorage("crate-digger-nav-collapsed", String(navCollapsed));
-      writeStorage("crate-digger-detail-collapsed", String(detailCollapsed));
-    }
-  }, [navCollapsed, detailCollapsed, tablet, mobile]);
+  }, [navCollapsed, compactDesktop, mobile]);
 
   const [sidePanelHidden, setSidePanelHidden] = useState(false);
   function showInspector() {
@@ -689,7 +664,23 @@ function Workspace({
       return !sidePanelHidden && (setupSkipped || !setup.data?.setup?.needed);
     return view === "downloads" && !sidePanelHidden;
   }
-  const hasInspector = showInspector();
+  const {
+    hasInspector,
+    inspectorMode,
+    detailRef,
+    detailCollapsed,
+    inspectorPanels,
+    initialWidth,
+    toggleDetail,
+    rememberWidth,
+  } = useInspectorWidth({
+    view,
+    mobile,
+    pinned,
+    listening,
+    show: showInspector(),
+    compact: compactDesktop,
+  });
   const previousLayout = useDefaultLayout({
     id: "crate-digger-panels",
     panelIds: hasInspector
@@ -1052,7 +1043,7 @@ function Workspace({
                 onHistorySelect={() => {
                   if (detailRef.current?.isCollapsed()) {
                     panels.stop();
-                    inspectorPanels.toggle(detailRef.current);
+                    toggleDetail();
                   }
                 }}
                 onPresetConsumed={() => setPreset(undefined)}
@@ -1296,7 +1287,7 @@ function Workspace({
   const pageHeader = renderHeader();
   const renderMain = () => (
     <main
-      ref={observeMain}
+      ref={mainRef}
       className={
         settings
           ? "settings-view"
@@ -1357,12 +1348,17 @@ function Workspace({
       ) : (
         workspace
       )}
-      {playerPanel}
+      {mobile && playerPanel}
     </div>
   );
   // A desktop percentage can fall below the collapse threshold on tablet mount.
   function defaultInspectorLayout() {
-    if (tablet) return undefined;
+    if (
+      compactDesktop ||
+      inspectorMode !== "listen" ||
+      initialWidth !== undefined
+    )
+      return undefined;
     return (
       inspectorLayout.defaultLayout ??
       (hasInspector && initialInspectorLayout
@@ -1375,50 +1371,54 @@ function Workspace({
       id="inspector-panel"
       panelRef={detailRef}
       groupResizeBehavior="preserve-pixel-size"
-      defaultSize={initialPanelSizes.current.detail}
+      defaultSize={320}
       minSize={256}
       maxSize={520}
-      collapsible
+      collapsible={!pinned}
       collapsedSize={48}
     >
-      <aside id="inspector" className={detailCollapsed ? "collapsed" : ""}>
-        <div className="inspector-heading">
-          <Button
-            id="toggle-detail"
-            variant="ghost"
-            size="icon"
-            aria-label={`${detailCollapsed ? "Expand" : "Collapse"} ${view === "downloads" ? "downloads" : view === "dig" ? "dig" : "player"} sidebar`}
-            aria-expanded={!detailCollapsed}
-            onClick={() => {
-              panels.stop();
-              inspectorPanels.toggle(detailRef.current);
-            }}
-          >
-            {detailCollapsed ? <ChevronLeft /> : <ChevronRight />}
-          </Button>
-        </div>
-        <ScrollArea
-          className="inspector-scroll min-h-0 flex-1"
-          viewportClassName="inspector-body"
-          inert={detailCollapsed}
-          aria-hidden={detailCollapsed}
-        >
-          {view === "dig" || view === "downloads" ? (
-            <div ref={setDigSidebar} className="dig-panel-slot" />
-          ) : (
-            <ErrorBoundary
-              scope="track details"
-              resetKey={library.selected?.track_id}
+      {pinned ? (
+        <aside id="inspector" aria-label="Play queue" ref={setQueueTarget} />
+      ) : (
+        <aside id="inspector" className={detailCollapsed ? "collapsed" : ""}>
+          <div className="inspector-heading">
+            <Button
+              id="toggle-detail"
+              variant="ghost"
+              size="icon"
+              aria-label={`${detailCollapsed ? "Expand" : "Collapse"} ${view === "downloads" ? "downloads" : view === "dig" ? "dig" : "player"} sidebar`}
+              aria-expanded={!detailCollapsed}
+              onClick={() => {
+                panels.stop();
+                toggleDetail();
+              }}
             >
-              <Inspector
-                library={library}
-                onPerson={selectPerson}
-                play={playRelated}
-              />
-            </ErrorBoundary>
-          )}
-        </ScrollArea>
-      </aside>
+              {detailCollapsed ? <ChevronLeft /> : <ChevronRight />}
+            </Button>
+          </div>
+          <ScrollArea
+            className="inspector-scroll min-h-0 flex-1"
+            viewportClassName="inspector-body"
+            inert={detailCollapsed}
+            aria-hidden={detailCollapsed}
+          >
+            {view === "dig" || view === "downloads" ? (
+              <div ref={setDigSidebar} className="dig-panel-slot" />
+            ) : (
+              <ErrorBoundary
+                scope="track details"
+                resetKey={library.selected?.track_id}
+              >
+                <Inspector
+                  library={library}
+                  onPerson={selectPerson}
+                  play={playRelated}
+                />
+              </ErrorBoundary>
+            )}
+          </ScrollArea>
+        </aside>
+      )}
     </ResizablePanel>
   );
   const renderDesktopLayout = () => (
@@ -1428,7 +1428,7 @@ function Workspace({
         orientation="horizontal"
         className="shell"
         defaultLayout={layout.defaultLayout ?? initialLayout}
-        onLayoutChanged={tablet ? undefined : layout.onLayoutChanged}
+        onLayoutChanged={compactDesktop ? undefined : layout.onLayoutChanged}
         onPointerDownCapture={(event) => {
           if (
             (event.target as HTMLElement).closest(
@@ -1450,7 +1450,7 @@ function Workspace({
           id="nav"
           panelRef={navRef}
           groupResizeBehavior="preserve-pixel-size"
-          defaultSize={initialPanelSizes.current.nav}
+          defaultSize={initialNav.current}
           minSize={208}
           maxSize={360}
           collapsedSize={64}
@@ -1458,95 +1458,54 @@ function Workspace({
           onResize={(size) => {
             if (
               !adapting.current &&
-              !window.matchMedia(tabletQuery).matches &&
+              !window.matchMedia(compactDesktopQuery).matches &&
               window.innerWidth > 850
             )
-              wideSizes.current.nav = size.inPixels;
+              wideNav.current = size.inPixels;
             setNavCollapsed(size.inPixels < 100);
           }}
         >
           {renderNavigation()}
         </ResizablePanel>
         <ResizableHandle id="resize-nav" aria-label="Library width" />
-        <ResizablePanel id="workspace-panel" minSize={664}>
-          <ScreenTransition>
-            <ResizablePanelGroup
-              id="workspace-layout"
-              groupRef={inspectorGroup}
-              elementRef={inspectorPanels.group}
-              className="workspace-panels"
-              orientation="horizontal"
-              defaultLayout={defaultInspectorLayout()}
-              onLayoutChange={() => {
-                // Dragging must hide contents before the pointer is released.
-                const panel = detailRef.current;
-                if (panel) setDetailCollapsed(panel.isCollapsed());
-              }}
-              onLayoutChanged={(value, meta) => {
-                const present = "inspector-panel" in value;
-                const restoring = present && !inspectorPresent.current;
-                inspectorPresent.current = present;
-                if (
-                  restoring &&
-                  inspectorWidth.current !== undefined &&
-                  inspectorPanels.group.current
-                ) {
-                  const width =
-                    inspectorPanels.group.current.clientWidth -
-                    (document
-                      .getElementById("resize-detail")
-                      ?.getBoundingClientRect().width ?? 0);
-                  const percentage = (inspectorWidth.current / width) * 100;
-                  inspectorGroup.current?.setLayout({
-                    content: 100 - percentage,
-                    "inspector-panel": percentage,
-                  });
-                  return;
-                }
-                if (present && inspectorPanels.group.current) {
-                  // Remember the committed layout before navigation can unmount
-                  // the panel. ResizeObserver may not have delivered its pixels yet.
-                  const width =
-                    inspectorPanels.group.current.clientWidth -
-                    (document
-                      .getElementById("resize-detail")
-                      ?.getBoundingClientRect().width ?? 0);
-                  inspectorWidth.current =
-                    (width * value["inspector-panel"]) / 100;
-                  setDetailCollapsed(inspectorWidth.current < 100);
-                }
-                if (
-                  tablet ||
-                  adapting.current ||
-                  window.matchMedia(tabletQuery).matches
-                )
-                  return;
-                if (present && inspectorWidth.current !== undefined)
-                  wideSizes.current.detail = inspectorWidth.current;
-                inspectorLayout.onLayoutChanged(value, {
-                  ...meta,
-                  requestedLayout: undefined,
-                });
-              }}
-              onPointerDownCapture={inspectorPanels.stop}
-              onKeyDownCapture={inspectorPanels.stop}
-            >
-              <ResizablePanel id="content" minSize={400}>
-                {content}
-              </ResizablePanel>
-              {hasInspector && (
-                <>
-                  <ResizableHandle
-                    id="resize-detail"
-                    aria-label={
-                      view === "dig" ? "Dig panel width" : "Player width"
-                    }
-                  />
-                  {renderInspectorPanel()}
-                </>
-              )}
-            </ResizablePanelGroup>
-          </ScreenTransition>
+        {/* The expanded minimums have to fit together even when a panel
+            starts collapsed, otherwise the resizer scales both rails. */}
+        <ResizablePanel id="workspace-panel" minSize={616}>
+          <div className="content-column">
+            <ScreenTransition>
+              <ResizablePanelGroup
+                id="workspace-layout"
+                elementRef={inspectorPanels.group}
+                className="workspace-panels"
+                orientation="horizontal"
+                defaultLayout={defaultInspectorLayout()}
+                onLayoutChange={rememberWidth.onChange}
+                onLayoutChanged={rememberWidth.onCommit}
+                onPointerDownCapture={inspectorPanels.stop}
+                onKeyDownCapture={inspectorPanels.stop}
+              >
+                <ResizablePanel id="content" minSize={352}>
+                  {content}
+                </ResizablePanel>
+                {hasInspector && (
+                  <>
+                    <ResizableHandle
+                      id="resize-detail"
+                      aria-label={
+                        pinned
+                          ? "Queue width"
+                          : view === "dig"
+                            ? "Dig panel width"
+                            : "Player width"
+                      }
+                    />
+                    {renderInspectorPanel()}
+                  </>
+                )}
+              </ResizablePanelGroup>
+            </ScreenTransition>
+            <QueueDock value={queueDock}>{playerPanel}</QueueDock>
+          </div>
         </ResizablePanel>
       </ResizablePanelGroup>
     </div>
@@ -1668,6 +1627,125 @@ export default function App() {
   );
 }
 
-function panelSizes(navCollapsed: boolean, detailCollapsed: boolean) {
-  return { nav: navCollapsed ? 64 : 224, detail: detailCollapsed ? 48 : 320 };
+function useQueueDock(
+  view: View,
+  listening: boolean,
+  compactDesktop: boolean,
+  track: Track | null,
+) {
+  const [queuePinned, setQueuePinned] = useState(
+    () => readStorage("crate-digger-queue-pinned") === "true",
+  );
+  const [queueTarget, setQueueTarget] = useState<HTMLElement | null>(null);
+  const canPin = !compactDesktop && (listening || view === "people");
+  const pinned = canPin && queuePinned && !!track;
+  function setPinned(pin: boolean) {
+    setQueuePinned(pin);
+    writeStorage("crate-digger-queue-pinned", String(pin));
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>(
+          pin
+            ? "#inspector .queue-unpin"
+            : "footer [data-sidebar-trigger=play-queue]",
+        )
+        ?.focus({ preventScroll: true });
+    });
+  }
+  return {
+    pinned,
+    setQueueTarget,
+    queueDock: canPin ? { pinned, target: queueTarget, setPinned } : null,
+  };
+}
+
+// The same resizable panel stays mounted across workflows. Only persist
+// intentional changes, never the constrained result of a window resize.
+function useInspectorWidth({
+  view,
+  mobile,
+  pinned,
+  listening,
+  show,
+  compact,
+}: {
+  view: View;
+  mobile: boolean;
+  pinned: boolean;
+  listening: boolean;
+  show: boolean;
+  compact: boolean;
+}) {
+  const hasInspector = !mobile && (pinned || show);
+  const inspectorMode = pinned ? "queue" : listening ? "listen" : view;
+  const mode = hasInspector ? inspectorMode : null;
+  const detailRef = usePanelRef();
+  const inspectorPanels = usePanelMotion();
+  const narrow = useMedia("(max-width: 959px)");
+  const preference = `crate-digger-inspector-${mode}-width`;
+  const initialWidth = useMemo(() => {
+    if (compact) return narrow && mode === "listen" ? 48 : 288;
+    const saved = Number(readStorage(preference));
+    if ((saved === 48 && mode !== "queue") || (saved >= 256 && saved <= 520))
+      return saved;
+    if (mode === "queue") return 360;
+    if (mode !== "listen") return 320;
+    if (readStorage("crate-digger-detail-collapsed") === "true") return 48;
+    return undefined;
+  }, [compact, mode, narrow, preference]);
+  const [detailCollapsed, setDetailCollapsed] = useState(initialWidth === 48);
+  const manual = useRef(false);
+  const initialMode = useRef(mode);
+  useLayoutEffect(() => {
+    const first = mode === initialMode.current;
+    initialMode.current = null;
+    if (!mode || (first && initialWidth === undefined)) return;
+    manual.current = false;
+    // Registration of a newly added inspector completes with the group's
+    // layout. Wait for that commit before calling its imperative API.
+    const frame = requestAnimationFrame(() => {
+      detailRef.current?.resize(initialWidth ?? 320);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [mode, detailRef, initialWidth]);
+
+  const toggleDetail = () => {
+    manual.current = true;
+    inspectorPanels.toggle(detailRef.current);
+  };
+  const rememberWidth = {
+    onChange: (value: Record<string, number>) => {
+      if ("inspector-panel" in value)
+        setDetailCollapsed(!!detailRef.current?.isCollapsed());
+    },
+    onCommit: (
+      value: Record<string, number>,
+      meta: { isUserInteraction: boolean },
+    ) => {
+      const group = inspectorPanels.group.current;
+      const percentage = value["inspector-panel"];
+      if (!group || !percentage || !mode) return;
+      const width = Math.round(
+        ((group.clientWidth -
+          (group.querySelector("#resize-detail")?.clientWidth ?? 0)) *
+          percentage) /
+          100,
+      );
+      setDetailCollapsed(width < 100);
+      if (!compact && (manual.current || meta.isUserInteraction)) {
+        writeStorage(preference, String(width));
+      }
+      manual.current = false;
+    },
+  };
+  return {
+    hasInspector,
+    inspectorMode,
+    detailRef,
+    detailCollapsed,
+    inspectorPanels,
+    initialWidth,
+    toggleDetail,
+    rememberWidth,
+  };
 }

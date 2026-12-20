@@ -531,31 +531,6 @@
     height: 26px;
   }
 
-  .now-playing-icon {
-    display: grid;
-    isolation: isolate;
-    svg {
-      grid-area: 1 / 1;
-      /* Keep overlapping strokes at full brightness through the crossfade. */
-      mix-blend-mode: plus-lighter;
-      transition: none;
-    }
-    [data-active="false"] {
-      opacity: 0;
-      animation-play-state: paused;
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      svg {
-        transition:
-          opacity var(--motion-content) var(--ease-fade),
-          scale var(--motion-content) var(--ease-standard);
-      }
-      [data-active="false"] {
-        scale: 0.94;
-      }
-    }
-  }
-
   /* Keep the captured box the same size at both ends. Scaling lets the
      browser move Play on the same timeline as Previous and Next. */
   :root:active-view-transition-type(pull)
@@ -578,20 +553,6 @@
   #sheet-embed :is(.elapsed, .duration) {
     min-width: 5ch;
   }
-  #sheet-embed .duration {
-    text-align: right;
-    &[aria-hidden="true"] {
-      opacity: 0;
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      transition: opacity var(--motion-content) var(--ease-fade);
-      /* Cached metadata usually arrives before the old duration starts fading. */
-      &[aria-hidden="true"] {
-        transition-delay: var(--motion-fast);
-      }
-    }
-  }
-
   #sheet-embed .audio-player {
     gap: 4px;
   }

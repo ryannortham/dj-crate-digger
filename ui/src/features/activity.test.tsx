@@ -125,7 +125,10 @@ it("opens stored progress safely as literal text without starting a run", async 
 
   const { container } = mount();
 
+  const loading = screen.getByRole("status", { name: "Loading logs…" });
+  expect(loading.querySelector('[data-slot="skeleton"]')).toBeVisible();
   expect(await screen.findByText("Source unavailable")).toBeVisible();
+  expect(loading).not.toBeInTheDocument();
   const trigger = screen.getByRole("button", {
     name: "Details for Find tracklists",
   });

@@ -214,9 +214,16 @@ it("enables sign-in as soon as a provider is enabled", async () => {
   });
   const login = await screen.findByRole("button", { name: "Sign in to Tidal" });
   expect(login).toBeDisabled();
+  const heading = screen.getByRole("heading", { name: "Tidal" });
+  expect(heading).toHaveAccessibleDescription("Off");
+  heading.scrollIntoView = vi.fn();
+  fireEvent.click(screen.getByRole("button", { name: "Go to Tidal" }));
+  expect(heading).toHaveFocus();
+  expect(heading.scrollIntoView).toHaveBeenCalled();
   fireEvent.click(screen.getByLabelText("Enable Tidal"));
   await waitFor(() => expect(login).toBeEnabled());
   expect(login).toBeVisible();
+  expect(heading).toHaveAccessibleDescription("Enabled");
   expect(writes).toEqual([
     ["/api/integrations/provider/tidal", { field: "enabled", value: true }],
   ]);

@@ -1,9 +1,47 @@
-import { MobilePanel } from "@/components/screen";
+import { MobilePanel, SearchField } from "@/components/screen";
+import { InputGroupInput } from "@/components/ui/input-group";
+import { useMobile } from "@/hooks/use-mobile";
 import { SettingsTrigger } from "@/components/settings-disclosure";
-import { type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Failure, ListLoading } from "@/components/shared";
 import { LoadingTransition } from "@/components/loading-transition";
+
+/** Keep matching groups intact so users can compare all aliases and retain edits. */
+export function useGroupSearch<T>(
+  label: string,
+  groups: T[],
+  names: (group: T) => string[],
+) {
+  const mobile = useMobile();
+  const [search, setSearch] = useState("");
+  const term = mobile ? "" : search.trim().toLocaleLowerCase();
+  const matches = term
+    ? new Set(
+        groups.filter((group) =>
+          names(group).some((name) => name.toLocaleLowerCase().includes(term)),
+        ),
+      )
+    : undefined;
+  return {
+    hidden: (group: T) => !!matches && !matches.has(group),
+    clear: () => setSearch(""),
+    field: !mobile && (groups.length > 0 || search) && (
+      <>
+        <SearchField className="max-w-sm">
+          <InputGroupInput
+            type="search"
+            aria-label={label}
+            placeholder={`${label}…`}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </SearchField>
+        {matches?.size === 0 && <p role="status">No matching groups.</p>}
+      </>
+    ),
+  };
+}
 
 export function GroupingSection({
   id,

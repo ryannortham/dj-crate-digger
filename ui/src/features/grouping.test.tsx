@@ -143,6 +143,14 @@ it("renders saved variants without track counts on older servers", () => {
   expect(trigger).toHaveTextContent("Other names: 1");
   expect(trigger).toHaveTextContent("Tracks: —");
   fireEvent.click(trigger);
+  fill("Add another name", "Unfinished");
+  fill("Search artists and aliases", "missing");
+  expect(trigger).not.toBeVisible();
+  expect(trigger).toBeDisabled();
+  expect(screen.getByText("No matching groups.")).toBeVisible();
+  fill("Search artists and aliases", " vArIaNt on ");
+  expect(trigger).toBeVisible();
+  expect(field("Add another name")).toHaveValue("Unfinished");
   expect(screen.getByText("Variant One")).toBeVisible();
 });
 
@@ -434,6 +442,12 @@ it("shows only effective genre mappings and removes dependent aliases", async ()
   await settle();
   const trigger = button("Included genres for House");
   expect(trigger).toHaveTextContent("Included genres: 3");
+  fill("Search genres and aliases", "unknown");
+  expect(trigger).not.toBeVisible();
+  expect(trigger).toBeDisabled();
+  fill("Search genres and aliases", "deep-ho");
+  expect(trigger).toBeVisible();
+  fill("Search genres and aliases", "");
   fireEvent.click(trigger);
   const mappings = screen.getByRole("list", {
     name: "Genres included in House",

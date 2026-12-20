@@ -544,8 +544,10 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
 - `/api/...` – `status`, `integrations`, `queue`, `tracks/{id}` (and `/review`), `tracklists`,
   `feeds`, `prefs`, `settings`, and `runs`: `POST /api/runs {"kind":
   "tracklists-fetch", "params": {...}}` starts a run,
-  `GET /api/runs` accepts `before`, `limit`, `kind`, `status` (including `issues`) and
-  `integration` filters. Integration matching uses recorded parameters and result scope;
+  `GET /api/runs` accepts `before`, `limit`, `kind`, `status` and `integration` filters.
+  Use `status=issues` for failures, blocked runs and enrichment warnings, or
+  `status=incomplete` for failed runs with partial results and failed assessment retries,
+  excluding cancellations. Integration matching uses recorded parameters and result scope;
   historical runs without that scope remain available without the integration filter.
   `GET /api/runs/{id}` reports its durable `progress` stage snapshot and recent events.
   `GET /api/runs/{id}/events?after=SEQUENCE` streams authenticated SSE: `snapshot`, `progress`

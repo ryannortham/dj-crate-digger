@@ -333,14 +333,12 @@ def test_loading_transition_crossfades_with_shared_tokens(browser_page):
             page.wait_for_function("!document.activeViewTransition")
             assert pending
             mark = page.locator(".main-panel > .page-watermark")
-            expect(mark).to_have_css("opacity", "1")
-            expect(mark).to_have_attribute("aria-hidden", "true")
-            expect(mark).to_have_css("pointer-events", "none")
-            expect(mark.locator("svg")).to_have_css(
-                "animation-name", "none" if reduced else "watermark-pulse"
-            )
-            expect(page.locator("[data-page-loading] > .loading-transition-content")).to_have_css(
-                "opacity", "0"
+            expect(mark).to_have_css("opacity", "0")
+            status = page.get_by_role("status", name="Loading artists")
+            expect(status).to_have_text("Loading artists")
+            expect(status.locator("span")).to_be_in_viewport()
+            expect(status.locator("svg")).to_have_css(
+                "animation-name", "none" if reduced else "spin"
             )
             expect(page.locator(".workspace-header")).to_be_visible()
             expect(page.locator("#playing strong")).to_have_text("Discovery")

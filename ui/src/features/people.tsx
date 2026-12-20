@@ -21,7 +21,7 @@ import { MediaCard, type CardFact } from "@/components/media-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import "./compact-people.css";
 import { useMobile } from "@/hooks/use-mobile";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import { Accordion } from "@/components/ui/accordion";
 import { InspectorSection } from "@/components/inspector-section";
 import { SetsPanel } from "@/components/sets-panel";
@@ -263,7 +263,7 @@ function ProfileSkeleton() {
         <div className="profile-facts" aria-hidden="true">
           <Skeleton className="my-1 h-3 w-16" />
           <dl className="profile-metadata profile-person-metadata">
-            {["Liked:", "Skipped:", "Disliked:", "Cooldown until:"].map(
+            {["Liked:", "Passed:", "Disliked:", "Cooldown until:"].map(
               (label) => (
                 <div key={label}>
                   <dt>
@@ -705,6 +705,7 @@ function Profile({
 }) {
   const alignCards = useAlignedMediaCards();
   const compact = useMobile();
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const query = useQuery({
     queryKey: ["people", id],
     queryFn: () => getProfile(id),
@@ -808,7 +809,7 @@ function Profile({
           {(
             [
               ["Liked", headerPerson.liked_tracks],
-              [compact ? "Passed" : "Skipped", headerPerson.skipped_tracks],
+              ["Passed", headerPerson.skipped_tracks],
               ["Disliked", headerPerson.disliked_tracks],
             ] as const
           ).map(([label, value]) => (
@@ -954,6 +955,7 @@ function Profile({
       </MobilePanel>
     ) : (
       <header
+        data-expanded={detailsOpen}
         className={`profile-heading${biography?.biography || headerPerson.genre_tags?.length || pendingDetails ? "" : " profile-heading-no-bio"}`}
       >
         <DigToggle
@@ -985,6 +987,16 @@ function Profile({
             </h1>
           </div>
         </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="profile-more"
+          aria-expanded={detailsOpen}
+          onClick={() => setDetailsOpen(!detailsOpen)}
+        >
+          Artist details
+          <ChevronDown className={detailsOpen ? "rotate-180" : undefined} />
+        </Button>
         {renderProfileDetails()}
         {renderProfileFacts()}
         {renderTrust()}
@@ -1020,7 +1032,7 @@ function Profile({
         </Button>
       )}
       <LoadingTransition
-        page
+        page={compact}
         loading={query.isPending && !summary}
         className="profile-fill-transition"
         fallback={<ProfileSkeleton />}
@@ -1214,11 +1226,11 @@ export function People({
       </p>
       <DigSelectionError selection={digSelection} />
       <LoadingTransition
-        page
+        page={compact}
         loading={query.isPending}
         cardCount={people.length}
         cardScope={search}
-        fallback={<ListLoading label="Loading artists" />}
+        fallback={<ListLoading label="Loading artists" visible={!compact} />}
       >
         {query.error && !query.data ? (
           <RetryState retry={() => void query.refetch()} />

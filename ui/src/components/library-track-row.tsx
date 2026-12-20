@@ -1,4 +1,5 @@
 import { ChevronRight } from "lucide-react";
+import { labels } from "@/lib/format";
 import { providerLabel } from "@/lib/providers";
 import type { ComponentProps, ReactNode } from "react";
 import type { Track } from "@/lib/types";
@@ -80,9 +81,7 @@ function MobileTrackCard({
           {verdict && (
             <span
               role="img"
-              aria-label={
-                { up: "Liked", down: "Disliked", dismiss: "Passed" }[verdict]
-              }
+              aria-label={labels[verdict]}
               className="text-primary"
             >
               <ReviewIcon verdict={verdict} />

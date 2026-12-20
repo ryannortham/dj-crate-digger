@@ -179,7 +179,7 @@ def check_playback_through_history(page, tracks):
     # serving a fresh draft, so reconstructing from /api/digs loses this batch.
     page.set_viewport_size({"width": 1440, "height": 900})
     expect(page.locator("#inspector .dig-completion-sections .dig-track")).to_have_count(10)
-    expect(page.locator("#inspector").get_by_role("button", name="Next Dig")).to_be_visible()
+    expect(page.locator(".workspace-header").get_by_role("button", name="Next Dig")).to_be_visible()
     expect(page.locator(".dig-selector .dig-person-name")).to_have_text(["Selector"])
     page.set_viewport_size({"width": 390, "height": 844})
     expect(page.locator("main .dig-completion-sections .dig-track")).to_have_count(10)

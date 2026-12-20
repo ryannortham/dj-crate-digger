@@ -1,13 +1,14 @@
 import { useMobile } from "@/hooks/use-mobile";
-import { ThumbsDown, CircleMinus, SkipForward, ThumbsUp } from "lucide-react";
+import { ThumbsDown, CircleMinus, ThumbsUp } from "lucide-react";
 import type { Verdict } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 
 const choices = [
-  ["down", "Dislike", ThumbsDown],
-  ["dismiss", "Pass", CircleMinus],
-  ["up", "Like", ThumbsUp],
+  ["down", "Dislike", ThumbsDown, "D"],
+  ["dismiss", "Pass", CircleMinus, "S"],
+  ["up", "Like", ThumbsUp, "L"],
 ] as const;
+const verticalChoices = [...choices].reverse();
 
 export function ReviewIcon({
   verdict,
@@ -16,16 +17,13 @@ export function ReviewIcon({
   verdict: string;
   className?: string;
 }) {
-  const mobile = useMobile();
-  const Icon =
-    !mobile && verdict === "dismiss"
-      ? SkipForward
-      : choices.find(([value]) => value === verdict)?.[2];
+  const Icon = choices.find(([value]) => value === verdict)?.[2];
   return Icon ? <Icon className={className} aria-hidden="true" /> : null;
 }
 
 export function FeedbackActions({
   name,
+  target,
   verdict,
   disabled = false,
   pending = false,
@@ -34,6 +32,7 @@ export function FeedbackActions({
   onReview,
 }: {
   name: string;
+  target?: "Selected" | "Now playing";
   verdict?: Verdict | null;
   disabled?: boolean;
   pending?: boolean;
@@ -44,20 +43,15 @@ export function FeedbackActions({
   const mobile = useMobile();
   return (
     <div
+      role={target ? "group" : undefined}
+      aria-label={target && `${target} · ${name}`}
       data-labelled={labelled || undefined}
       className={`review-actions flex shrink-0 gap-1 ${orientation === "vertical" ? "flex-col" : ""}`}
     >
-      {choices
-        .slice()
-        .sort((a, b) =>
-          orientation === "vertical"
-            ? ["up", "dismiss", "down"].indexOf(a[0]) -
-              ["up", "dismiss", "down"].indexOf(b[0])
-            : 0,
-        )
-        .map(([value, title, Symbol]) => {
-          const label = !mobile && value === "dismiss" ? "Skip" : title;
-          const Icon = !mobile && value === "dismiss" ? SkipForward : Symbol;
+      {target && <span className="review-target">{target}</span>}
+      {(orientation === "vertical" ? verticalChoices : choices).map(
+        ([value, label, Icon, key]) => {
+          const shortcut = target === "Selected" ? key : undefined;
           return (
             <Button
               key={value}
@@ -67,10 +61,13 @@ export function FeedbackActions({
               data-selected={verdict === value}
               aria-label={`${label} ${name}`}
               aria-pressed={verdict === value}
+              aria-keyshortcuts={shortcut}
               tooltip={
                 mobile && verdict === value
                   ? `Undo ${label.toLowerCase()}`
-                  : label
+                  : shortcut
+                    ? `${label} (${shortcut})`
+                    : label
               }
               disabled={disabled}
               aria-disabled={pending}
@@ -83,7 +80,8 @@ export function FeedbackActions({
               {labelled && <span>{label}</span>}
             </Button>
           );
-        })}
+        },
+      )}
     </div>
   );
 }

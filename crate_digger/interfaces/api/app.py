@@ -615,7 +615,8 @@ def _register_runs(app: FastAPI, services: Services, runner: Runner) -> None:
             list[Annotated[str, Field(min_length=1, max_length=128)]] | None, Query()
         ] = None,
         status: Annotated[
-            list[Literal["running", "done", "blocked", "failed", "issues"]] | None, Query()
+            list[Literal["running", "done", "blocked", "failed", "issues", "incomplete"]] | None,
+            Query(),
         ] = None,
         integration: Annotated[
             list[Annotated[str, Field(min_length=1, max_length=128)]] | None, Query()

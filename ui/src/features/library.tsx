@@ -547,14 +547,25 @@ export function ReviewActions({
   library,
   orientation,
   labelled,
+  player,
 }: {
   track: Track;
   library: LibraryState;
   orientation?: "horizontal" | "vertical";
   labelled?: boolean;
+  player?: boolean;
 }) {
+  const separateTargets =
+    !labelled &&
+    (library.contextView === "queue" || library.contextView === "reviewed") &&
+    library.selected &&
+    library.playbackTrack &&
+    library.selected.track_id !== library.playbackTrack.track_id;
+  const selected = track.track_id === library.selected?.track_id;
+  const target = player ? "Now playing" : selected ? "Selected" : undefined;
   return (
     <FeedbackActions
+      target={separateTargets ? target : undefined}
       name={track.title}
       orientation={orientation}
       labelled={labelled}

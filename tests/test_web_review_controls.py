@@ -187,17 +187,16 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
     assert date.bounding_box() == before
     buttons = row.locator(".review-actions")
     player_buttons = page.locator(".player .review-actions")
-    if buttons.is_visible():
-        assert abs(buttons.bounding_box()["x"] - player_buttons.bounding_box()["x"]) < 1
-        assert before["x"] + before["width"] <= buttons.bounding_box()["x"]
-    else:
-        expect(player_buttons).to_be_visible()
+    expect(buttons).to_be_visible()
+    expect(player_buttons).to_be_visible()
+    assert before["x"] + before["width"] <= buttons.bounding_box()["x"]
+    expect(buttons.locator(".review-dismiss .lucide-circle-minus")).to_be_visible()
     expect(page.locator(".column-model-fit, .track-row .model-fit")).to_have_count(0)
     assert row.evaluate("node => node.scrollWidth <= node.clientWidth")
     assert date.evaluate("node => node.scrollWidth <= node.clientWidth")
     for group in [buttons, page.locator("#detail-actions .review-actions")]:
         for button, label in zip(
-            group.locator("button").all(), ["Dislike", "Skip", "Like"], strict=True
+            group.locator("button").all(), ["Dislike", "Pass", "Like"], strict=True
         ):
             assert button.get_attribute("aria-label").startswith(label + " ")
             if button.is_visible():
@@ -218,6 +217,10 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
             page.locator(f'.track-row:has([data-track-id="{track_id}"]) button[aria-pressed=true]')
         ).to_have_count(1)
         assert verdicts[track_id] == verdict
+    expect(player_buttons).to_have_accessible_name("Now playing · Track 1")
+    selected = page.locator(".track-row.selected .review-actions")
+    expect(selected).to_have_accessible_name("Selected · Track 3")
+    expect(selected.locator(".review-dismiss")).to_have_attribute("aria-keyshortcuts", "S")
     assert page.evaluate(
         "window.originalRows.every((row, i) => row === document.querySelectorAll('.track-row')[i])"
     )
@@ -225,6 +228,9 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
     expect(page.locator("#undo, #refresh, #refresh-activity")).to_have_count(0)
     page.get_by_role("tab", name="Reviewed", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(3)
+    assert page.locator(".track-row .review-actions [aria-pressed=true]").evaluate_all(
+        "buttons => buttons.length === 3 && buttons.every(b => getComputedStyle(b).opacity === '1')"
+    )
     page.get_by_role("tab", name="New", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(9)
     expect(page.locator("#playing strong")).to_have_text("Track 1")

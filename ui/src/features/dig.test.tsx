@@ -783,9 +783,10 @@ it("keeps the Dig tabs mounted and focused when the loading controls resolve", a
     screen.getByRole("status", { name: "Loading your next dig…" }),
   ).toBeVisible();
   expect(container.querySelector(".dig-selectors.dig-grid")).toBeNull();
+  expect(container.querySelector("[data-list-loading] span")).toBeVisible();
   expect(
     container.querySelector("[data-page-loading] [data-list-loading]"),
-  ).toBeTruthy();
+  ).toBeNull();
 
   const historyTab = screen.getByRole("tab", { name: "History" });
   fireEvent.keyDown(historyTab, { key: "Enter" });

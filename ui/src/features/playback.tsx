@@ -1264,7 +1264,12 @@ export function Player({
             </Hint>
           </div>
         ) : (
-          <ReviewActions library={library} track={track} labelled={!desktop} />
+          <ReviewActions
+            library={library}
+            track={track}
+            labelled={!desktop}
+            player
+          />
         )}
       </div>
     </div>
@@ -1273,7 +1278,7 @@ export function Player({
     <div className="player-centre" id="compact-playback">
       <TransportControls
         library={library}
-        nowPlaying={!desktop}
+        nowPlaying
         trailing={!desktop && <PhoneQueueButton />}
       />
       {!track.links?.length && (

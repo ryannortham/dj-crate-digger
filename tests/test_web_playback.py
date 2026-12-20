@@ -343,15 +343,16 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
         bounds, review_bounds = bar.bounding_box(), reviews.bounding_box()
         assert bounds["width"] < review_bounds["width"]
         assert review_bounds["x"] - bounds["x"] - bounds["width"] >= 12
-        if width > 1600:
-            date_bounds = page.locator(".track-row .last-seen").first.evaluate(
-                """node => {
-                    const { x, width } = node.getBoundingClientRect();
-                    return { x, width };
-                }"""
-            )
-            assert abs(bounds["x"] - date_bounds["x"] + 4) <= 1
-            assert abs(bounds["width"] - date_bounds["width"]) <= 1
+        assert page.locator(".player").evaluate("""player => {
+            const rect = player.getBoundingClientRect();
+            const toggle = player.querySelector('[data-playback-toggle]').getBoundingClientRect();
+            return Math.abs(toggle.x + toggle.width/2 - rect.x - rect.width/2) < 1 &&
+                player.querySelector('#playing strong').clientWidth > 0 &&
+                [...player.querySelectorAll('button:enabled, a')].every(el => {
+                    const b = el.getBoundingClientRect();
+                    return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+                });
+        }""")
         icon_bounds = control.locator("button svg").bounding_box()
         assert (
             abs(
@@ -370,7 +371,7 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
         )
 
     check_geometry(1800)
-    check_geometry(1512)
+    check_geometry(900)
     check_geometry(1440)
     check_geometry(1280)
     check_geometry(1150)
@@ -941,11 +942,16 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     page.evaluate("""() => {
         // The spinner can appear and disappear between Playwright assertions.
         const toggle = document.querySelector('.transport [data-playback-toggle]');
-        window.spinnerShown = false;
+        const spinner = toggle.querySelector('.lucide-loader-circle');
+        const times = document.querySelectorAll('.audio-player :is(.elapsed, .duration)');
+        window.flickered = false;
         window.iconObserver = new MutationObserver(() => {
-            if (toggle.querySelector('.lucide-loader-circle')) window.spinnerShown = true;
+            if (spinner.dataset.active === 'true' || [...times].some(t => !t.textContent))
+                window.flickered = true;
         });
-        iconObserver.observe(toggle, {childList: true});
+        iconObserver.observe(spinner, {attributeFilter: ['data-active']});
+        for (const time of times)
+            iconObserver.observe(time, {childList: true, characterData: true, subtree: true});
         window.secondSource = originalAudio.src;
         mediaActions.nexttrack({action: 'nexttrack'});
     }""")
@@ -953,7 +959,7 @@ def test_next_track_preloads_and_advances_without_another_request(browser_page, 
     page.wait_for_function("""() => originalAudio.src !== secondSource &&
         originalAudio.src.startsWith('blob:') && !originalAudio.paused && originalAudio.currentTime > 0
     """)
-    assert not page.evaluate("() => { iconObserver.disconnect(); return spinnerShown }")
+    assert not page.evaluate("() => { iconObserver.disconnect(); return flickered }")
     assert calls.count("POST") == calls.count("GET") == 3
 
     # A source swap tears down Chromium's native player even with the same

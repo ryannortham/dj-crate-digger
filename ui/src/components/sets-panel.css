@@ -28,6 +28,15 @@
   font-size: var(--caption);
   font-weight: 400;
 }
+.deck-set-preview .appearance-event {
+  min-height: 2.75rem;
+  padding-block: 0;
+}
+.deck-set-preview .appearance-event > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 @media (hover: hover) {
   .sets-panel a.appearance-event:hover > span {
     text-decoration: underline;

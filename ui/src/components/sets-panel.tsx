@@ -1,6 +1,12 @@
 import { useRef, type ReactNode, type RefObject } from "react";
 import type { Appearance, Track } from "@/lib/types";
 import { dateLabel } from "@/lib/format";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import { InspectorSection } from "@/components/inspector-section";
 import { ExternalLink, ListLoading } from "@/components/shared";
@@ -27,7 +33,7 @@ function signalSummary(signals: Signals = []) {
     .join(" · ");
 }
 
-function SetRow({ item }: { item: Appearance }) {
+function SetRow({ item, compact }: { item: Appearance; compact?: boolean }) {
   const title = item.title.trim();
   const date = item.recorded_at?.slice(0, 10);
   const name =
@@ -38,6 +44,7 @@ function SetRow({ item }: { item: Appearance }) {
     <li>
       <ExternalLink
         href={item.url}
+        title={compact ? item.title : undefined}
         aria-label={item.title}
         aria-description={date && name === title ? dateLabel(date) : undefined}
         className="appearance-event"
@@ -51,10 +58,12 @@ function SetRow({ item }: { item: Appearance }) {
 
 function SetRows({
   items,
-  emptyMessage,
+  emptyMessage = "No sets yet.",
+  compact,
 }: {
   items?: Appearance[];
-  emptyMessage: string;
+  emptyMessage?: string;
+  compact?: boolean;
 }) {
   if (!items?.length)
     return (
@@ -65,9 +74,50 @@ function SetRows({
   return (
     <ul className="set-list">
       {items.map((item, index) => (
-        <SetRow key={`${item.url ?? item.title}-${index}`} item={item} />
+        <SetRow
+          key={`${item.url ?? item.title}-${index}`}
+          item={item}
+          compact={compact}
+        />
       ))}
     </ul>
+  );
+}
+
+/** Reserve the second preview row for the full list when there are more than two sets. */
+export function DeckSets({
+  items,
+  preview,
+}: {
+  items: Appearance[];
+  preview: boolean;
+}) {
+  const overflow = items.length > 2;
+  return (
+    <div className="sets-panel deck-set-preview">
+      {preview && (
+        <SetRows items={overflow ? items.slice(0, 1) : items} compact />
+      )}
+      {(!preview || overflow) && (
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="link" className="px-0 text-sm">
+              {preview
+                ? `All ${items.length} sets`
+                : `${items.length} cached ${items.length === 1 ? "set" : "sets"}`}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            aria-label="All sets"
+            align="start"
+            collisionPadding={12}
+            className="sets-panel max-h-[min(24rem,var(--radix-popover-content-available-height))] w-96 overflow-y-auto"
+          >
+            <SetRows items={items} />
+          </PopoverContent>
+        </Popover>
+      )}
+    </div>
   );
 }
 
@@ -90,7 +140,7 @@ export function SetsPanel({
   total = items?.length,
   signals,
   loading = false,
-  emptyMessage = "No sets yet.",
+  emptyMessage,
   previewRows,
   expandAt,
   locationKey,

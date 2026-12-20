@@ -1,4 +1,6 @@
 import { MobilePanel } from "@/components/screen";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useMobile } from "@/hooks/use-mobile";
 import { LoadingTransition } from "@/components/loading-transition";
 import { SettingsTrigger } from "@/components/settings-disclosure";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
@@ -384,7 +386,31 @@ function activityDays(items: Run[], live: Run | null) {
   return days;
 }
 
+function LoadingLogs() {
+  return (
+    <div role="status" aria-label="Loading logs…">
+      <Skeleton className="mb-2 h-5 w-28" />
+      <Trace aria-hidden="true">
+        {Array.from({ length: 6 }, (_, index) => (
+          <div
+            key={index}
+            className="flex items-center gap-[var(--item-gap)] py-[var(--item-gap)]"
+          >
+            <Skeleton className="size-5 rounded-full" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-4 w-44 max-w-full" />
+              <Skeleton className="h-3 w-24 max-w-full" />
+            </div>
+            <Skeleton className="mr-6 h-3 w-12" />
+          </div>
+        ))}
+      </Trace>
+    </div>
+  );
+}
+
 export function Activity({ onConnections }: ConnectionNavigation) {
+  const mobile = useMobile();
   const { busy, resume, run: live } = useRuns();
   const sentinel = useRef<HTMLDivElement>(null);
   const [filters, setFilters] = useActivityFilters();
@@ -448,11 +474,13 @@ export function Activity({ onConnections }: ConnectionNavigation) {
         onEnabledChange={setEnabled}
       />
       <LoadingTransition
-        page
+        page={mobile}
         cardCount={items.length}
         cardScope={JSON.stringify([kinds, statuses, integrations])}
         loading={runs.isPending}
-        fallback={<ListLoading label="Loading logs…" />}
+        fallback={
+          mobile ? <ListLoading label="Loading logs…" /> : <LoadingLogs />
+        }
       >
         {runs.error && !runs.data ? (
           <RetryState retry={() => void runs.refetch()} />

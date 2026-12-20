@@ -38,6 +38,14 @@ def test_run_filters_search_full_history_and_keep_cursor_pagination(tmp_path):
         with services.db.connect() as conn:
             run_id = services.db.runs.start(conn, "links-match", {"provider": "catalogue"})
             services.db.runs.finish(conn, run_id, "failed")
+            retry = services.db.runs.start(conn, "assessments-retry", {})
+            services.db.runs.finish(conn, retry, "failed")
+            cancelled = services.db.runs.start(conn, "assessments-retry", {})
+            services.db.runs.finish(conn, cancelled, "failed", {"cancelled": True})
+        incomplete = client.get(
+            "/api/runs?status=incomplete", headers=AUTH | {"Prefer": "return=minimal"}
+        ).json()
+        assert [run["id"] for run in incomplete] == [retry, expected[0]]
         rest = client.get(
             "/api/runs", headers=AUTH, params=query | {"before": first[0]["id"]}
         ).json()

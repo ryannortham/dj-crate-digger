@@ -1,5 +1,6 @@
 import { useMobile } from "@/hooks/use-mobile";
 import { useFilterSearch } from "@/hooks/use-filter-search";
+import { labels } from "@/lib/format";
 import { ReviewIcon } from "@/components/feedback-actions";
 import {
   ArtistGenreFilterPicker,
@@ -33,29 +34,23 @@ type TrackFilterKind = "artists" | "genres" | "verdicts" | "contains";
 export type TrackFilter = FilterValue<TrackFilterKind>;
 type LibraryTab = "queue" | "reviewed";
 type Tab = LibraryTab | "downloads" | "download-history";
-const statuses: TrackFilter[] = [
-  { kind: "verdicts", value: "up", label: "Liked" },
-  { kind: "verdicts", value: "dismiss", label: "Skipped" },
-  { kind: "verdicts", value: "down", label: "Disliked" },
-];
-function statusOptions(mobile: boolean) {
-  return statuses.map((filter) => ({
-    filter:
-      mobile && filter.value === "dismiss"
-        ? { ...filter, label: "Passed" }
-        : filter,
-    icon: <ReviewIcon verdict={filter.value} />,
-  }));
-}
+const statuses: TrackFilter[] = (["up", "dismiss", "down"] as const).map(
+  (value) => ({ kind: "verdicts", value, label: labels[value] }),
+);
+const statusOptions = statuses.map((filter) => ({
+  filter,
+  icon: <ReviewIcon verdict={filter.value} />,
+}));
 function parse(value: unknown): TrackFilter[] {
   return parseFilters(value, (filter) => {
     const { kind, value } = filter;
     if (!value.trim()) return null;
+    if (kind === "verdicts")
+      return statuses.find((status) => status.value === value) ?? null;
     if (
       kind === "contains" ||
       (kind === "artists" && /^[1-9]\d*$/.test(value)) ||
-      (kind === "genres" && /^\d+$/.test(value)) ||
-      (kind === "verdicts" && statuses.some((status) => status.value === value))
+      (kind === "genres" && /^\d+$/.test(value))
     ) {
       return { ...filter, kind };
     }
@@ -122,7 +117,6 @@ function useOptions(tab: Tab, enabled: boolean) {
 function groupsFor(
   options: ReturnType<typeof useOptions>["data"],
   tab: Tab,
-  mobile: boolean,
 ): FilterGroup<TrackFilterKind>[] {
   return [
     {
@@ -155,7 +149,7 @@ function groupsFor(
           {
             kind: "verdicts" as const,
             label: "Review statuses",
-            options: statusOptions(mobile),
+            options: statusOptions,
           },
         ]
       : []),
@@ -180,7 +174,7 @@ export function TrackFilterSearch({
   const [open, setOpen] = useState(false);
   const options = useOptions(tab, open && !!search.trim());
   const groups = useArtistFilterGroups(
-    groupsFor(options.data, tab, useMobile()),
+    groupsFor(options.data, tab),
     search,
     filters,
     open,
@@ -228,7 +222,7 @@ export function TrackFilters({
   const [requested, setRequested] = useState(false);
   const options = useOptions(tab, requested);
   const mobile = useMobile();
-  const groups = groupsFor(options.data, tab, mobile);
+  const groups = groupsFor(options.data, tab);
   const portraits = useArtistPortraits(
     filters
       .filter((filter) => filter.kind === "artists")
@@ -274,7 +268,7 @@ export function TrackFilters({
         <FilterChoicePicker<TrackFilterKind>
           label="Review"
           pluralLabel="Review"
-          options={statusOptions(mobile)}
+          options={statusOptions}
           filters={filters}
           onAdd={(filter) => onChange(addFilter(filters, filter))}
         />

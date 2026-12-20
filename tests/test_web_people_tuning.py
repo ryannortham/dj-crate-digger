@@ -367,6 +367,11 @@ def check_loaded_profile(app_page):
     resize_and_settle(app_page, 2135, 1000)
     check_profile_layout(app_page, card, facts, links)
     resize_and_settle(app_page, 1280, 1000)
+    details = card.get_by_role("button", name="Artist details", exact=True)
+    expect(details).to_have_attribute("aria-expanded", "false")
+    expect(facts).to_be_hidden()
+    expect(app_page.locator(".profile-section-recommendations")).to_be_in_viewport()
+    details.click()
     check_profile_layout(app_page, card, facts, links)
     resize_and_settle(app_page, 320, 568)
     review_totals = facts.locator("dl > div:nth-child(-n + 3) dd")
@@ -1847,7 +1852,7 @@ def test_profile_card_hover_playback_reviews_and_dates(app_page):
     expect(cards.nth(1)).not_to_contain_text("Reviewed:")
     assert card.locator(".review-actions button").evaluate_all(
         "els => els.map(el => el.getAttribute('aria-label'))"
-    ) == ["Dislike Profile song", "Skip Profile song", "Like Profile song"]
+    ) == ["Dislike Profile song", "Pass Profile song", "Like Profile song"]
     buttons = card.locator(".review-actions button")
     boxes = [buttons.nth(i).bounding_box() for i in range(3)]
     assert boxes[0]["x"] < boxes[1]["x"] < boxes[2]["x"]
@@ -1921,14 +1926,14 @@ def test_profile_card_hover_playback_reviews_and_dates(app_page):
     expect(app_page.locator("#playing strong")).to_have_text("Discovery")
     assert 2 not in detail_reads
     mode["response"] = "saved-error"
-    card.get_by_role("button", name="Skip Profile song", exact=True).click()
-    expect(card.get_by_role("button", name="Skip Profile song", exact=True)).to_have_attribute(
+    card.get_by_role("button", name="Pass Profile song", exact=True).click()
+    expect(card.get_by_role("button", name="Pass Profile song", exact=True)).to_have_attribute(
         "aria-pressed", "true"
     )
     expect(card).to_contain_text("Reviewed:")
     mode["response"] = "rejected"
     card.get_by_role("button", name="Dislike Profile song", exact=True).click()
-    expect(card.get_by_role("button", name="Skip Profile song", exact=True)).to_have_attribute(
+    expect(card.get_by_role("button", name="Pass Profile song", exact=True)).to_have_attribute(
         "aria-pressed", "true"
     )
     expect(card.get_by_role("button", name="Dislike Profile song", exact=True)).to_have_attribute(

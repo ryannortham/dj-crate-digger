@@ -357,7 +357,7 @@ def _check_artwork_bounds(page, width, url, sets):
         main = page.locator("main").bounding_box()
         player = page.locator(".player").bounding_box()
         assert player["x"] == main["x"]
-        assert player["width"] == main["width"]
+        assert player["x"] + player["width"] == inspector["x"] + inspector["width"]
         assert player["y"] == main["y"] + main["height"]
         # The title and controls share the flat shell colour.
         expect(page.locator(".player .track-transition-content")).to_have_css(
@@ -376,7 +376,7 @@ def _check_artwork_bounds(page, width, url, sets):
         )
         header = page.locator(".workspace-header").bounding_box()
         assert main["y"] == header["y"] + header["height"]
-        assert inspector["y"] + inspector["height"] == player["y"] + player["height"]
+        assert inspector["y"] + inspector["height"] == player["y"]
         controls = page.locator("#compact-playback").bounding_box()
         assert controls["x"] >= player["x"]
         assert controls["x"] + controls["width"] <= player["x"] + player["width"]
@@ -499,21 +499,7 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
     expect(page.locator("#inspector")).to_be_visible()
 
 
-def assert_review_controls_fit(page):
-    row_buttons = page.locator(".track-row").first.locator(".review-actions button")
-    player_buttons = page.locator(".player .review-actions button")
-    if not row_buttons.first.is_visible():
-        for button in player_buttons.all():
-            expect(button).to_be_visible()
-        return
-    for row_button, player_button in zip(row_buttons.all(), player_buttons.all(), strict=True):
-        row = row_button.bounding_box()
-        player = player_button.bounding_box()
-        assert abs(player["x"] - row["x"]) < 1
-        assert row["width"] == player["width"]
-
-
-def test_player_review_layout_stays_aligned_with_the_list_scrollbar(browser_page):
+def test_player_review_layout_stays_anchored_when_list_width_changes(browser_page):
     width = 1900
     scrollbar_width = 17
     page = browser_page
@@ -550,9 +536,15 @@ def test_player_review_layout_stays_aligned_with_the_list_scrollbar(browser_page
         page.locator(".player").evaluate("element => element.offsetWidth - element.clientWidth")
         == 0
     )
-    assert_review_controls_fit(page)
+    actions = page.locator(".player .review-actions")
+    original = actions.bounding_box()
+    assert (
+        original["width"]
+        == page.locator(".track-row .review-actions").first.bounding_box()["width"]
+    )
     main.evaluate("element => element.scrollTop = 600")
-    assert_review_controls_fit(page)
+    assert actions.bounding_box() == original
     page.locator("#toggle-detail").click()
-    assert_review_controls_fit(page)
+    expect(page.locator("#toggle-detail")).to_have_attribute("aria-expanded", "false")
+    assert actions.bounding_box() == original
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

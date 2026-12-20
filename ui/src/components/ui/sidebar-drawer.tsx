@@ -12,12 +12,14 @@ export function SidebarDrawer({
   slot,
   icon,
   description,
+  action,
   children,
 }: {
   title: string;
   slot: string;
   icon: ReactNode;
   description: string;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   const sidebarStyle = useSidebarOverlayStyle();
@@ -61,6 +63,7 @@ export function SidebarDrawer({
         render={
           <Button
             ref={trigger}
+            data-sidebar-trigger={slot}
             variant="ghost"
             size="icon"
             className="rounded-full"
@@ -96,9 +99,10 @@ export function SidebarDrawer({
             finalFocus={trigger}
           >
             <div className="flex items-center justify-between px-5 py-4">
-              <Drawer.Title className="text-lg font-semibold">
+              <Drawer.Title className="flex-1 text-lg font-semibold">
                 {title}
               </Drawer.Title>
+              {action}
               <Drawer.Close
                 render={
                   <Button

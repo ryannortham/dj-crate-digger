@@ -451,7 +451,13 @@ export function CollectionHosts() {
         className="connection-section space-y-4"
         aria-label="Collection hosts"
       >
-        <h2 className="text-xl font-semibold">Collection hosts</h2>
+        <h2
+          id="collection-hosts-heading"
+          tabIndex={-1}
+          className="scroll-mt-8 text-xl font-semibold"
+        >
+          Collection hosts
+        </h2>
         <SettingsDisclosure title="Set up a computer">
           <div className="space-y-4">{setup}</div>
         </SettingsDisclosure>

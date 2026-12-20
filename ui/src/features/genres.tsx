@@ -1,4 +1,4 @@
-import { GroupingSection } from "@/components/grouping-section";
+import { GroupingSection, useGroupSearch } from "@/components/grouping-section";
 import {
   EditableList,
   EditableListRow,
@@ -13,7 +13,7 @@ import {
   EditableListContent,
   ListActionButton,
 } from "@/components/editable-list";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Pencil, X } from "lucide-react";
 import { queryClient, readStorage, writeStorage } from "@/lib/api";
@@ -157,14 +157,17 @@ function removalToast(
 }
 function GenreRow({
   bucket,
+  variants,
+  hidden,
   data,
   change,
 }: {
   bucket: Bucket;
+  variants: Variant[];
+  hidden: boolean;
   data: Catalogue;
   change: Change;
 }) {
-  const variants = variantsFor(data, bucket);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(bucket.name);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -181,6 +184,7 @@ function GenreRow({
   }
   return (
     <EditableListGroup
+      hidden={hidden}
       value={String(genreKey(bucket.id))}
       className="genre-bucket"
     >
@@ -269,6 +273,7 @@ function GenreRow({
         >
           <div className="min-w-0 flex-1">
             <EditableListTrigger
+              disabled={hidden}
               aria-label={`Included genres for ${bucket.name}`}
             >
               <span className="editable-list-heading">
@@ -356,6 +361,13 @@ function GenreRow({
     </EditableListGroup>
   );
 }
+const emptyCatalogue: Catalogue = {
+  buckets: [],
+  concepts: [],
+  aliases: [],
+  parents: [],
+};
+
 export function Genres() {
   const query = useQuery({
     queryKey: ["genres"],
@@ -363,15 +375,23 @@ export function Genres() {
     refetchOnMount: "always",
   });
   const [expanded, setExpanded] = useState("");
-  const data: Catalogue = query.data ?? {
-    buckets: [],
-    concepts: [],
-    aliases: [],
-    parents: [],
-  };
-  const active = data.buckets
-    .filter((b) => b.state === "active")
-    .sort((a, b) => compare(a.name, b.name));
+  const data = query.data ?? emptyCatalogue;
+  const active = useMemo(
+    () =>
+      data.buckets
+        .filter((b) => b.state === "active")
+        .sort((a, b) => compare(a.name, b.name))
+        .map((bucket) => ({ bucket, variants: variantsFor(data, bucket) })),
+    [data],
+  );
+  const search = useGroupSearch(
+    "Search genres and aliases",
+    active,
+    ({ bucket, variants }) => [
+      bucket.name,
+      ...variants.map((variant) => variant.name),
+    ],
+  );
   return (
     <div className="artist-names genre-settings">
       <GroupingSection
@@ -388,6 +408,7 @@ export function Genres() {
             under it.
           </p>
         )}
+        {search.field}
         <EditableList>
           <EditableListGroups
             type="single"
@@ -395,10 +416,12 @@ export function Genres() {
             value={expanded}
             onValueChange={setExpanded}
           >
-            {active.map((bucket) => (
+            {active.map((group) => (
               <GenreRow
-                key={genreKey(bucket.id)}
-                bucket={bucket}
+                key={genreKey(group.bucket.id)}
+                bucket={group.bucket}
+                variants={group.variants}
+                hidden={search.hidden(group)}
                 data={data}
                 change={change}
               />
@@ -416,7 +439,10 @@ export function Genres() {
                 (b) =>
                   b.state === "active" && normalise(b.name) === normalise(name),
               );
-              if (bucket) setExpanded(String(genreKey(bucket.id)));
+              if (bucket) {
+                search.clear();
+                setExpanded(String(genreKey(bucket.id)));
+              }
               return saved;
             }}
           />

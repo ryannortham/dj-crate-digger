@@ -19,7 +19,7 @@ def _click_card_body(page, card):
     }""")
     expect(card).to_have_css("transition-duration", "0.6s")
     box = card.bounding_box()
-    # The middle of the card can contain a set link as the disclosure opens.
+    # Stay clear of the set links in the middle of the card.
     card.click(position={"x": box["width"] * 0.15, "y": box["height"] * 0.30})
     page.wait_for_function("""() => ['page-in', 'page-out'].every(name =>
         document.getAnimations().some(a => a.animationName === name &&
@@ -373,6 +373,12 @@ def test_two_column_removal_moves_cards_across_columns(browser_page):
     draft = PreparedDigDouble(
         page, [{"person_id": i, "name": f"Selector {i}"} for i in range(1, 5)]
     )
+    draft.rows[1]["sets"].extend(
+        {"title": f"Festival {i} " + "Long venue name " * 5, "url": f"https://example.test/set/{i}"}
+        for i in (2, 3)
+    )
+    draft.rows[1]["genre_tags"] = ["Dance", "Bass House", "Tech House", "Deep House", "Garage"]
+    draft.rows[3].update(status="empty", sets=[], manual=True)
     page.get_by_role("button", name="New Dig", exact=True).click()
     page.wait_for_function("!document.activeViewTransition")
     page.evaluate("document.documentElement.style.setProperty('--motion-panel', '600ms')")
@@ -380,6 +386,7 @@ def test_two_column_removal_moves_cards_across_columns(browser_page):
     expect(cards).to_have_count(4)
     old_first = cards.first.bounding_box()
     old_second = cards.nth(1).bounding_box()
+    assert cards.evaluate_all("els => new Set(els.map(e => e.offsetHeight)).size") == 1
     page.get_by_role("button", name="Remove Selector 1", exact=True).click()
     expect(cards).to_have_count(3)
     page.wait_for_function("document.getAnimations().some(a => a.id === 'dig-card-move')")
@@ -395,11 +402,13 @@ def test_two_column_removal_moves_cards_across_columns(browser_page):
     assert draft.rows[0]["removed"]
     assert draft.rows[0]["verdict"] is None
     cards.first.locator(".sets-panel .appearance-event").click(trial=True)
-    trigger = cards.first.get_by_role("button", name="Sets · 1")
-    trigger.click()
-    expect(cards.first.locator(".set-list")).to_be_hidden()
-    trigger.click()
-    expect(cards.first.locator(".set-list")).to_be_visible()
+    cards.first.get_by_role("button", name="All 3 sets").click()
+    sets = page.get_by_role("dialog", name="All sets")
+    expect(sets.get_by_role("link")).to_have_count(3)
+    expect(sets.get_by_role("link").last).to_have_attribute("href", "https://example.test/set/3")
+    assert cards.first.bounding_box() == new_first
+    page.keyboard.press("Escape")
+    expect(sets).to_be_hidden()
     _click_card_body(page, cards.first)
     expect(page.locator("#person-heading")).to_have_text("Selector 2")
 

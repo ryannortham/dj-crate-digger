@@ -332,28 +332,139 @@ export function Downloads({
     onPanelHidden(!showOverview);
     return () => onPanelHidden(false);
   }, [showOverview, onPanelHidden]);
+  const queueControls = {
+    mobile,
+    total,
+    ready: tracks.filter(
+      (track) => "downloadable" in track && track.downloadable,
+    ).length,
+    complete: tracks.length >= total,
+    unavailable: data?.unavailable,
+    loading: query.isPending,
+    submitting,
+    download: () => void downloadQueue(),
+  };
+  const queueButton = showOverview && tab === "on-deck" && (
+    <QueueControls {...queueControls} />
+  );
   const progress = showOverview && (
     <DownloadProgress
       sections={sections}
       setSections={setSections}
       mobile={mobile}
-      tracks={tracks}
-      ready={
-        tracks.filter((track) => "downloadable" in track && track.downloadable)
-          .length
-      }
+      controls={queueButton}
       total={total}
-      tab={tab}
-      loading={query.isPending}
       unavailable={data?.unavailable}
+      loading={query.isPending}
       submitting={submitting}
-      download={() => void downloadQueue()}
+      tracks={tracks}
+      tab={tab}
       shown={shown}
       connection={connection}
       onConnections={onConnections}
       action={action}
     />
   );
+  const columns = (
+    <LibraryTrackHeading
+      mobile={mobile}
+      dateHeading={tab === "history" ? "Outcome" : "Reviewed"}
+      actionHeading=""
+    />
+  );
+  function renderRows() {
+    if (!data?.items.length) {
+      return query.isError ? (
+        <RetryState retry={() => void query.refetch()} />
+      ) : (
+        <EmptyState>
+          <p>{emptyMessage(tab, params)}</p>
+        </EmptyState>
+      );
+    }
+    return (
+      <MobilePanel variant="stack">
+        {columns}
+        {data.items.map((item, index) => {
+          const history = tab === "history" ? (item as HistoryJob) : null;
+          const track = tracks[index];
+          const readyTrack = item as ReadyTrack;
+          const { live } = rowState(history, readyTrack, jobs);
+          const expanded = mobile && !!live && live.id === chosen;
+          const selectTrack = () => {
+            setHighlighted(track.track_id);
+            select(track, tracks);
+            if (!mobile && live) setChosen(live.id);
+          };
+          return (
+            <LibraryTrackRow
+              key={history?.id ?? track.track_id}
+              mobile={mobile}
+              track={track}
+              index={index}
+              selected={highlighted === track.track_id}
+              onSelect={selectTrack}
+              showVerdict={false}
+              onPlay={() => {
+                setHighlighted(track.track_id);
+                play(track, tracks);
+              }}
+              onPerson={onPerson}
+              secondary={
+                <div className="last-seen">
+                  {history ? (
+                    <>
+                      <span className="block font-medium text-foreground">
+                        {statusLabels[history.status]}
+                      </span>
+                      {history.finished_at && (
+                        <time dateTime={history.finished_at}>
+                          {new Date(history.finished_at).toLocaleDateString(
+                            "en-GB",
+                          )}
+                        </time>
+                      )}
+                    </>
+                  ) : track.reviewed_at ? (
+                    new Date(track.reviewed_at).toLocaleDateString("en-GB")
+                  ) : (
+                    "—"
+                  )}
+                </div>
+              }
+              actions={
+                mobile && live ? (
+                  <Button
+                    variant="ghost"
+                    className="download-status"
+                    data-attention={attentionDownload(live)}
+                    aria-expanded={expanded}
+                    aria-label={`${track.title} · ${statusLabels[live.status]}`}
+                    onClick={() => setChosen(expanded ? null : live.id)}
+                  >
+                    {transferProgress(live) ?? statusLabels[live.status]}
+                    <ChevronDown
+                      className={expanded ? "rotate-180" : undefined}
+                    />
+                  </Button>
+                ) : null
+              }
+              footer={
+                expanded && (
+                  <DownloadDetails
+                    inline
+                    job={live}
+                    action={action}
+                    onConnections={onConnections}
+                  />
+                )
+              }
+            />
+          );
+        })}
+      </MobilePanel>
+    );
+  }
   return (
     <Tabs
       value={tab}
@@ -423,95 +534,23 @@ export function Downloads({
             </ScreenTabs>
           </header>
         </Collapsible>
+        {!mobile && queueButton}
       </WorkspaceHeader>
       {mobile && progress}
       <TabsContent value={tab} id="workspace" className="downloads-list">
         <LoadingTransition
-          page={!shown.length}
+          page={mobile && !shown.length}
           cardCount={tracks.length}
           cardScope={downloadScope}
           loading={query.isPending}
-          fallback={<ListLoading label="Preparing your tracks" />}
+          fallback={
+            <>
+              {columns}
+              <ListLoading label="Preparing your tracks" visible={!mobile} />
+            </>
+          }
         >
-          {query.isError && !data?.items.length ? (
-            <RetryState retry={() => void query.refetch()} />
-          ) : !data?.items.length ? (
-            <EmptyState>
-              <p>{emptyMessage(tab, params)}</p>
-            </EmptyState>
-          ) : (
-            <MobilePanel variant="stack">
-              <LibraryTrackHeading
-                mobile={mobile}
-                dateHeading="Reviewed"
-                actionHeading=""
-              />
-              {data.items.map((item, index) => {
-                const history = tab === "history" ? (item as HistoryJob) : null;
-                const track = tracks[index];
-                const readyTrack = item as ReadyTrack;
-                const { live } = rowState(history, readyTrack, jobs);
-                const expanded = mobile && !!live && live.id === chosen;
-                const selectTrack = () => {
-                  setHighlighted(track.track_id);
-                  select(track, tracks);
-                  if (!mobile && live) setChosen(live.id);
-                };
-                return (
-                  <LibraryTrackRow
-                    key={history?.id ?? track.track_id}
-                    mobile={mobile}
-                    track={track}
-                    index={index}
-                    selected={highlighted === track.track_id}
-                    onSelect={selectTrack}
-                    showVerdict={false}
-                    onPlay={() => {
-                      setHighlighted(track.track_id);
-                      play(track, tracks);
-                    }}
-                    onPerson={onPerson}
-                    secondary={
-                      <div className="last-seen">
-                        {track.reviewed_at
-                          ? new Date(track.reviewed_at).toLocaleDateString(
-                              "en-GB",
-                            )
-                          : "—"}
-                      </div>
-                    }
-                    actions={
-                      mobile && live ? (
-                        <Button
-                          variant="ghost"
-                          className="download-status"
-                          data-attention={attentionDownload(live)}
-                          aria-expanded={expanded}
-                          aria-label={`${track.title} · ${statusLabels[live.status]}`}
-                          onClick={() => setChosen(expanded ? null : live.id)}
-                        >
-                          {transferProgress(live) ?? statusLabels[live.status]}
-                          <ChevronDown
-                            className={expanded ? "rotate-180" : undefined}
-                          />
-                        </Button>
-                      ) : null
-                    }
-                    footer={
-                      expanded && (
-                        <DownloadDetails
-                          inline
-                          job={live}
-                          action={action}
-                          onConnections={onConnections}
-                        />
-                      )
-                    }
-                  />
-                );
-              })}
-            </MobilePanel>
-          )}
+          {renderRows()}
         </LoadingTransition>
         <DownloadPagination query={query} sentinel={sentinel} />
       </TabsContent>
@@ -595,15 +634,19 @@ function QueueControls({
   download,
 }: QueueControlProps & { complete: boolean }) {
   return (
-    <div className="dig-panel-controls">
-      {mobile &&
-        (loading ? (
-          <Skeleton aria-label="Loading track count" className="h-5 w-20" />
-        ) : (
-          <span className="text-sm text-muted-foreground">
-            {queueSummary(total, ready, complete && !unavailable)}
-          </span>
-        ))}
+    <div className={mobile ? "dig-panel-controls" : "batch-actions"}>
+      {loading ? (
+        <Skeleton aria-label="Loading track count" className="h-5 w-20" />
+      ) : (
+        <span className="text-sm text-muted-foreground">
+          {queueSummary(total, ready, complete && !unavailable)}
+          {!mobile &&
+            !complete &&
+            !unavailable &&
+            ready > 0 &&
+            ` · ${ready} ready so far`}
+        </span>
+      )}
       <Button
         variant="outline"
         disabled={
@@ -658,20 +701,20 @@ function DownloadProgress({
   setSections,
   mobile,
   tracks,
-  ready,
+  controls,
   total,
   tab,
   loading,
   unavailable,
   submitting,
-  download,
   shown,
   connection,
   onConnections,
   action,
 }: JobActions &
   Pick<ReturnType<typeof useDownloadVisit>, "sections" | "setSections"> &
-  QueueControlProps & {
+  Omit<QueueControlProps, "ready" | "download"> & {
+    controls: React.ReactNode;
     tracks: Track[];
     tab: string;
     shown: DownloadJob[];
@@ -691,7 +734,6 @@ function DownloadProgress({
     .slice(0, 16);
   const title = tab === "history" ? "History" : "Queue";
   const activeCount = shown.filter(activeDownload).length;
-  const complete = tracks.length >= total;
   const { remaining, progressCount, collapsed } = remainingProgress(
     shown,
     tracks,
@@ -729,7 +771,7 @@ function DownloadProgress({
             <ProgressCounts
               items={[
                 {
-                  label: "Tracks",
+                  label: total === 1 ? "Track" : "Tracks",
                   value: total,
                   loading: loading ? "Loading track count" : undefined,
                 },
@@ -740,18 +782,7 @@ function DownloadProgress({
             />
           </>
         )}
-        {tab !== "history" && (
-          <QueueControls
-            mobile={mobile}
-            total={total}
-            ready={ready}
-            complete={complete}
-            unavailable={unavailable}
-            loading={loading}
-            submitting={submitting}
-            download={download}
-          />
-        )}
+        {mobile && controls}
         <div className="dig-panel-content">
           {unavailable && (
             <Button variant="ghost" size="sm" onClick={onConnections}>

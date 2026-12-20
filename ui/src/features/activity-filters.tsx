@@ -26,6 +26,7 @@ type ActivityKind = "operation" | "status" | "integration";
 export type ActivityFilterValue = FilterValue<ActivityKind>;
 const statuses: ActivityFilterValue[] = [
   { kind: "status", value: "issues", label: "With issues" },
+  { kind: "status", value: "incomplete", label: "Incomplete" },
   { kind: "status", value: "running", label: "Running" },
   { kind: "status", value: "done", label: "Complete" },
   { kind: "status", value: "blocked", label: "Needs attention" },

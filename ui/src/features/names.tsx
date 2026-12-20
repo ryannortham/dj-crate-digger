@@ -1,5 +1,5 @@
 import { MobilePanel } from "@/components/screen";
-import { GroupingSection } from "@/components/grouping-section";
+import { GroupingSection, useGroupSearch } from "@/components/grouping-section";
 import { ArtistSearch } from "@/components/artist-search";
 import type { Person } from "@/lib/types";
 import {
@@ -409,6 +409,11 @@ export function Names() {
       .filter((name) => !merged.some((rule) => sameName(rule.name, name)))
       .map((name) => ({ name, variants: [] })),
   ].sort((a, b) => compareNames(a.name, b.name));
+  const search = useGroupSearch(
+    "Search artists and aliases",
+    displayedGroups,
+    (rule) => [rule.name, ...rule.variants],
+  );
   function addPrimary(person: Person) {
     if (busy || !person.name.trim()) return false;
     try {
@@ -417,6 +422,7 @@ export function Names() {
         sameName(rule.name, name),
       );
       if (!existing) saveGroups([...groups, name]);
+      search.clear();
       setExpanded(existing?.name || name);
       setMain("");
       writeStorage(mainKey, "");
@@ -513,6 +519,7 @@ export function Names() {
         error={names.error}
         retry={() => void names.refetch()}
       >
+        {search.field}
         <EditableList>
           <EditableListGroups
             type="single"
@@ -521,7 +528,11 @@ export function Names() {
             onValueChange={setExpanded}
           >
             {displayedGroups.map((rule) => (
-              <EditableListGroup key={rule.name} value={rule.name}>
+              <EditableListGroup
+                key={rule.name}
+                value={rule.name}
+                hidden={search.hidden(rule)}
+              >
                 <NameRow
                   name={rule.name}
                   busy={busy}
@@ -532,8 +543,7 @@ export function Names() {
                 >
                   <div className="min-w-0 flex-1">
                     <EditableListTrigger
-                      disabled={busy}
-
+                      disabled={busy || search.hidden(rule)}
                       aria-label={`Other names for ${rule.name}`}
                     >
                       <span className="editable-list-heading">

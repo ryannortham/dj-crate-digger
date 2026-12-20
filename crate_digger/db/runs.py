@@ -224,6 +224,13 @@ class RunRepository:
                         "(status IN ('failed', 'blocked') OR "
                         "(status = 'done' AND COALESCE(json_extract(result, '$.enrichment.failed'), 0) > 0))"
                     )
+                elif selected == "incomplete":
+                    # Match the Incomplete label in Logs before applying the page limit.
+                    status_clauses.append(
+                        "(status = 'failed' AND NOT COALESCE(json_extract(result, '$.cancelled'), 0) "
+                        "AND (json_extract(result, '$.status') = 'partial' "
+                        "OR kind = 'assessments-retry'))"
+                    )
                 else:
                     if selected not in STATUSES:
                         raise ValueError(f"Unknown run status: {selected}")

@@ -29,6 +29,7 @@ import type {
   Settings,
 } from "@/lib/types";
 import { useAutosave } from "@/hooks/use-autosave";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { Input } from "@/components/ui/input";
@@ -54,6 +55,8 @@ import { useRuns } from "./runs";
 import { McpKey } from "./mcp-key";
 
 const keyOf = (item: Integration) => `${item.kind}/${item.name}`;
+const headingFor = (item: Integration) =>
+  `connection-heading-${item.kind}-${item.name}`;
 function passwordPlaceholder(field: ConnectionField) {
   if (field.type !== "password") return undefined;
   return field.configured
@@ -499,7 +502,11 @@ function ConnectionPanel({
         {!compact && toggle}
         <h3
           id={headingId}
-          className="flex min-w-0 items-center gap-3 text-lg font-semibold"
+          tabIndex={compact ? undefined : -1}
+          aria-describedby={
+            !compact && status ? `${headingId}-status` : undefined
+          }
+          className="flex min-w-0 scroll-mt-8 items-center gap-3 text-lg font-semibold"
           aria-label={compact ? label : undefined}
         >
           {compact ? (
@@ -521,6 +528,11 @@ function ConnectionPanel({
             </>
           )}
         </h3>
+        {!compact && status && (
+          <Badge id={`${headingId}-status`} variant="secondary">
+            {status}
+          </Badge>
+        )}
       </div>
       <FieldGroup id={`${headingId}-fields`} hidden={!open}>
         {compact && toggle}
@@ -539,7 +551,7 @@ function McpConnection() {
       <ConnectionPanel
         label={compact ? "MCP" : "MCP API key"}
         icon={<ConnectionLogo name="mcp" />}
-        status="API key"
+        status={compact ? "API key" : ""}
         headingId="mcp-connection-heading"
         unmountOnClose
       >
@@ -566,7 +578,7 @@ function ConnectionForm({
   onTest: () => void;
   renderActions: (testButton: ReactNode) => ReactNode;
 }) {
-  const headingId = `connection-heading-${integration.kind}-${integration.name}`;
+  const headingId = headingFor(integration);
   const enabled = integration.fields?.find((field) => field.key === "enabled");
   const fields =
     integration.fields?.filter(
@@ -609,25 +621,24 @@ function ConnectionForm({
   );
 }
 function DownloadConnections({
-  integrations,
+  downloader,
+  importer,
+  enabled,
 }: {
-  integrations: Integration[];
+  downloader: Integration;
+  importer?: Integration;
+  enabled: ConnectionField;
 }) {
-  const select = (kind: string) =>
-    integrations.find((item) => item.kind === kind && item.enabled) ??
-    integrations.find((item) => item.kind === kind);
-  const downloader = select("downloader");
-  const importer = select("importer");
   const checks = useConnectionCheck(
     [downloader, importer].filter((item): item is Integration => !!item),
     "Downloads",
   );
   const { isConnectionBusy } = useRuns();
-  const enabled = downloader?.fields?.find(
-    (field) => field.key === "acquisition.enabled",
-  );
-  if (!downloader || !enabled) return null;
-  const integration = { ...downloader, label: "Downloads" };
+  const integration = {
+    ...downloader,
+    label: "Downloads",
+    enabled: !!enabled.value,
+  };
   const testButton = (
     <ConnectionTestButton
       integration={integration}
@@ -724,79 +735,128 @@ export function Connections() {
     },
     staleTime: 0,
   });
+  const compact = useMobile();
+  const integrations = integrationsQuery.error
+    ? []
+    : (integrationsQuery.data ?? []);
+  const editors = kinds.flatMap((kind) =>
+    integrations.filter(
+      (item) => !item.managed_by_host && (item.kind || "provider") === kind,
+    ),
+  );
+  const select = (kind: string) =>
+    integrations.find((item) => item.kind === kind && item.enabled) ??
+    integrations.find((item) => item.kind === kind);
+  const downloader = select("downloader");
+  const enabled = downloader?.fields?.find(
+    (field) => field.key === "acquisition.enabled",
+  );
+  const sections = [
+    { id: "collection-hosts-heading", label: "Collection hosts" },
+    ...editors
+      .filter(
+        (item) =>
+          item.kind !== "judge" || !item.fields || settingsQuery.isSuccess,
+      )
+      .map((item) => ({ id: headingFor(item), label: item.label })),
+    ...(enabled
+      ? [{ id: "downloads-connection-heading", label: "Downloads" }]
+      : []),
+    { id: "mcp-connection-heading", label: "MCP API key" },
+  ];
   return (
-    <MobilePanel variant="stack" className="connections-list">
-      <SetupChecklist />
-      <CollectionHosts />
-      <LoadingTransition
-        loading={integrationsQuery.isPending}
-        fallback={
+    <div className="connections-layout">
+      {!compact && (
+        <nav className="connection-jumps" aria-label="Connection sections">
+          {sections.map(({ id, label }) => (
+            <Button
+              key={id}
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-label={`Go to ${label}`}
+              aria-controls={id}
+              onClick={() => {
+                const heading = document.getElementById(id);
+                heading?.focus({ preventScroll: true });
+                heading?.scrollIntoView({ block: "start" });
+              }}
+            >
+              {label}
+            </Button>
+          ))}
+        </nav>
+      )}
+      <MobilePanel variant="stack" className="connections-list">
+        <SetupChecklist />
+        <CollectionHosts />
+        <LoadingTransition
+          loading={integrationsQuery.isPending}
+          fallback={
+            <MobilePanel variant="list" className="connection-section">
+              <ListLoading label="Loading connections…" />
+              <McpConnection />
+            </MobilePanel>
+          }
+        >
           <MobilePanel variant="list" className="connection-section">
-            <ListLoading label="Loading connections…" />
+            {integrationsQuery.error ? (
+              <Failure
+                error={integrationsQuery.error}
+                retry={() => void integrationsQuery.refetch()}
+              />
+            ) : (
+              integrationsQuery.data && (
+                <>
+                  {integrationsQuery.data.some(
+                    (item) => item.kind !== "source" && !item.fields,
+                  ) && (
+                    <Failure error="Connection settings are unavailable. Restart the Crate Digger server, then refresh this page." />
+                  )}
+                  {editors.map((item) => (
+                    <div className="connection-section" key={keyOf(item)}>
+                      {item.kind === "judge" && item.fields ? (
+                        <LoadingTransition
+                          loading={settingsQuery.isPending}
+                          fallback={
+                            <ListLoading
+                              label={`Loading ${item.label} settings…`}
+                            />
+                          }
+                        >
+                          {settingsQuery.error ? (
+                            <Failure
+                              error={settingsQuery.error}
+                              retry={() => void settingsQuery.refetch()}
+                            />
+                          ) : (
+                            <Connection
+                              integration={withJudgeEnabled(
+                                item,
+                                settingsQuery.data,
+                              )}
+                            />
+                          )}
+                        </LoadingTransition>
+                      ) : (
+                        <Connection integration={item} />
+                      )}
+                    </div>
+                  ))}
+                  {downloader && enabled && (
+                    <DownloadConnections
+                      downloader={downloader}
+                      importer={select("importer")}
+                      enabled={enabled}
+                    />
+                  )}
+                </>
+              )
+            )}
             <McpConnection />
           </MobilePanel>
-        }
-      >
-        <MobilePanel variant="list" className="connection-section">
-          {integrationsQuery.error ? (
-            <Failure
-              error={integrationsQuery.error}
-              retry={() => void integrationsQuery.refetch()}
-            />
-          ) : (
-            integrationsQuery.data && (
-              <>
-                {integrationsQuery.data.some(
-                  (item) => item.kind !== "source" && !item.fields,
-                ) && (
-                  <Failure error="Connection settings are unavailable. Restart the Crate Digger server, then refresh this page." />
-                )}
-                {kinds.flatMap((kind) =>
-                  integrationsQuery.data
-                    .filter(
-                      (item) =>
-                        !item.managed_by_host &&
-                        (item.kind === kind ||
-                          (!item.kind && kind === "provider")),
-                    )
-                    .map((item) => (
-                      <div className="connection-section" key={keyOf(item)}>
-                        {item.kind === "judge" && item.fields ? (
-                          <LoadingTransition
-                            loading={settingsQuery.isPending}
-                            fallback={
-                              <ListLoading
-                                label={`Loading ${item.label} settings…`}
-                              />
-                            }
-                          >
-                            {settingsQuery.error ? (
-                              <Failure
-                                error={settingsQuery.error}
-                                retry={() => void settingsQuery.refetch()}
-                              />
-                            ) : (
-                              <Connection
-                                integration={withJudgeEnabled(
-                                  item,
-                                  settingsQuery.data,
-                                )}
-                              />
-                            )}
-                          </LoadingTransition>
-                        ) : (
-                          <Connection integration={item} />
-                        )}
-                      </div>
-                    )),
-                )}
-                <DownloadConnections integrations={integrationsQuery.data} />
-              </>
-            )
-          )}
-          <McpConnection />
-        </MobilePanel>
-      </LoadingTransition>
-    </MobilePanel>
+        </LoadingTransition>
+      </MobilePanel>
+    </div>
   );
 }
