@@ -366,7 +366,7 @@ def check_loaded_profile(app_page):
     # Check the same artist as the biography moves between columns and a stack.
     resize_and_settle(app_page, 2135, 1000)
     check_profile_layout(app_page, card, facts, links)
-    resize_and_settle(app_page, 1280, 1000)
+    resize_and_settle(app_page, 1120, 1000)
     details = card.get_by_role("button", name="Artist details", exact=True)
     expect(details).to_have_attribute("aria-expanded", "false")
     expect(facts).to_be_hidden()
@@ -581,6 +581,8 @@ def check_artist_card_layout(app_page, cards, width):
     if width >= 1440:
         identity = card.locator(".person-identity").bounding_box()
         controls = card.locator(".person-preference").bounding_box()
+        assert image["x"] + image["width"] <= identity["x"] + 1
+        assert texts[0] == genres[0]
         assert controls["x"] >= identity["x"] + identity["width"]
         assert abs(controls["y"] - identity["y"]) < 1
         assert abs(controls["y"] - first["y"] - 16) < 1

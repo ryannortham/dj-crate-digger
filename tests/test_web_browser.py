@@ -441,7 +441,8 @@ def test_played_by_portraits_are_readable_named_profile_links(browser_page):
         )
 
     page.route("**/api/people/7?*", profile)
-    page.set_viewport_size({"width": 1280, "height": 720})
+    # Keep the Sets panel in preview mode with the compact navigation rail.
+    page.set_viewport_size({"width": 1120, "height": 720})
     link.click()
     expect(page).to_have_url("http://crate.test/?view=people&person=7")
     expect(page.locator(".person-profile h1")).to_have_text("Example DJ")

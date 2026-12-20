@@ -13,6 +13,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/components/ui/trace";
+import { lookupFailures } from "@/lib/format";
 import type { ProviderReport, Run, RunStage } from "@/lib/types";
 
 const titles: Record<string, [string, string]> = {
@@ -70,6 +71,31 @@ export function traceStages(run: Run): RunStage[] {
 export function duration(seconds: number) {
   const value = Math.max(0, Math.floor(seconds));
   return value < 60 ? `${value}s` : `${Math.floor(value / 60)}m ${value % 60}s`;
+}
+
+function stageDuration(stage: RunStage) {
+  const { started_elapsed: start, finished_elapsed: end } = stage;
+  if (start === undefined || end === undefined || end < start) return;
+  if (Number.isFinite(end - start)) return end - start;
+}
+
+function elapsedLabel(run: Run, seconds: number, stages: RunStage[]) {
+  const elapsed = duration(seconds);
+  if (run.kind !== "downloads-add")
+    return `${run.status === "running" ? "Elapsed" : "Duration"} ${elapsed}`;
+
+  // A retry can overwrite some stage timestamps and reuse others. The
+  // difference from the job lifetime cannot be attributed to waiting alone.
+  const attempts = run.result?.download?.attempts;
+  const retry = attempts && attempts > 1 ? ` and ${attempts} attempts` : "";
+  const total = `${elapsed} total including queue time${retry}.`;
+  const timings = stages.map(stageDuration);
+  if (!timings.length || !timings.every((value) => value !== undefined))
+    return total;
+  const recorded = timings.reduce((sum, value) => sum + value, 0);
+  return recorded < seconds
+    ? `${total} ${duration(recorded)} in recorded stages.`
+    : total;
 }
 
 function title(stage: RunStage) {
@@ -143,7 +169,10 @@ function summary(stage: RunStage, diagnostics = false): string[] {
   return [];
 }
 
-function warning(stage: RunStage) {
+function warning(stage: RunStage, diagnostics: boolean) {
+  // Keep the full warning in Logs, including any counts after the failure.
+  if (diagnostics)
+    return stage.warning?.replace(/^1 lookups failed\b/, "1 lookup failed");
   const failures = stage.warning?.match(/([\d,]+) lookups? failed/);
   if (failures) {
     const count = Number(failures[1].replaceAll(",", ""));
@@ -292,10 +321,8 @@ function StageRow({
         : stage.status === "skipped"
           ? Minus
           : Circle;
-  const seconds =
-    stage.finished_elapsed !== undefined && stage.started_elapsed !== undefined
-      ? stage.finished_elapsed - stage.started_elapsed
-      : undefined;
+  const seconds = stageDuration(stage);
+  const note = warning(stage, diagnostics);
   const renderStageActivity = () => (
     <TraceCollapsibleContent>
       {diagnostics && stage.id === "recommendations" && (
@@ -395,11 +422,7 @@ function StageRow({
         </p>
       ))}
       {renderStageActivity()}
-      {(diagnostics ? stage.warning : warning(stage)) && (
-        <p className="run-stage-note">
-          {diagnostics ? stage.warning : warning(stage)}
-        </p>
-      )}
+      {note && <p className="run-stage-note">{note}</p>}
     </TraceCollapsible>
   );
 }
@@ -426,8 +449,7 @@ export function RunTrace({
     <div className="run-trace">
       {Number.isFinite(start) && Number.isFinite(end) && (
         <p className="run-elapsed">
-          {run.status === "running" ? "Elapsed" : "Duration"}{" "}
-          {duration((end - start) / 1000)}
+          {elapsedLabel(run, (end - start) / 1000, stages)}
         </p>
       )}
       <Trace
@@ -485,7 +507,7 @@ function providerStage(
     track_images: result.track_images,
     artist_images: result.artist_images ?? result.people?.matched,
     error: result.error,
-    warning: failed ? `${failed} lookups failed.` : "",
+    warning: failed ? lookupFailures(failed) : "",
   };
 }
 

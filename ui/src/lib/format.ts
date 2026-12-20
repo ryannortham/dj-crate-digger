@@ -62,7 +62,7 @@ export function sourceCheckMessage(status: string, error?: string | null) {
 }
 export function readableMessage(value?: string | null, progress = false) {
   const message = (value || "").replace(
-    /^[A-Za-z]+(?:Error|Unavailable):\s*/,
+    /^(?:[A-Za-z]+(?:Error|Unavailable)|TerritoryRestricted):\s*/,
     "",
   );
   if (/Unknown run kind/.test(message))
@@ -176,7 +176,7 @@ export function runOutcome(run: Run) {
   if (run.status === "blocked") return `${name} needs attention.${detail}`;
   return `${name} failed.${detail}`;
 }
-function lookupFailures(count: number) {
+export function lookupFailures(count: number) {
   return `${count} lookup${count === 1 ? "" : "s"} failed.`;
 }
 function recommendationSummary(queue: Partial<Queue>) {

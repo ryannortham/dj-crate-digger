@@ -11,11 +11,13 @@ import {
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "@/lib/api";
+import { saveLibraryLocation } from "@/lib/library-location";
 import type { Track } from "@/lib/types";
 import { TrackList, useLibrary } from "./library";
+import { useLibraryPages } from "./library-pages";
 import { applyArtwork } from "./artwork-loader";
 import { adjacentPlayableTrack, isQueuedTrack } from "./playback-tracks";
-import { usePlaybackActions } from "./playback";
+import { PlaybackProvider, usePlaybackActions } from "./playback";
 import { QueueDock, PlayQueue } from "./play-queue";
 
 afterEach(() => {
@@ -346,12 +348,132 @@ it("keeps a missed lookup in place through pagination and hides it on the next v
   expect(ids()).toEqual([501, 502, 503]);
   rerender({ view: "reviewed" });
   rerender({ view: "queue" });
-  expect(ids()).not.toContain(501);
+  expect(ids()).toEqual([502, 503]);
   await vi.waitFor(() => expect(ids()).toEqual([502]));
   expect(result.current.selected?.track_id).toBe(502);
   retry = new Date(Date.now() - 1).toISOString();
   await act(() => result.current.load());
   await vi.waitFor(() => expect(ids()).toEqual([501, 502]));
+});
+
+function mountQueue() {
+  function QueueView() {
+    return (
+      <main>
+        <TrackList
+          library={useLibrary("queue")}
+          reviewed={false}
+          onOpen={vi.fn()}
+          onStartDig={vi.fn()}
+          onPlay={vi.fn()}
+          onPerson={vi.fn()}
+        />
+      </main>
+    );
+  }
+  render(
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <PlaybackProvider track={null} autoplay={0}>
+          <QueueView />
+        </PlaybackProvider>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+}
+
+it("restores cached rows and scroll before a link recheck replaces the loaded range", async () => {
+  const retry = new Date(Date.now() + 3_600_000).toISOString();
+  const items = Array.from({ length: 14 }, (_, index) => ({
+    track_id: index + 1,
+    artist: "Producer",
+    title: `Track ${index + 1}`,
+    links: index < 12 ? [] : [{ provider: "tidal" }],
+    artwork_retry_at: retry,
+  }));
+  queryClient.setQueryData(["library", "queue"], {
+    items: items.slice(12),
+    hidden: items.slice(0, 12).map((track) => track.track_id),
+    total: 14,
+    scanned: 14,
+    exhausted: true,
+    recheckOnReturn: true,
+  });
+  saveLibraryLocation("queue", { scrollTop: 250, count: 2 });
+  const requests: string[] = [];
+  let finish!: (response: Response) => void;
+  const refresh = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  vi.stubGlobal("fetch", (url: string) => {
+    if (url.startsWith("/api/queue?")) {
+      requests.push(url);
+      return refresh;
+    }
+    return Promise.resolve(Response.json({}));
+  });
+  mountQueue();
+  const main = screen.getByRole("main");
+  expect(main.scrollTop).toBe(250);
+  expect(main).toHaveTextContent("Track 14");
+  main.scrollTop = 180;
+  fireEvent.scroll(main);
+  finish(
+    Response.json({
+      items: [...items.slice(0, 13), { ...items[13], title: "Refreshed" }],
+      total: 14,
+    }),
+  );
+  await screen.findByText("Refreshed");
+  expect(main.scrollTop).toBe(180);
+  expect(requests).toEqual(["/api/queue?limit=14&offset=0"]);
+});
+
+it("caps filtered refreshes and cancels the remaining pages on departure", async () => {
+  const search = "contains=artist";
+  const items = Array.from({ length: 210 }, (_, i) => ({
+    track_id: i + 1,
+    artist: "Artist",
+    title: `Track ${i + 1}`,
+  }));
+  queryClient.setQueryData(["library", "queue", search], {
+    items,
+    total: 300,
+    scanned: 210,
+    exhausted: false,
+    recheckOnReturn: true,
+  });
+  const requests: string[] = [];
+  let signal: AbortSignal | undefined;
+  vi.stubGlobal("fetch", (url: string, options: RequestInit) => {
+    requests.push(url);
+    if (requests.length === 1)
+      return Promise.resolve(
+        Response.json({ items: items.slice(0, 200), total: 300 }),
+      );
+    signal = options.signal ?? undefined;
+    return new Promise<Response>(() => {});
+  });
+  const { result, rerender } = renderHook(
+    (listening: boolean) => useLibraryPages("queue", search, null, listening),
+    {
+      initialProps: true,
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    },
+  );
+  await vi.waitFor(() =>
+    expect(requests).toEqual([
+      "/api/queue?limit=200&offset=0&contains=artist",
+      "/api/queue?limit=10&offset=200&contains=artist",
+    ]),
+  );
+  expect(result.current.query.data?.items).toHaveLength(210);
+  rerender(false);
+  expect(signal?.aborted).toBe(true);
 });
 
 it("scans past fully hidden queue pages and advances by the raw offset", async () => {
@@ -448,25 +570,7 @@ it("retries a failed queue without leaking provider or database details", async 
     .mockResolvedValueOnce(Response.json({ items: [], total: 0 }));
   vi.stubGlobal("fetch", fetch);
 
-  function QueueView() {
-    const library = useLibrary("queue");
-    return (
-      <TrackList
-        library={library}
-        reviewed={false}
-        onOpen={vi.fn()}
-        onStartDig={vi.fn()}
-        onPlay={vi.fn()}
-        onPerson={vi.fn()}
-      />
-    );
-  }
-
-  render(
-    <QueryClientProvider client={queryClient}>
-      <QueueView />
-    </QueryClientProvider>,
-  );
+  mountQueue();
 
   const retry = await screen.findByRole("button", { name: "Retry" });
   expect(retry).toBeVisible();

@@ -13,7 +13,11 @@ type SettingsTriggerProps = ComponentProps<typeof MobileRowContent> &
   (
     | { variant: "accordion" | "collapsible" }
     | { variant: "summary"; hidden: boolean }
-    | { variant: "trace"; status?: ComponentProps<typeof TraceLine>["status"] }
+    | {
+        variant: "trace";
+        status?: ComponentProps<typeof TraceLine>["status"];
+        selection?: { selected: boolean; choose: () => void; controls: string };
+      }
     | {
         variant: "button";
         open: boolean;
@@ -71,6 +75,19 @@ export function SettingsTrigger(props: SettingsTriggerProps) {
         </Button>
       );
     case "trace":
+      if (props.selection)
+        return (
+          <Button
+            {...trigger}
+            type="button"
+            variant="ghost"
+            aria-controls={props.selection.controls}
+            aria-pressed={props.selection.selected}
+            onClick={props.selection.choose}
+          >
+            <TraceLine status={props.status}>{row}</TraceLine>
+          </Button>
+        );
       return (
         <TraceCollapsibleTrigger {...trigger}>
           <TraceLine status={props.status}>{row}</TraceLine>

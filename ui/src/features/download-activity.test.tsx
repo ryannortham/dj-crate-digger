@@ -53,6 +53,31 @@ const saved: DownloadJob = {
 };
 const receipt = "Genre: Drum & Bass. Saved to /music/Artist - Song.m4a";
 
+it("distinguishes a retried job's lifetime from its recorded stages", () => {
+  const job = { ...saved, attempts: 2, finished_at: "2026-11-05T00:57:00Z" };
+  const completed = (start: number, end: number) => ({
+    status: "done" as const,
+    started_at: `2026-11-05T00:56:${start}Z`,
+    finished_at: `2026-11-05T00:56:${end}Z`,
+  });
+  const stages = {
+    download: completed(50, 55),
+    verify_download: completed(55, 56),
+    import: completed(56, 57),
+    verify_import: completed(57, 59),
+  };
+  const trace = (download: DownloadJob) => (
+    <TooltipProvider>
+      <RunTrace run={downloadRun(download)} />
+    </TooltipProvider>
+  );
+  const { rerender } = render(trace({ ...job, detail: { stages } }));
+  const total = "57m 0s total including queue time and 2 attempts.";
+  expect(screen.getByText(`${total} 9s in recorded stages.`)).toBeVisible();
+  rerender(trace(job));
+  expect(screen.getByText(total)).toBeVisible();
+});
+
 it("expands all four completed download stages with the saved audio details", () => {
   render(
     <TooltipProvider>

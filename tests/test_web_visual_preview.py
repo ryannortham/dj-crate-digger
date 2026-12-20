@@ -123,7 +123,7 @@ def test_touch_workspace_rotation(web_browser, preview_origin):
     expect(page.locator("#nav .brand-logo use")).to_be_visible()
     expect(page.locator("#nav").get_by_role("button", name="Settings", exact=True)).to_be_visible()
     expect(page.locator(".mobile-brand-mark:visible")).to_have_count(0)
-    for width in (1100, 1101, 851, 850, 768, 1024, 1440):
+    for width in (1100, 1101, 851, 850, 768, 1024, 1279, 1280, 1440):
         page.set_viewport_size({"width": width, "height": 844})
         if width <= 850:
             check_phone_brand(page)
@@ -138,6 +138,8 @@ def test_touch_workspace_rotation(web_browser, preview_origin):
                 && document.querySelector('#inspector-panel')?.clientWidth === detail""",
                 arg=original,
             )
+        if width in (1279, 1280):
+            expect(page.locator("#date-heading")).to_be_visible()
         if width in (1100, 1101):
             expect(page.locator(".track-row .track-genre").first).to_be_visible()
             expect(page.locator(".track-row .track-facts").first).to_be_visible()

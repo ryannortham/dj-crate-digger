@@ -673,13 +673,16 @@ function useListRestoration(
     };
   }
 
-  // New can recheck link availability on return, rebuilding the list a page
-  // at a time. Keep those batches out of the DOM until we can restore the view.
+  // On a cold load wait for the saved range. A warm return already has it,
+  // even if a few unavailable tracks were hidden for this visit.
   const state = restoration.current;
   const restoring = !state.done && state.scrollTop > 0;
-  const needsPages = restoring && hasMore && tracks.length < state.count;
-  // A stale cached list may still be replaced by a fresh first page.
-  const pending = listPending || needsPages || (restoring && loading);
+  const needsPages =
+    restoring &&
+    hasMore &&
+    tracks.length < state.count &&
+    !library.queue?.recheckOnReturn;
+  const pending = listPending || needsPages;
   useEffect(() => {
     if (needsPages && !loading && !error) void load(true);
   }, [needsPages, tracks.length, loading, error, load]);

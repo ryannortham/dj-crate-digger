@@ -23,6 +23,7 @@ export interface DownloadJob {
     "queued" | "running" | "blocked" | "failed" | "cancelled" | "succeeded";
   stage: string;
   revision: number;
+  attempts?: number;
   created_at: string;
   finished_at?: string;
   artist?: string;
@@ -279,6 +280,7 @@ export function downloadRun(job: DownloadJob): Run {
             : "failed",
     started_at: job.created_at,
     finished_at: job.finished_at,
+    result: { download: job },
     progress: { stages, sequence: job.revision },
   } as Run;
 }

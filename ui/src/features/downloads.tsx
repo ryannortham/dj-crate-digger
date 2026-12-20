@@ -16,7 +16,6 @@ import { artworkUrl } from "@/components/artwork";
 import { useScreenTransition } from "@/components/screen-transition";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -175,18 +174,46 @@ function useDownloadView(tab: string, mobile: boolean) {
   };
 }
 
-// The sidebar and phone list mount in different workspaces. Keep the selected
-// job and an explicit disclosure choice until the owner leaves Downloads.
+interface DownloadSelection {
+  scope: string;
+  jobId?: string;
+  highlighted?: string | number;
+}
+
+// The sidebar and phone list mount in different workspaces. Keep the selection
+// across layout changes and the disclosure choice for this Downloads visit.
 export function useDownloadVisit(active: boolean) {
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [selection, setSelection] = useState<DownloadSelection | null>(null);
   const [sections, setSections] = useState<string[]>();
   useEffect(() => {
-    if (!active && (chosen !== null || sections !== undefined)) {
-      setChosen(null);
+    if (!active && (selection !== null || sections !== undefined)) {
+      setSelection(null);
       setSections(undefined);
     }
-  }, [active, chosen, sections]);
-  return { chosen, setChosen, sections, setSections };
+  }, [active, selection, sections]);
+  return { selection, setSelection, sections, setSections };
+}
+
+export function useDownloadProgress(
+  { selection, setSelection }: ReturnType<typeof useDownloadVisit>,
+  scope: string,
+  history: DownloadPage["items"] | undefined,
+  jobs: DownloadJob[],
+  inlineHistory: boolean,
+) {
+  // A retry can remove a row from History even when the filters haven't changed.
+  const rowId = selection?.jobId ?? selection?.highlighted;
+  const current =
+    selection?.scope === scope &&
+    (!history || history.some((item) => "id" in item && item.id === rowId))
+      ? selection
+      : null;
+  useEffect(() => {
+    if (selection && !current) setSelection(null);
+  }, [selection, current, setSelection]);
+  const chosen = current?.jobId ?? null;
+  const shown = useProgressJobs(jobs, chosen, inlineHistory);
+  return { chosen, highlighted: current?.highlighted, shown };
 }
 
 export function Downloads({
@@ -215,12 +242,7 @@ export function Downloads({
       ? "history"
       : "on-deck",
   );
-  const [highlighted, setHighlighted] = useState<string | number | null>(null);
-  const selectTab = useCallback((value: string) => {
-    setTab(value);
-    setHighlighted(null);
-  }, []);
-  const commitTab = useScreenTransition(tab, selectTab);
+  const commitTab = useScreenTransition(tab, setTab);
   const {
     filters,
     setFilters,
@@ -271,9 +293,14 @@ export function Downloads({
     waitForScroll: waitForDownloadScroll(data),
   });
   const [submitting, setSubmitting] = useState(false);
-  const { chosen, setChosen, sections, setSections } = visit;
-  const inlineHistory = mobile && tab === "history";
-  const shown = useProgressJobs(jobs, chosen, inlineHistory);
+  const { selection, setSelection, sections, setSections } = visit;
+  const { chosen, highlighted, shown } = useDownloadProgress(
+    visit,
+    downloadScope,
+    tab === "history" && !query.isPending ? data.items : undefined,
+    jobs,
+    mobile && tab === "history",
+  );
   const firstJob = shown[0]?.id;
   useLayoutEffect(() => {
     if (mobile || !chosen || chosen !== firstJob || !sections?.length) return;
@@ -285,8 +312,7 @@ export function Downloads({
     });
     return () => cancelAnimationFrame(frame);
   }, [mobile, chosen, firstJob, sections, sidebarTarget]);
-  function inspectJob(job: DownloadJob) {
-    setChosen(job.id);
+  function inspectJob() {
     setSections(["Download progress"]);
     onJobSelect();
   }
@@ -331,7 +357,13 @@ export function Downloads({
           return;
         const result = await submitDownloads(selected);
         const job = result.items.find((item) => item.job)?.job;
-        if (job && !mobile) setChosen(job.id);
+        if (job && !mobile) {
+          setSelection((current) =>
+            current === selection
+              ? { scope: downloadScope, jobId: job.id }
+              : current,
+          );
+        }
       }
     } catch (error) {
       showErrorToast(error as Error, { title: "Couldn’t queue downloads" });
@@ -414,9 +446,15 @@ export function Downloads({
           const { live } = rowState(history, readyTrack, jobs);
           const expanded = mobile && !!live && live.id === chosen;
           const rowId = history?.id ?? track.track_id;
+          const highlight = () =>
+            setSelection({
+              scope: downloadScope,
+              highlighted: rowId,
+              jobId: mobile ? (chosen ?? undefined) : live?.id,
+            });
           const selectTrack = () => {
-            setHighlighted(rowId);
-            if (!mobile && live) inspectJob(live);
+            highlight();
+            if (!mobile && live) inspectJob();
             else select(track, tracks);
           };
           return (
@@ -429,7 +467,7 @@ export function Downloads({
               onSelect={selectTrack}
               showVerdict={false}
               onPlay={() => {
-                setHighlighted(rowId);
+                highlight();
                 play(track, tracks);
               }}
               onPerson={onPerson}
@@ -469,7 +507,13 @@ export function Downloads({
                     data-attention={attentionDownload(live)}
                     aria-expanded={expanded}
                     aria-label={`${track.title} · ${statusLabels[live.status]}`}
-                    onClick={() => setChosen(expanded ? null : live.id)}
+                    onClick={() =>
+                      setSelection({
+                        scope: downloadScope,
+                        highlighted,
+                        jobId: expanded ? undefined : live.id,
+                      })
+                    }
                   >
                     {transferProgress(live) ?? statusLabels[live.status]}
                     <ChevronDown

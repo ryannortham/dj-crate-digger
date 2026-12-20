@@ -1164,11 +1164,15 @@ export function People({
   });
   useLayoutEffect(() => {
     const state = restoration.current;
-    if (personId || query.isPending || state.done || isFetching || isError)
-      return;
+    if (personId || query.isPending || state.done) return;
     const matching = (state.saved.search ?? "[]").trim() === search;
-    if (matching && people.length < (state.saved.count ?? 0) && hasNextPage) {
-      void fetchNextPage();
+    if (
+      matching &&
+      people.length < (state.saved.count ?? 0) &&
+      hasNextPage &&
+      !isError
+    ) {
+      if (!isFetching) void fetchNextPage();
       return;
     }
     const frame = requestAnimationFrame(() => {
@@ -1201,7 +1205,7 @@ export function People({
     main?.addEventListener("scroll", save, { passive: true });
     window.addEventListener("pagehide", save);
     return () => {
-      save();
+      // Sidebar navigation may already have reset the shared main viewport.
       main?.removeEventListener("scroll", save);
       window.removeEventListener("pagehide", save);
     };

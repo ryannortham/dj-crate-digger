@@ -312,7 +312,8 @@ def enrich(
                     result[key].get("failed", 0)
                     for key in ("tracks", "covers", "people", "biographies", "genres")
                 )
-                current.update(warning=f"{failures} lookups failed." if failures else "")
+                noun = "lookup" if failures == 1 else "lookups"
+                current.update(warning=f"{failures} {noun} failed." if failures else "")
                 result.update(current.summary)
         except Exception as error:
             # Unexpected optional provider failures must not discard other providers' results.

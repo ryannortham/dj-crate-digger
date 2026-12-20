@@ -523,8 +523,7 @@ main.library-view {
 #workspace[data-view="discovery"] {
   max-width: 760px;
 }
-#workspace[data-view="connections"],
-#workspace[data-view="activity"] {
+#workspace[data-view="connections"] {
   max-width: 1100px;
 }
 #settings-tabs {
@@ -847,6 +846,41 @@ main.library-view {
   --filter-panel-gap: 12px;
   max-width: 800px;
 }
+main:has(.activity-history[data-split="true"]) {
+  container-type: size;
+}
+.activity-history[data-split="true"] {
+  max-width: 100rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: start;
+  gap: --spacing(8);
+}
+.activity-details {
+  position: sticky;
+  top: 0;
+  max-height: 100cqh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-left: 1px solid var(--border);
+  padding-inline: --spacing(6) --spacing(3);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.activity-row > button.settings-trigger {
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding-inline: --spacing(2);
+  white-space: normal;
+  text-align: left;
+  font-weight: inherit;
+  color: var(--muted-foreground);
+}
+.activity-row > button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--foreground);
+}
 .activity-day > h3 {
   margin-bottom: --spacing(2);
   font-size: var(--text-xs);
@@ -935,6 +969,18 @@ main.library-view {
   gap: --spacing(2) --spacing(3);
   padding-right: --spacing(16);
 }
+@container people-layout (width > 36rem) {
+  /* Anchor the portrait to the name column, including the card's left inset. */
+  .person-row .person-portrait {
+    grid-column: 1 / 2;
+    left: calc(-1 * var(--media-card-inset));
+    --hero-fade-end: min(
+      220px,
+      calc(100% + var(--media-card-inset) + var(--media-card-gap))
+    );
+    --hero-fade-start: 60%;
+  }
+}
 .person-row:hover,
 .person-row:focus-within {
   background-color: color-mix(in srgb, var(--card), var(--accent) 50%);
@@ -1016,6 +1062,7 @@ main.library-view {
   row-gap: 0;
 }
 .person-preference {
+  container: artist-controls / inline-size;
   row-gap: 0;
 }
 .person-preference .artist-affinities {
@@ -4368,6 +4415,17 @@ button.profile-track-select::after {
   gap: 0.5rem;
   width: 100%;
   font-size: 0.875rem;
+}
+@container artist-controls (max-width: 15rem) {
+  .person-genres {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .person-genres > span {
+    display: none;
+  }
+}
+.person-genres .profile-genre-tags:not(.person-genre-measure) > li:first-child {
+  flex-shrink: 1;
 }
 .person-genre-overflow {
   overflow: hidden;

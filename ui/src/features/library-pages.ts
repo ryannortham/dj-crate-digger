@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryFunctionContext } from "@tanstack/react-query";
 import { api, queryClient } from "@/lib/api";
 import type { Queue, Track, View } from "@/lib/types";
 
@@ -26,6 +26,7 @@ const presentationSession = sessionId();
 export const initialQueueSize = 12;
 export const initialReviewedSize = 15;
 const continuationLibrarySize = 25;
+const maxPageSize = 200;
 export const newScope = "queue::all";
 export type LibraryPage = Queue & {
   scanned: number;
@@ -42,21 +43,67 @@ export function libraryQuery(
   if (genreId != null) queryKey.push(`genre:${genreId}`);
   return {
     queryKey,
-    queryFn: () => {
+    queryFn: async ({ signal }: QueryFunctionContext) => {
       const previous = queryClient.getQueryData<LibraryPage>(queryKey);
-      return readLibraryPage(
+      const initial = view === "queue" ? initialQueueSize : initialReviewedSize;
+      // Replace the loaded range in one cache update, so a returning listener
+      // never falls back to the first page while we refresh the rest.
+      const through = previous?.scanned ?? 0;
+      let page = await readLibraryPage(
         view,
         0,
         search,
         genreId,
-        view === "queue" ? initialQueueSize : initialReviewedSize,
+        Math.min(maxPageSize, Math.max(initial, through)),
         previous?.recheckOnReturn ? undefined : previous,
+        signal,
       );
+      while (through > initial && page.scanned < through && hasNextPage(page)) {
+        const next = await readLibraryPage(
+          view,
+          page.scanned,
+          search,
+          genreId,
+          Math.min(maxPageSize, through - page.scanned),
+          undefined,
+          signal,
+        );
+        if (next.order_key !== page.order_key) break;
+        page = {
+          ...next,
+          items: [...page.items, ...next.items],
+          hidden: [...(page.hidden ?? []), ...(next.hidden ?? [])],
+        };
+      }
+      return page;
     },
   };
 }
 function hasLink(track: Track) {
   return !!(track?.links ?? track?.facts?.links)?.length;
+}
+
+function visibleTracks(tracks: Track[], hidden: number[]) {
+  const now = Date.now();
+  return tracks.filter((track) => {
+    if (
+      track?.artwork_retry_at &&
+      Date.parse(track.artwork_retry_at) > now &&
+      !hasLink(track)
+    ) {
+      hidden.push(track.track_id);
+      return false;
+    }
+    return true;
+  });
+}
+
+function returningPage(page: LibraryPage) {
+  if (!page.recheckOnReturn) return page;
+  // Apply known misses immediately without changing the player's cached queue.
+  const hidden = [...(page.hidden ?? [])];
+  const items = visibleTracks(page.items, hidden);
+  return items.length ? { ...page, items, hidden } : undefined;
 }
 
 async function readLibraryPage(
@@ -66,20 +113,24 @@ async function readLibraryPage(
   genreId: number | null = null,
   limit = continuationLibrarySize,
   previous?: LibraryPage,
+  signal?: AbortSignal,
 ): Promise<LibraryPage> {
   const filter =
     (search ? `&${search}` : "") +
     (view === "queue" && genreId != null ? `&genre_id=${genreId}` : "");
   const hidden: number[] = [];
-  const now = Date.now();
   for (;;) {
     const data = await api<Queue>(
       view === "reviewed"
         ? `/api/tracks/reviewed?limit=${limit}&offset=${offset}${filter}`
         : `/api/queue?limit=${limit}&offset=${offset}${filter}`,
-      view === "queue"
-        ? { headers: { "X-Presentation-Session": presentationSession } }
-        : {},
+      {
+        signal,
+        headers:
+          view === "queue"
+            ? { "X-Presentation-Session": presentationSession }
+            : undefined,
+      },
     );
     // Only decide visibility on admission. A lookup finishing in this visit
     // can update links and placeholders but must never remove a loaded row.
@@ -94,19 +145,7 @@ async function readLibraryPage(
       };
     }
     const items =
-      view === "queue"
-        ? data.items.filter((track) => {
-            if (
-              track?.artwork_retry_at &&
-              Date.parse(track.artwork_retry_at) > now &&
-              !hasLink(track)
-            ) {
-              hidden.push(track.track_id);
-              return false;
-            }
-            return true;
-          })
-        : data.items;
+      view === "queue" ? visibleTracks(data.items, hidden) : data.items;
     // Offsets count the server's rows, including hidden recommendations.
     const scanned = offset + data.items.length;
     const exhausted = !data.items.length || scanned >= (data.total ?? scanned);
@@ -129,7 +168,7 @@ async function nextLibraryPage(
         ? current.scanned
         : 0;
   const rescanLimit = Math.min(
-    200,
+    maxPageSize,
     current.items.length + continuationLibrarySize,
   );
   let data = await readLibraryPage(
@@ -189,11 +228,21 @@ export function useLibraryPages(
     ...options,
     enabled: listening,
     staleTime: (query) => (query.state.data?.recheckOnReturn ? 0 : 30_000),
-    select: (page) => (page.recheckOnReturn ? undefined : page),
+    select: returningPage,
   });
   useEffect(() => {
-    if (!listening || listView !== "queue") return;
     const { queryKey } = libraryQuery(listView, search, genre);
+    // The player can keep a disabled observer attached after navigation.
+    // Stop a long refresh unless another active consumer still needs it.
+    if (!listening) {
+      void queryClient.cancelQueries({
+        queryKey,
+        exact: true,
+        type: "inactive",
+      });
+      return;
+    }
+    if (listView !== "queue") return;
     return () => {
       // Keep the player's queue available, but don't flash unresolved rows on return.
       const page = queryClient.getQueryData<LibraryPage>(queryKey);

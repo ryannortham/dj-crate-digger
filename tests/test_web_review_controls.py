@@ -190,7 +190,7 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
     expect(buttons).to_be_visible()
     expect(player_buttons).to_be_visible()
     assert before["x"] + before["width"] <= buttons.bounding_box()["x"]
-    expect(buttons.locator(".review-dismiss .lucide-circle-minus")).to_be_visible()
+    expect(buttons.locator(".review-dismiss .lucide-hand")).to_have_css("rotate", "24deg")
     expect(page.locator(".column-model-fit, .track-row .model-fit")).to_have_count(0)
     assert row.evaluate("node => node.scrollWidth <= node.clientWidth")
     assert date.evaluate("node => node.scrollWidth <= node.clientWidth")
@@ -208,8 +208,19 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
         window.originalPlayer = document.querySelector('.audio-player');
         window.originalDetails = document.querySelector('#detail-content').firstChild;
     }""")
+    page.set_viewport_size({"width": width, "height": 600})
+    main = page.locator("main.library-view")
     for track_id, key, verdict in [(1, "l", "up"), (2, "s", "dismiss"), (3, "d", "down")]:
-        page.locator(f'[data-track-id="{track_id}"]').click()
+        target = page.locator(f'[data-track-id="{track_id}"]')
+        if track_id == 1:
+            target.click()
+            # A visible inspector still identifies the review target.
+            main.evaluate("el => el.scrollTop = el.scrollHeight")
+            expect(target).not_to_be_in_viewport()
+        else:
+            page.keyboard.press("ArrowDown")
+            expect(target).to_be_focused()
+            page.keyboard.press("Enter")
         page.keyboard.press(key)
         expect(page.locator("#detail-heading h2")).to_have_text(f"Track {track_id}")
         expect(page.locator(".track-row")).to_have_count(12)
@@ -224,10 +235,26 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
     assert page.evaluate(
         "window.originalRows.every((row, i) => row === document.querySelectorAll('.track-row')[i])"
     )
-    assert len(reviews) == 3
     expect(page.locator("#undo, #refresh, #refresh-activity")).to_have_count(0)
+    # With the queue pinned, a shortcut must first reveal a hidden selection.
+    page.get_by_role("button", name="Play queue", exact=True).click()
+    page.get_by_role("button", name="Pin play queue", exact=True).click()
+    expect(page.get_by_role("complementary", name="Play queue")).to_be_visible()
+    main.evaluate("el => el.scrollTop = el.scrollHeight")
+    page.keyboard.down("s")
+    page.keyboard.down("s")  # held key must not confirm the review
+    page.keyboard.up("s")
+    expect(page.get_by_text("Selected track shown. Press again to review.")).to_be_visible()
+    expect(page.locator('[data-track-id="3"]')).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(page.locator('[data-track-id="2"]')).to_be_focused()
+    assert page.locator(".track-row.selected").evaluate(
+        """row => row.getBoundingClientRect().top >=
+            document.querySelector('.list-heading').getBoundingClientRect().bottom - 1"""
+    )
     page.get_by_role("tab", name="Reviewed", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(3)
+    assert len(reviews) == 3
     assert page.locator(".track-row .review-actions [aria-pressed=true]").evaluate_all(
         "buttons => buttons.length === 3 && buttons.every(b => getComputedStyle(b).opacity === '1')"
     )
@@ -279,7 +306,7 @@ def test_phone_reviews_are_explicit_and_can_be_cleared(web_browser):
     swipe(page, [280, 220], [90, 230])
     assert reviews == []
     action = page.get_by_role("button", name="Pass Track 1", exact=True)
-    expect(action.locator(".lucide-circle-minus")).to_be_visible()
+    expect(action.locator(".lucide-hand")).to_be_visible()
     action.click()
     expect(action).to_have_attribute("aria-pressed", "true")
     expect(action).to_have_text("Pass")

@@ -1,11 +1,15 @@
 import { useMobile } from "@/hooks/use-mobile";
-import { ThumbsDown, CircleMinus, ThumbsUp } from "lucide-react";
+import { Hand, ThumbsDown, ThumbsUp, type LucideProps } from "lucide-react";
 import type { Verdict } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 
+function PassIcon({ className, ...props }: LucideProps) {
+  return <Hand className={`rotate-[24deg] ${className ?? ""}`} {...props} />;
+}
+
 const choices = [
   ["down", "Dislike", ThumbsDown, "D"],
-  ["dismiss", "Pass", CircleMinus, "S"],
+  ["dismiss", "Pass", PassIcon, "S"],
   ["up", "Like", ThumbsUp, "L"],
 ] as const;
 const verticalChoices = [...choices].reverse();

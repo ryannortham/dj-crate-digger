@@ -55,6 +55,7 @@ import {
 } from "@/components/screen-transition";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "@/components/ui/toast";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { QueueDock } from "@/features/play-queue";
@@ -162,8 +163,10 @@ import {
 } from "@/hooks/use-phone-navigation";
 import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
 
-// Reserve the 39rem track table plus its gutters before restoring full navigation.
+// Allow the inspector once Genre fits, but keep the navigation rail until
+// Last played also fits. Both thresholds include the workspace gutters.
 const workspaceMinimum = 736;
+const expandedNavMinimum = 880;
 const defaultNavWidth = 224;
 const defaultInspectorWidth = 320;
 const settingsViews: View[] = [
@@ -505,12 +508,65 @@ function workspaceView(mobile: boolean, requested: View) {
   return !mobile && requested === "settings" ? settingsViews[0] : requested;
 }
 
-function queueHandlesKey(event: KeyboardEvent) {
-  const grip = (event.target as HTMLElement).closest(".queue-grip");
+function blocksWorkspaceShortcut(event: KeyboardEvent) {
+  const target = event.target as HTMLElement;
+  const grip = target.closest(".queue-grip");
   return (
-    grip &&
-    (event.key !== "Escape" || grip.getAttribute("aria-pressed") === "true")
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    (grip &&
+      (event.key !== "Escape" ||
+        grip.getAttribute("aria-pressed") === "true")) ||
+    target.closest(
+      "input,textarea,select,[contenteditable],[role=combobox],[role=slider],[role=radio],[role=tab]",
+    ) ||
+    document.querySelector(
+      '[role="dialog"]:not([data-slot="sheet-content"]):not([data-slot="toast"]),[role="alertdialog"]:not([data-slot="toast"])',
+    )
   );
+}
+
+function inspectorTitleVisible() {
+  const title = document.querySelector("#inspector #detail-heading h2");
+  if (!title || title.closest("[inert]")) return false;
+  const { x, y, width, height } = title.getBoundingClientRect();
+  return title.contains(
+    document.elementFromPoint(x + width / 2, y + height / 2),
+  );
+}
+
+// The selected row can scroll out of view while the inspector is pinned to
+// the queue. Reveal the target before accepting a shortcut in that case.
+function targetReviewRow(
+  main: HTMLElement | null,
+  id: number,
+  action: "navigate" | "review",
+) {
+  const button = main?.querySelector<HTMLElement>(`[data-track-id="${id}"]`);
+  const row = button?.closest(".track-row");
+  if (!main || !button || !row || row.closest("[inert]")) return false;
+
+  const viewport = main.getBoundingClientRect();
+  const top =
+    main.querySelector(".list-heading")?.getBoundingClientRect().bottom ??
+    viewport.top;
+  const bounds = row.getBoundingClientRect();
+  if (action === "review") {
+    const identity = button.getBoundingClientRect();
+    if (identity.top >= top && identity.bottom <= viewport.bottom) return true;
+    if (inspectorTitleVisible()) return true;
+    toast.add({
+      id: "review-target",
+      description: "Selected track shown. Press again to review.",
+      timeout: 3000,
+    });
+  }
+  button.focus({ preventScroll: true });
+  if (bounds.top < top) main.scrollTop += bounds.top - top;
+  else if (bounds.bottom > viewport.bottom)
+    main.scrollTop += bounds.bottom - viewport.bottom;
+  return false;
 }
 
 function Workspace({
@@ -684,7 +740,15 @@ function Workspace({
     compact: compactDesktop,
   });
   const [navWidth, setNavWidth] = useState(defaultNavWidth);
-  const compactNavQuery = `(max-width: ${workspaceMinimum + navWidth + Math.max(defaultInspectorWidth, inspectorWidth) - 1}px)`;
+  // Custom panel sizes may trade away the date column. Don't collapse the
+  // rail in the middle of a resize unless Genre would also disappear.
+  const wideLayoutMinimum = Math.max(
+    expandedNavMinimum + defaultNavWidth + defaultInspectorWidth,
+    workspaceMinimum +
+      navWidth +
+      Math.max(defaultInspectorWidth, inspectorWidth),
+  );
+  const compactNavQuery = `(max-width: ${wideLayoutMinimum - 1}px)`;
   const compactNav = useMedia(compactNavQuery);
   const [navCollapsed, setNavCollapsed] = useState(
     () => readStorage("crate-digger-nav-collapsed") === "true",
@@ -790,20 +854,7 @@ function Workspace({
   };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (
-        queueHandlesKey(event) ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        (event.target as HTMLElement).closest(
-          "input,textarea,select,[contenteditable],[role=combobox],[role=slider],[role=radio],[role=tab]",
-        ) ||
-        document.querySelector(
-          '[role="dialog"]:not([data-slot="sheet-content"]):not([data-slot="toast"]):not([data-slot="play-queue"]),[role="alertdialog"]:not([data-slot="toast"])',
-        )
-      )
-        return;
-      if (sheet) return;
+      if (sheet || blocksWorkspaceShortcut(event)) return;
       if (
         destination &&
         event.key === "Escape" &&
@@ -822,6 +873,17 @@ function Workspace({
         library.selected
       ) {
         event.preventDefault();
+        if (
+          event.repeat ||
+          (!mobile &&
+            !targetReviewRow(
+              mainRef.current,
+              library.selected.track_id,
+              "review",
+            ))
+        )
+          return;
+        toast.close("review-target");
         void library.review(
           library.selected,
           ({ l: "up", s: "dismiss", d: "down" } as const)[
@@ -846,16 +908,18 @@ function Workspace({
           ];
         if (track) {
           library.select(track.track_id);
-          document
-            .querySelector(`[data-track-id="${track.track_id}"]`)
-            ?.scrollIntoView({ block: "nearest" });
+          if (mobile) {
+            mainRef.current
+              ?.querySelector(`[data-track-id="${track.track_id}"]`)
+              ?.scrollIntoView({ block: "nearest" });
+          } else targetReviewRow(mainRef.current, track.track_id, "navigate");
         }
       }
     };
     // Drawer primitives stop arrow-key bubbling; handle listening shortcuts in capture.
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [library, listening, sheet, detailsOpen, destination]);
+  }, [library, listening, sheet, detailsOpen, destination, mobile]);
   const { load } = library;
   const refreshedRun = useRef<number | string | null>(null);
   useEffect(() => {

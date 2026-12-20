@@ -14,6 +14,7 @@ import { api, queryClient } from "@/lib/api";
 import {
   downloadQuery,
   prefetchDownloads,
+  useDownloadProgress,
   useDownloadVisit,
 } from "./downloads";
 import {
@@ -79,17 +80,86 @@ it("limits the chosen job and progress disclosure to the current Downloads visit
   const { result, rerender, unmount } = renderHook(useDownloadVisit, {
     initialProps: true,
   });
+  const selection = { scope: "on-deck:", jobId: "job" };
   act(() => {
-    result.current.setChosen("job");
+    result.current.setSelection(selection);
     result.current.setSections([]);
   });
   rerender(true);
-  expect(result.current).toMatchObject({ chosen: "job", sections: [] });
+  expect(result.current).toMatchObject({ selection, sections: [] });
   rerender(false);
   // A desktop queue request may finish after navigating away.
-  act(() => result.current.setChosen("late job"));
+  act(() => result.current.setSelection(selection));
   rerender(true);
-  expect(result.current).toMatchObject({ chosen: null, sections: undefined });
+  expect(result.current).toMatchObject({
+    selection: null,
+    sections: undefined,
+  });
+  unmount();
+});
+
+it("drops an unrelated History selection while keeping active and actionable jobs", () => {
+  const saved: DownloadJob = {
+    id: "utopia",
+    track_id: 1,
+    provider: "tidal",
+    external_id: "1",
+    status: "succeeded",
+    stage: "verify_import",
+    revision: 1,
+    created_at: "2026-11-05T00:00:00Z",
+    detail: {},
+  };
+  const pending: DownloadJob[] = [
+    { ...saved, id: "active", status: "running" },
+    { ...saved, id: "retry", status: "failed" },
+  ];
+  const original: { scope: string; history?: DownloadJob[] } = {
+    scope: "history:",
+    history: [saved],
+  };
+  const { result, rerender, unmount } = renderHook(
+    ({ scope, history }) => {
+      const visit = useDownloadVisit(true);
+      const progress = useDownloadProgress(
+        visit,
+        scope,
+        history,
+        [saved, ...pending],
+        false,
+      );
+      return {
+        ...progress,
+        select: () =>
+          visit.setSelection({ scope, jobId: saved.id, highlighted: saved.id }),
+      };
+    },
+    {
+      initialProps: original,
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    },
+  );
+  for (const destination of [
+    { scope: "history:artist=Mirage", history: [{ ...saved, id: "mirage" }] },
+    { scope: "history:status=failed", history: [] },
+    { scope: "on-deck:" },
+    { scope: "history:", history: [] },
+  ]) {
+    act(result.current.select);
+    expect(result.current.shown).toEqual([saved, ...pending]);
+    rerender(destination);
+    expect(result.current).toMatchObject({
+      chosen: null,
+      highlighted: undefined,
+      shown: pending,
+    });
+    rerender(original);
+    expect(result.current.chosen).toBeNull();
+  }
   unmount();
 });
 

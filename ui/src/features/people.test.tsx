@@ -213,6 +213,41 @@ it("prefetchPeopleDirectory populates the default Artists directory query", asyn
   expect(requests).toEqual(["/api/people?role=dj&offset=0&limit=12"]);
 });
 
+it("restores Artists after another sidebar view resets the shared viewport", async () => {
+  const queryKey = ["people", "dj", "[]"];
+  queryClient.setQueryData(queryKey, {
+    pages: [{ items: [samplePerson], total: 1 }],
+    pageParams: [0],
+  });
+  vi.stubGlobal("fetch", (path: string) =>
+    path.startsWith("/api/digs?")
+      ? Promise.resolve(Response.json(deck))
+      : new Promise<Response>(() => {}),
+  );
+  const artists = (
+    <main>
+      <People
+        filters={[]}
+        onProfile={vi.fn()}
+        play={vi.fn()}
+        library={library}
+      />
+    </main>
+  );
+  saveLibraryLocation("artists", { scrollTop: 100, count: 1 });
+  const first = mount(artists);
+  const main = screen.getByRole("main");
+  await waitFor(() => expect(main.scrollTop).toBe(100));
+  main.scrollTop = 1527;
+  fireEvent.scroll(main);
+  // A shorter destination shrinks main before passive effect cleanup.
+  main.scrollTop = 0;
+  first.unmount();
+  await queryClient.invalidateQueries({ queryKey, refetchType: "none" });
+  mount(artists);
+  await waitFor(() => expect(screen.getByRole("main").scrollTop).toBe(1527));
+});
+
 it("prefetchPeopleDirectory preserves pagination when re-prefetching multi-page data", async () => {
   const secondPerson: Person = {
     ...samplePerson,

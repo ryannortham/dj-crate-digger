@@ -180,3 +180,54 @@ it("recovers logs in place without leaking backend details", async () => {
   expect(await screen.findByText("No logs yet.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });
+
+it("shows the selected run beside wide Logs and keeps raw errors in diagnostics", async () => {
+  vi.mocked(useMobile).mockReturnValue(false);
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(min-width: 1440px)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const error = "TerritoryRestricted: Recording unavailable here.";
+  const runs = [
+    { id: 21, kind: "sync", status: "done" },
+    {
+      id: 20,
+      kind: "sync",
+      status: "failed",
+      error,
+      progress: {
+        stages: [
+          {
+            id: "enrichment",
+            status: "done",
+            warning: "1 lookups failed. 2 deferred.",
+          },
+        ],
+      },
+    },
+  ];
+  const fetch = vi.fn<typeof window.fetch>(async (path) =>
+    Response.json(
+      path === "/api/runs"
+        ? runs
+        : (runs.find((run) => path === "/api/runs/" + run.id) ?? []),
+    ),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const { container } = mount();
+  await screen.findByText(/#21 · sync/);
+  expect(fetch.mock.calls.map(([url]) => url)).not.toContain("/api/runs/20");
+  const buttons = screen.getAllByRole("button", { name: /Details for/ });
+  expect(buttons[0]).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("Recording unavailable here.")).toBeVisible();
+  fireEvent.click(buttons[1]);
+  await screen.findByText(/#20 · sync/);
+  expect(buttons[1]).toHaveAttribute("aria-pressed", "true");
+  expect(container.querySelector(".activity-details")).toHaveTextContent(
+    "1 lookup failed. 2 deferred.",
+  );
+  expect(container.querySelector(".activity-row .saved-progress")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Error" }));
+  expect(screen.getByText(error)).toBeVisible();
+});

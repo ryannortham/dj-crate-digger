@@ -1,5 +1,6 @@
 import { MobilePanel } from "@/components/screen";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useMedia } from "@/hooks/use-media";
 import { useMobile } from "@/hooks/use-mobile";
 import { LoadingTransition } from "@/components/loading-transition";
 import { SettingsTrigger } from "@/components/settings-disclosure";
@@ -237,8 +238,7 @@ function activityDetail(run: Run, problem: boolean) {
     : "";
 }
 
-function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
-  const [open, setOpen] = useState(false);
+function useRunDetail(run: Run, open: boolean) {
   const { run: live } = useRuns();
   const detail = useQuery({
     queryKey: ["run", run.id],
@@ -246,6 +246,49 @@ function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
     enabled: open,
   });
   const saved = live?.id === run.id ? live : detail.data;
+  return { saved, detail };
+}
+
+function RunProgress({ saved, detail }: ReturnType<typeof useRunDetail>) {
+  return (
+    <LoadingTransition
+      loading={!saved && !detail.error}
+      fallback={<ListLoading label="Loading saved progress…" />}
+    >
+      {detail.error && !saved ? (
+        <Failure error={detail.error} retry={() => void detail.refetch()} />
+      ) : (
+        saved && <SavedProgress run={saved} />
+      )}
+    </LoadingTransition>
+  );
+}
+
+function ActivityDetails({ run }: { run: Run }) {
+  const progress = useRunDetail(run, true);
+  const current = progress.saved ?? run;
+  return (
+    <section
+      className="activity-details saved-progress"
+      id="activity-details"
+      aria-labelledby="activity-detail-title"
+    >
+      <h3 className="mb-3 font-medium" id="activity-detail-title">
+        {runTitle(current)} · {activityStatus(current)}
+      </h3>
+      <RunProgress {...progress} />
+    </section>
+  );
+}
+
+type RowOptions = ConnectionNavigation & {
+  selection?: { id: number; choose: (id: number) => void };
+};
+
+function RunRow({ run, onConnections, selection }: { run: Run } & RowOptions) {
+  const [open, setOpen] = useState(false);
+  const progress = useRunDetail(run, !selection && open);
+  const { saved } = progress;
   const current = saved || run;
   const problem = current.status === "failed" || current.status === "blocked";
   const warning = !!current.result?.enrichment?.failed;
@@ -259,22 +302,59 @@ function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
     return { Icon };
   }
   const { Icon } = statusIcon();
-  const status = activityStatus(current, problem, warning, running);
+  const status = activityStatus(current);
   const description = activityDetail(current, problem);
   const summary = runSummary(current);
-  const renderSavedProgress = () => (
-    <TraceCollapsibleContent className="saved-progress">
-      <LoadingTransition
-        loading={!saved && !detail.error}
-        fallback={<ListLoading label="Loading saved progress…" />}
+  const content = (
+    <>
+      <SettingsTrigger
+        variant="trace"
+        selection={
+          selection && {
+            selected: selection.id === run.id,
+            choose: () => selection.choose(run.id),
+            controls: "activity-details",
+          }
+        }
+        aria-label={`Details for ${runTitle(current)}`}
+        aria-describedby={`activity-status-${run.id} activity-time-${run.id}`}
+        status={running ? "running" : problem || warning ? "error" : undefined}
+        leading={
+          <TraceIcon>
+            <Icon
+              className={running ? "motion-safe:animate-spin" : undefined}
+            />
+          </TraceIcon>
+        }
+        subtitle={
+          <TraceDescription id={`activity-status-${run.id}`}>
+            {status}
+          </TraceDescription>
+        }
+        trailing={
+          <Hint
+            content={
+              run.started_at
+                ? new Date(run.started_at).toLocaleString("en-GB")
+                : undefined
+            }
+          >
+            <time id={`activity-time-${run.id}`} dateTime={run.started_at}>
+              {clockTime(run.started_at)}
+            </time>
+          </Hint>
+        }
       >
-        {detail.error && !saved ? (
-          <Failure error={detail.error} retry={() => void detail.refetch()} />
-        ) : (
-          saved && <SavedProgress run={saved} />
-        )}
-      </LoadingTransition>
-    </TraceCollapsibleContent>
+        <TraceTitle className={running ? "motion-safe:shimmer" : undefined}>
+          {runTitle(current)}
+        </TraceTitle>
+      </SettingsTrigger>
+      {description && <p className="activity-summary">{description}</p>}
+      {summary && summary !== description && (
+        <p className="activity-summary">{summary}</p>
+      )}
+      <RecoveryActions run={current} onConnections={onConnections} />
+    </>
   );
   return (
     <article
@@ -282,59 +362,21 @@ function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
       data-status={current.status}
       data-run-id={run.id}
     >
-      <TraceCollapsible open={open} onOpenChange={setOpen}>
-        <SettingsTrigger
-          variant="trace"
-          aria-label={`Details for ${runTitle(current)}`}
-          aria-describedby={`activity-status-${run.id} activity-time-${run.id}`}
-          status={
-            running ? "running" : problem || warning ? "error" : undefined
-          }
-          leading={
-            <TraceIcon>
-              <Icon
-                className={running ? "motion-safe:animate-spin" : undefined}
-              />
-            </TraceIcon>
-          }
-          subtitle={
-            <TraceDescription id={`activity-status-${run.id}`}>
-              {status}
-            </TraceDescription>
-          }
-          trailing={
-            <Hint
-              content={
-                run.started_at
-                  ? new Date(run.started_at).toLocaleString("en-GB")
-                  : undefined
-              }
-            >
-              <time id={`activity-time-${run.id}`} dateTime={run.started_at}>
-                {clockTime(run.started_at)}
-              </time>
-            </Hint>
-          }
-        >
-          <TraceTitle className={running ? "motion-safe:shimmer" : undefined}>
-            {runTitle(current)}
-          </TraceTitle>
-        </SettingsTrigger>
-        {description && <p className="activity-summary">{description}</p>}
-        {summary && summary !== description && (
-          <p className="activity-summary">{summary}</p>
-        )}
-        <RecoveryActions run={current} onConnections={onConnections} />
-        {renderSavedProgress()}
-      </TraceCollapsible>
+      {selection ? (
+        content
+      ) : (
+        <TraceCollapsible open={open} onOpenChange={setOpen}>
+          {content}
+          <TraceCollapsibleContent className="saved-progress">
+            <RunProgress {...progress} />
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
+      )}
     </article>
   );
 }
 
-function ArtworkGroup({
-  runs,
-  onConnections,
-}: { runs: Run[] } & ConnectionNavigation) {
+function ArtworkGroup({ runs, ...options }: { runs: Run[] } & RowOptions) {
   const [open, setOpen] = useState(false);
   return (
     <TraceCollapsible
@@ -363,7 +405,7 @@ function ArtworkGroup({
         </p>
         <Trace aria-label="Artwork tasks">
           {runs.map((run) => (
-            <RunRow key={run.id} run={run} onConnections={onConnections} />
+            <RunRow key={run.id} run={run} {...options} />
           ))}
         </Trace>
       </TraceCollapsibleContent>
@@ -411,6 +453,8 @@ function LoadingLogs() {
 
 export function Activity({ onConnections }: ConnectionNavigation) {
   const mobile = useMobile();
+  const wide = useMedia("(min-width: 1440px)");
+  const [selectedId, select] = useState<number>();
   const { busy, resume, run: live } = useRuns();
   const sentinel = useRef<HTMLDivElement>(null);
   const [filters, setFilters] = useActivityFilters();
@@ -462,86 +506,97 @@ export function Activity({ onConnections }: ConnectionNavigation) {
   }, [runs.data, busy, resume]);
   const items = runs.data?.pages.flat() || [];
   const days = activityDays(items, live);
+  const selected = wide
+    ? (items.find((run) => run.id === selectedId) ??
+      [...days.values()].find((day) => day.tasks.length)?.tasks[0] ??
+      items[0])
+    : undefined;
+  const selection = selected && { id: selected.id, choose: select };
   return (
-    <section className="activity-history space-y-5">
-      <ActivityFilters
-        loaded={runs.isSuccess}
-        loading={runs.isPending}
-        items={items}
-        filters={filters}
-        onChange={setFilters}
-        enabled={enabled}
-        onEnabledChange={setEnabled}
-      />
-      <LoadingTransition
-        page={mobile}
-        cardCount={items.length}
-        cardScope={JSON.stringify([kinds, statuses, integrations])}
-        loading={runs.isPending}
-        fallback={
-          mobile ? <ListLoading label="Loading logs…" /> : <LoadingLogs />
-        }
-      >
-        {runs.error && !runs.data ? (
-          <RetryState retry={() => void runs.refetch()} />
-        ) : days.size ? (
-          <div className="space-y-5">
-            {[...days].map(([day, group]) => (
-              <section key={day} className="activity-day" aria-label={day}>
-                <h3>{day}</h3>
-                <MobilePanel variant="list" asChild>
-                  <Trace aria-label={`Logs on ${day}`}>
-                    {group.tasks.map((run) => (
-                      <RunRow
-                        key={run.id}
-                        run={run}
-                        onConnections={onConnections}
-                      />
-                    ))}
-                    {!!group.artwork.length && (
-                      <ArtworkGroup
-                        runs={group.artwork}
-                        onConnections={onConnections}
-                      />
-                    )}
-                  </Trace>
-                </MobilePanel>
-              </section>
-            ))}
-          </div>
-        ) : (
-          <EmptyState>
-            <p>{filtered ? "No logs match your filters." : "No logs yet."}</p>
-          </EmptyState>
-        )}
-      </LoadingTransition>
-      <div ref={sentinel} className="min-h-px">
-        {runs.isFetchingNextPage && <ListLoading label="Loading older logs" />}
-        {runs.isFetchNextPageError && (
-          <Failure error={runs.error} retry={() => void runs.fetchNextPage()} />
-        )}
+    <section className="activity-history" data-split={wide}>
+      <div className="activity-list space-y-5">
+        <ActivityFilters
+          loaded={runs.isSuccess}
+          loading={runs.isPending}
+          items={items}
+          filters={filters}
+          onChange={setFilters}
+          enabled={enabled}
+          onEnabledChange={setEnabled}
+        />
+        <LoadingTransition
+          page={mobile}
+          cardCount={items.length}
+          cardScope={JSON.stringify([kinds, statuses, integrations])}
+          loading={runs.isPending}
+          fallback={
+            mobile ? <ListLoading label="Loading logs…" /> : <LoadingLogs />
+          }
+        >
+          {runs.error && !runs.data ? (
+            <RetryState retry={() => void runs.refetch()} />
+          ) : days.size ? (
+            <div className="space-y-5">
+              {[...days].map(([day, group]) => (
+                <section key={day} className="activity-day" aria-label={day}>
+                  <h3>{day}</h3>
+                  <MobilePanel variant="list" asChild>
+                    <Trace aria-label={`Logs on ${day}`}>
+                      {group.tasks.map((run) => (
+                        <RunRow
+                          key={run.id}
+                          run={run}
+                          selection={selection}
+                          onConnections={onConnections}
+                        />
+                      ))}
+                      {!!group.artwork.length && (
+                        <ArtworkGroup
+                          runs={group.artwork}
+                          selection={selection}
+                          onConnections={onConnections}
+                        />
+                      )}
+                    </Trace>
+                  </MobilePanel>
+                </section>
+              ))}
+            </div>
+          ) : (
+            <EmptyState>
+              <p>{filtered ? "No logs match your filters." : "No logs yet."}</p>
+            </EmptyState>
+          )}
+        </LoadingTransition>
+        <div ref={sentinel} className="min-h-px">
+          {runs.isFetchingNextPage && (
+            <ListLoading label="Loading older logs" />
+          )}
+          {runs.isFetchNextPageError && (
+            <Failure
+              error={runs.error}
+              retry={() => void runs.fetchNextPage()}
+            />
+          )}
+        </div>
       </div>
+      {selected && <ActivityDetails key={selected.id} run={selected} />}
     </section>
   );
 }
 
-function activityStatus(
-  current: Run,
-  problem: boolean,
-  warning: boolean,
-  running: boolean,
-) {
+function activityStatus(current: Run) {
   if (current.result?.cancelled) return "Cancelled";
-  return running
+  return current.status === "running"
     ? "Running"
     : current.status === "blocked"
       ? "Needs attention"
-      : problem
+      : current.status === "failed"
         ? current.result?.status === "partial" ||
           current.kind === "assessments-retry"
           ? "Incomplete"
           : "Failed"
-        : warning
+        : current.result?.enrichment?.failed
           ? "Completed with issues"
           : "Complete";
 }

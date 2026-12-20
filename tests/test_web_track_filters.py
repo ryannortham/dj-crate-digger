@@ -124,7 +124,7 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
         page.get_by_role("option", name="Liked", exact=True).locator(".lucide-thumbs-up")
     ).to_be_visible()
     expect(
-        page.get_by_role("option", name="Passed", exact=True).locator(".lucide-circle-minus")
+        page.get_by_role("option", name="Passed", exact=True).locator(".lucide-hand")
     ).to_be_visible()
     expect(
         page.get_by_role("option", name="Disliked", exact=True).locator(".lucide-thumbs-down")
@@ -136,9 +136,7 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
     page.get_by_role("option", name="Passed", exact=True).click()
     expect(rows).to_have_count(2)
     expect(
-        page.get_by_role("button", name="Remove Passed filter", exact=True).locator(
-            ".lucide-circle-minus"
-        )
+        page.get_by_role("button", name="Remove Passed filter", exact=True).locator(".lucide-hand")
     ).to_be_visible()
     assert page.evaluate("document.querySelector('audio') === window.filterAudio")
     page.get_by_role("tab", name="New", exact=True).click()

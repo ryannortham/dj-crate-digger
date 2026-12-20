@@ -36,7 +36,7 @@ export function ArtistGenreTags({
         .map((item) => item.getBoundingClientRect().width);
       const available = row.clientWidth;
       let count = genres.length;
-      while (count > 0) {
+      while (count > (expandable ? 0 : 1)) {
         const used = widths
           .slice(0, count)
           .reduce((sum, width) => sum + width, 0);
