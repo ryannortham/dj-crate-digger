@@ -234,12 +234,16 @@ def listing(
     artists=None,
     genres=None,
     contains=None,
+    outcomes=None,
     filter_options=False,
 ):
     if tab not in ("on-deck", "history"):
         raise ValueError("Choose On Deck or History.")
     if not 1 <= limit <= 200 or offset < 0:
         raise ValueError("Invalid page bounds.")
+    terminal = ("succeeded", "failed", "cancelled")
+    if outcomes and (tab != "history" or not set(outcomes).issubset(terminal)):
+        raise ValueError("Choose completed, failed or cancelled outcomes in History.")
     if tab == "on-deck":
         page = services._library_cache.read(
             "reviewed",
@@ -285,19 +289,21 @@ def listing(
     with services.db.read() as conn:
         rows = conn.execute(
             "SELECT d.*,t.artist,t.title FROM download_jobs d JOIN tracks t ON t.id=d.track_id "
-            "WHERE d.status IN ('succeeded','failed','cancelled') ORDER BY d.created_at DESC"
+            "WHERE d.status IN (SELECT value FROM json_each(?)) ORDER BY d.created_at DESC,d.id DESC",
+            (json.dumps(outcomes or terminal),),
         )
         items = [downloads.decode(r) for r in rows]
-    from crate_digger.app.reads import LibraryReads
-
-    reads = LibraryReads(services)
-    corpus = reads.corpus
-    tracks = []
-    if items:
+        # Reuse the catalogue without rebuilding artist and listening indexes
+        # for every page while a batch is completing.
+        corpus = services._library_cache.catalogue(conn)
         reviewed_at = {
             corpus.identity.representative[row["track_id"]]: row["reviewed_at"]
-            for row in reversed(reads.reviews)
+            for row in conn.execute(
+                "SELECT track_id, reviewed_at FROM reviews ORDER BY reviewed_at, track_id"
+            )
         }
+    tracks = []
+    if items:
         tracks = services._genre_labels(
             {
                 "items": [
@@ -331,6 +337,7 @@ def listing(
     result = {
         "items": items[offset : offset + limit],
         "total": len(items),
+        "failed": sum(job["status"] == "failed" for job in items),
         "limit": limit,
         "offset": offset,
         "unavailable": ready(services),

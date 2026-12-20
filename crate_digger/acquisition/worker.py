@@ -21,6 +21,21 @@ from crate_digger.text.timeutil import now
 
 STAGES = ("download", "verify_download", "import", "verify_import")
 
+# Never persist arbitrary adapter messages, which may contain credentials or signed URLs.
+DOWNLOAD_ERRORS = {
+    "identity": "The provider returned a different track or invalid duration. Check the track match.",
+    "unavailable": "The provider did not offer this recording. Check its availability and match.",
+    "metadata": "The downloader could not read the provider's track metadata. Check the track match.",
+    "rate_limit": "The provider is limiting requests. Wait before retrying.",
+    "connection": "The provider could not be reached after two attempts. Check connectivity and retry.",
+    "provider": "The provider rejected the request. Check the connection and selected quality.",
+    "transfer": "The downloader could not prepare or save the audio. Check the track and staging space.",
+}
+
+
+class DownloadFailure(Exception):
+    pass
+
 
 class Interrupted(Exception):
     pass
@@ -223,6 +238,8 @@ class Coordinator:
                 self.update(job_id, detail={"transfer": progress})
             if message.get("blocked"):
                 raise Blocked("Download account needs attention.")
+            if message.get("failure") in DOWNLOAD_ERRORS:
+                raise DownloadFailure(DOWNLOAD_ERRORS[message["failure"]])
             if result := message.get("result"):
                 output = bytearray(json.dumps(result).encode())
         return buffer, output
@@ -286,7 +303,7 @@ class Coordinator:
                         error="Download account needs attention. Reconnect the provider in Connections and retry.",
                     )
             self.notify()
-        except Exception:
+        except Exception as error:
             job = self.get(job_id)
             stages = job["detail"].get("stages", {})
             stages[job["stage"]] = stages.get(job["stage"], {}) | {
@@ -297,7 +314,9 @@ class Coordinator:
                 job_id,
                 status="failed",
                 detail={"stages": stages},
-                error="Acquisition could not finish this stage. Check connection settings, disk space and permissions, then retry.",
+                error=str(error)
+                if isinstance(error, DownloadFailure)
+                else "Acquisition could not finish this stage. Check connection settings, disk space and permissions, then retry.",
             )
 
     def cleanup_source(self, job_id):

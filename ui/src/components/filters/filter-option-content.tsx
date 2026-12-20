@@ -15,6 +15,13 @@ export function FilterOptionContent({ option }: { option: FilterOption }) {
         >
           {option.filter.label}
         </Badge>
+      ) : option.description ? (
+        <span className="min-w-0">
+          {option.filter.label}
+          <span className="block text-xs text-muted-foreground whitespace-normal">
+            {option.description}
+          </span>
+        </span>
       ) : (
         <span className="min-w-0 truncate">{option.filter.label}</span>
       )}

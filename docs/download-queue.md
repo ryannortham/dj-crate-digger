@@ -200,6 +200,14 @@ persisted jobs, requests, events and command arguments. Streamrip uses that acce
 its own OAuth login or refresh, and never writes an account configuration. Old Streamrip credential
 paths are accepted but ignored. Output and database settings remain local to each invocation.
 
+The bridge validates the provider track ID and positive, finite duration on the same catalogue
+response that Streamrip parses. It translates Tidal's `HI_RES_LOSSLESS` catalogue label to the
+pinned parser's `HI_RES` spelling and tolerates absent cover, copyright and ISRC tags. The
+requested stream quality stays unchanged. A connection loss, timeout or HTTP 500, 502, 503 or
+504 during a provider API read gets one further attempt after a second. Throttling, unavailable
+tracks and malformed metadata do not trigger automatic retries. The worker maps known failure
+codes to fixed messages and discards vendor exception text. Retry never repeats a committed import.
+
 Pin the app's Streamrip revision and lyrics workaround independently of any legacy installation;
 a reported `2.2.0` alone does not identify an older development build. Use isolated downloader and
 importer environments in the image if their dependencies conflict with the app's lockfile.

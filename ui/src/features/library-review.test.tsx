@@ -1,3 +1,4 @@
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { toast } from "@/components/ui/toast";
 import {
   act,
@@ -15,6 +16,7 @@ import { TrackList, useLibrary } from "./library";
 import { applyArtwork } from "./artwork-loader";
 import { adjacentPlayableTrack, isQueuedTrack } from "./playback-tracks";
 import { usePlaybackActions } from "./playback";
+import { QueueDock, PlayQueue } from "./play-queue";
 
 afterEach(() => {
   cleanup();
@@ -24,30 +26,46 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-it("continues from the top recommendations when navigation loses playback context", () => {
-  const first: Track = {
-    track_id: 1,
-    title: "First",
+it("keeps the playing list through navigation, pagination and a filtered review", async () => {
+  const tracks = [1, 2, 3, 4, 5, 6, 7].map((track_id) => ({
+    track_id,
+    title: "Track " + track_id,
     artist: "Artist",
-    links: [{ provider: "tidal", url: "https://tidal.com/track/1" }],
-  };
-  const playing: Track = { track_id: 2, title: "Playing", artist: "Artist" };
-  queryClient.setQueryData(["library", "queue"], {
-    items: [first, playing],
+    links: [{ provider: "tidal" }],
+  }));
+  const key = ["library", "queue"];
+  queryClient.setQueryData(key, {
+    items: tracks.slice(0, 5),
+    total: 6,
+    scanned: 5,
+    order_key: "fixed",
+    exhausted: false,
+  });
+  queryClient.setQueryData(["library", "reviewed"], {
+    items: [tracks[0], tracks[6]],
     scanned: 2,
     exhausted: true,
   });
-  queryClient.setQueryData(["library", "reviewed"], {
-    items: [],
-    scanned: 0,
+  queryClient.setQueryData(["library", "reviewed", "contains=7"], {
+    items: [tracks[6]],
+    scanned: 1,
     exhausted: true,
   });
   vi.stubGlobal(
     "fetch",
-    vi.fn(() => new Promise(() => {})),
+    vi.fn((url: string) =>
+      url.startsWith("/api/queue?limit=25&offset=5")
+        ? Promise.resolve(
+            Response.json({ items: [tracks[5]], total: 6, order_key: "fixed" }),
+          )
+        : new Promise<Response>(() => {}),
+    ),
   );
   const { result, rerender } = renderHook(
-    ({ view }: { view: "queue" | "reviewed" }) => useLibrary(view),
+    ({ view }: { view: "queue" | "reviewed" | "people" }) => {
+      const library = useLibrary(view);
+      return { ...library, actions: usePlaybackActions(library) };
+    },
     {
       initialProps: { view: "queue" },
       wrapper: ({ children }) => (
@@ -57,21 +75,58 @@ it("continues from the top recommendations when navigation loses playback contex
       ),
     },
   );
-  act(() => result.current.playTrack(2));
+  act(() => result.current.playTrack(4));
+  rerender({ view: "people" });
+  act(() => result.current.inspect(tracks[2], [tracks[2]]));
+  expect(result.current.actions.previousInQueue?.track_id).toBe(3);
+  expect(result.current.actions.nextTrack?.track_id).toBe(5);
   rerender({ view: "reviewed" });
-  expect(result.current.playbackTrack?.track_id).toBe(2);
-  expect(result.current.playbackTracks.map((track) => track.track_id)).toEqual([
-    2, 1,
-  ]);
-  expect(result.current.playingRelated).toBe(true);
-  expect(adjacentPlayableTrack(result.current.playbackTracks, 2, 1)).toBe(
-    first,
+  expect(result.current.selected?.track_id).toBe(1);
+  act(() => result.current.select(1));
+  act(() => {
+    result.current.setFilters([
+      { kind: "contains", value: "7", label: "Contains 7" },
+    ]);
+    result.current.setFiltersOpen(true);
+  });
+  await vi.waitFor(() => expect(result.current.selected?.track_id).toBe(7));
+  expect(result.current.playbackTrack?.track_id).toBe(4);
+  act(() => {
+    void result.current.continuation?.loadMore();
+  });
+  await vi.waitFor(() =>
+    expect(result.current.actions.followingTrack?.track_id).toBe(6),
   );
-  expect(
-    adjacentPlayableTrack(result.current.playbackTracks, 2, -1),
-  ).toBeUndefined();
-  act(() => result.current.playRelated(first, result.current.playbackTracks));
-  expect(result.current.playbackTrack?.track_id).toBe(1);
+  act(() => result.current.actions.advancePlayback());
+  expect(result.current.playbackTrack?.track_id).toBe(5);
+  expect(result.current.selected?.track_id).toBe(7);
+  queryClient.setQueryData(key, {
+    items: [tracks[0]],
+    total: 1,
+    scanned: 1,
+    exhausted: true,
+  });
+  rerender({ view: "queue" });
+  expect(result.current.actions.previousInQueue?.track_id).toBe(4);
+  expect(result.current.actions.nextTrack?.track_id).toBe(6);
+  localStorage.removeItem("track-filters-reviewed");
+});
+
+it("keeps the pinned queue scroll offset when navigation replaces its host", () => {
+  const track = { track_id: 1, artist: "A", title: "T" };
+  const show = (target: HTMLElement) => (
+    <TooltipProvider>
+      <QueueDock value={{ pinned: true, target, setPinned: vi.fn() }}>
+        <PlayQueue current={track} tracks={[track]} />
+      </QueueDock>
+    </TooltipProvider>
+  );
+  const a = document.createElement("div"),
+    b = document.createElement("div");
+  const { rerender } = render(show(a));
+  a.querySelector(".play-queue-scroll")!.scrollTop = 539;
+  rerender(show(b));
+  expect(b.querySelector(".play-queue-scroll")!.scrollTop).toBe(539);
 });
 
 it("keeps the play order through reviews, paging and skips without changing library rank", async () => {

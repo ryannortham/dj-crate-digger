@@ -162,7 +162,10 @@ import {
 } from "@/hooks/use-phone-navigation";
 import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
 
-const compactDesktopQuery = "(min-width: 851px) and (max-width: 1100px)";
+// Reserve the 39rem track table plus its gutters before restoring full navigation.
+const workspaceMinimum = 736;
+const defaultNavWidth = 224;
+const defaultInspectorWidth = 320;
 const settingsViews: View[] = [
   "security",
   "appearance",
@@ -311,15 +314,23 @@ function useRoute() {
   return { ...route, navigate, backFromPerson };
 }
 function downloadIndicator(jobs: DownloadJob[]) {
-  return (
-    jobs.filter(activeDownload).length ||
-    (jobs.some(attentionDownload) ? "!" : undefined)
-  );
+  const active = jobs.filter(activeDownload).length;
+  const issues = jobs.filter(attentionDownload).length;
+  return {
+    badge: active || (issues ? ("!" as const) : undefined),
+    summary: [
+      active && `${active} active`,
+      issues && `${issues} ${issues === 1 ? "issue" : "issues"}`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
 }
 function NavigationButton({
   view,
   label,
   badge,
+  summary,
   icon: Icon,
   active,
   collapsed,
@@ -330,6 +341,7 @@ function NavigationButton({
   view: View;
   label: string;
   badge?: number | "!";
+  summary?: string;
   icon: typeof Search;
   active: boolean;
   collapsed: boolean;
@@ -345,7 +357,9 @@ function NavigationButton({
     <Button
       id={id}
       data-view={view}
-      aria-label={badge ? `${label} (${badge})` : label}
+      aria-label={
+        summary ? `${label}, ${summary}` : badge ? `${label} (${badge})` : label
+      }
       aria-current={active ? "page" : undefined}
       variant={active ? "outline" : "ghost"}
       className={`nav-button ${active ? "active bg-control-selected not-disabled:not-aria-disabled:hover:bg-control-selected-hover dark:bg-control-selected dark:not-disabled:not-aria-disabled:hover:bg-control-selected-hover dark:focus-visible:border-ring" : ""}`}
@@ -365,13 +379,22 @@ function NavigationButton({
       )}
       <span className="nav-label" aria-hidden="true">
         {label}
+        {summary && !collapsed && (
+          <span className="block text-left text-xs text-muted-foreground">
+            {summary}
+          </span>
+        )}
       </span>
     </Button>
   );
   return (
     <Tooltip>
       <TooltipTrigger asChild>{button}</TooltipTrigger>
-      {collapsed && <TooltipContent side="right">{label}</TooltipContent>}
+      {collapsed && (
+        <TooltipContent side="right">
+          {summary ? `${label} · ${summary}` : label}
+        </TooltipContent>
+      )}
     </Tooltip>
   );
 }
@@ -621,36 +644,14 @@ function Workspace({
     if (main && mobile && view === "people") main.scrollTop = 0;
   }, [mobile, view, person]);
   const obscuredPlayerHeight = useRef<number | undefined>(undefined);
-  const compactDesktop = useMedia(compactDesktopQuery);
+  const compactDesktop = useMedia(
+    `(max-width: ${workspaceMinimum + defaultNavWidth + defaultInspectorWidth - 1}px)`,
+  );
   const { pinned, setQueueTarget, queueDock } = useQueueDock(
     view,
     listening,
-    compactDesktop,
     library.playbackTrack,
   );
-  const [navCollapsed, setNavCollapsed] = useState(
-    () => readStorage("crate-digger-nav-collapsed") === "true",
-  );
-  const navRef = usePanelRef();
-  const panels = usePanelMotion();
-  const initialNav = useRef(navCollapsed ? 64 : 224);
-  const wideNav = useRef(initialNav.current);
-  const adapting = useRef(false);
-  useLayoutEffect(() => {
-    if (mobile) return;
-    if (compactDesktop) {
-      adapting.current = true;
-      navRef.current?.collapse();
-    } else if (adapting.current) {
-      navRef.current?.resize(wideNav.current);
-      adapting.current = false;
-    }
-  }, [compactDesktop, mobile, navRef]);
-  useEffect(() => {
-    if (!compactDesktop && !mobile)
-      writeStorage("crate-digger-nav-collapsed", String(navCollapsed));
-  }, [navCollapsed, compactDesktop, mobile]);
-
   const [sidePanelHidden, setSidePanelHidden] = useState(false);
   function showInspector() {
     if (listening) {
@@ -670,6 +671,7 @@ function Workspace({
     detailRef,
     detailCollapsed,
     inspectorPanels,
+    inspectorWidth,
     initialWidth,
     toggleDetail,
     rememberWidth,
@@ -681,6 +683,32 @@ function Workspace({
     show: showInspector(),
     compact: compactDesktop,
   });
+  const [navWidth, setNavWidth] = useState(defaultNavWidth);
+  const compactNavQuery = `(max-width: ${workspaceMinimum + navWidth + Math.max(defaultInspectorWidth, inspectorWidth) - 1}px)`;
+  const compactNav = useMedia(compactNavQuery);
+  const [navCollapsed, setNavCollapsed] = useState(
+    () => readStorage("crate-digger-nav-collapsed") === "true",
+  );
+  const navRef = usePanelRef();
+  const panels = usePanelMotion();
+  const initialNav = useRef(navCollapsed ? 64 : defaultNavWidth);
+  const wideNav = useRef(initialNav.current);
+  const adapting = useRef(false);
+  useLayoutEffect(() => {
+    if (mobile) return;
+    if (compactNav) {
+      adapting.current = true;
+      navRef.current?.collapse();
+    } else if (adapting.current) {
+      navRef.current?.resize(wideNav.current);
+      adapting.current = false;
+    }
+  }, [compactNav, mobile, navRef]);
+  useEffect(() => {
+    if (!compactNav && !mobile)
+      writeStorage("crate-digger-nav-collapsed", String(navCollapsed));
+  }, [navCollapsed, compactNav, mobile]);
+
   const previousLayout = useDefaultLayout({
     id: "crate-digger-panels",
     panelIds: hasInspector
@@ -885,13 +913,16 @@ function Workspace({
               key={target}
               id={target === "dig" ? "sync" : undefined}
               view={target}
-              label={
-                !mobile && target === "downloads" && downloadStatus
-                  ? `Downloads (${downloadStatus})`
-                  : label
-              }
+              label={label}
               badge={
-                mobile && target === "downloads" ? downloadStatus : undefined
+                target === "downloads" && (mobile || navCollapsed)
+                  ? downloadStatus.badge
+                  : undefined
+              }
+              summary={
+                !mobile && target === "downloads"
+                  ? downloadStatus.summary
+                  : undefined
               }
               icon={Icon}
               active={
@@ -996,6 +1027,12 @@ function Workspace({
         (setup.isFetching && setup.data?.setup?.needed && !setupSkipped))
     );
   }
+  function revealProgress() {
+    if (detailRef.current?.isCollapsed()) {
+      panels.stop();
+      toggleDetail();
+    }
+  }
   const renderScreen = () => (
     <div key={view} className="screen-content">
       {listening ? (
@@ -1040,17 +1077,13 @@ function Workspace({
                 preset={preset}
                 play={playHistory}
                 onPerson={selectPerson}
-                onHistorySelect={() => {
-                  if (detailRef.current?.isCollapsed()) {
-                    panels.stop();
-                    toggleDetail();
-                  }
-                }}
+                onHistorySelect={revealProgress}
                 onPresetConsumed={() => setPreset(undefined)}
               />
             ) : view === "downloads" ? (
               <Downloads
                 visit={downloadVisit}
+                onJobSelect={revealProgress}
                 onPanelHidden={setSidePanelHidden}
                 onConnections={() => navigate("connections")}
                 onPerson={selectPerson}
@@ -1371,7 +1404,7 @@ function Workspace({
       id="inspector-panel"
       panelRef={detailRef}
       groupResizeBehavior="preserve-pixel-size"
-      defaultSize={320}
+      defaultSize={defaultInspectorWidth}
       minSize={256}
       maxSize={520}
       collapsible={!pinned}
@@ -1428,7 +1461,17 @@ function Workspace({
         orientation="horizontal"
         className="shell"
         defaultLayout={layout.defaultLayout ?? initialLayout}
-        onLayoutChanged={compactDesktop ? undefined : layout.onLayoutChanged}
+        onLayoutChanged={
+          compactNav
+            ? undefined
+            : (value, meta) => {
+                layout.onLayoutChanged(value, meta);
+                if (meta.isUserInteraction) {
+                  const width = navRef.current?.getSize().inPixels;
+                  if (width && width > 100) setNavWidth(Math.round(width));
+                }
+              }
+        }
         onPointerDownCapture={(event) => {
           if (
             (event.target as HTMLElement).closest(
@@ -1458,7 +1501,7 @@ function Workspace({
           onResize={(size) => {
             if (
               !adapting.current &&
-              !window.matchMedia(compactDesktopQuery).matches &&
+              !window.matchMedia(compactNavQuery).matches &&
               window.innerWidth > 850
             )
               wideNav.current = size.inPixels;
@@ -1627,17 +1670,13 @@ export default function App() {
   );
 }
 
-function useQueueDock(
-  view: View,
-  listening: boolean,
-  compactDesktop: boolean,
-  track: Track | null,
-) {
+function useQueueDock(view: View, listening: boolean, track: Track | null) {
   const [queuePinned, setQueuePinned] = useState(
     () => readStorage("crate-digger-queue-pinned") === "true",
   );
   const [queueTarget, setQueueTarget] = useState<HTMLElement | null>(null);
-  const canPin = !compactDesktop && (listening || view === "people");
+  const canPin =
+    useMedia("(min-width: 1101px)") && (listening || view === "people");
   const pinned = canPin && queuePinned && !!track;
   function setPinned(pin: boolean) {
     setQueuePinned(pin);
@@ -1682,17 +1721,27 @@ function useInspectorWidth({
   const detailRef = usePanelRef();
   const inspectorPanels = usePanelMotion();
   const narrow = useMedia("(max-width: 959px)");
-  const preference = `crate-digger-inspector-${mode}-width`;
+  // Keep navigation and the player stationary when the queue replaces details.
+  // Budget for the widest saved pane, even on screens where it is hidden.
+  const [widths, setWidths] = useState<Record<string, number>>(() =>
+    Object.fromEntries(
+      ["listen", "dig", "downloads", "queue"].map((key) => {
+        const width = Number(
+          readStorage(`crate-digger-inspector-${key}-width`),
+        );
+        return [key, width >= 256 && width <= 520 ? width : 0];
+      }),
+    ),
+  );
   const initialWidth = useMemo(() => {
     if (compact) return narrow && mode === "listen" ? 48 : 288;
-    const saved = Number(readStorage(preference));
+    const saved = Number(readStorage(`crate-digger-inspector-${mode}-width`));
     if ((saved === 48 && mode !== "queue") || (saved >= 256 && saved <= 520))
       return saved;
-    if (mode === "queue") return 360;
-    if (mode !== "listen") return 320;
+    if (mode !== "listen") return defaultInspectorWidth;
     if (readStorage("crate-digger-detail-collapsed") === "true") return 48;
     return undefined;
-  }, [compact, mode, narrow, preference]);
+  }, [compact, mode, narrow]);
   const [detailCollapsed, setDetailCollapsed] = useState(initialWidth === 48);
   const manual = useRef(false);
   const initialMode = useRef(mode);
@@ -1733,7 +1782,8 @@ function useInspectorWidth({
       );
       setDetailCollapsed(width < 100);
       if (!compact && (manual.current || meta.isUserInteraction)) {
-        writeStorage(preference, String(width));
+        writeStorage(`crate-digger-inspector-${mode}-width`, String(width));
+        setWidths((previous) => ({ ...previous, [mode]: width }));
       }
       manual.current = false;
     },
@@ -1744,6 +1794,7 @@ function useInspectorWidth({
     detailRef,
     detailCollapsed,
     inspectorPanels,
+    inspectorWidth: Math.max(...Object.values(widths)),
     initialWidth,
     toggleDetail,
     rememberWidth,

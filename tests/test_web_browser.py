@@ -664,7 +664,10 @@ def test_recommendation_location_survives_refresh(browser_page):
                 "aria-selected", "true"
             )
         else:
-            expect(page.locator("#inspector h2")).to_have_text("Track 65")
+            # Exclude inert, outgoing headings during the tab transition.
+            expect(page.locator("#inspector").get_by_role("heading", level=2)).to_have_text(
+                "Track 65"
+            )
         page.get_by_role("combobox", name="Search tracks", exact=True).fill("Track")
         if width >= 850:
             page.get_by_role("option", name="Contains “Track”", exact=True).click()

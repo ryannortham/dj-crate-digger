@@ -73,6 +73,7 @@ def register(app, services, worker):
         artists: Annotated[list[int] | None, Query()] = None,
         genres: Annotated[list[int] | None, Query()] = None,
         contains: Annotated[list[str] | None, Query()] = None,
+        outcomes: Annotated[list[str] | None, Query()] = None,
         filter_options: bool = False,
     ):
         return services.downloads_list(
@@ -83,6 +84,7 @@ def register(app, services, worker):
             artists=artists,
             genres=genres,
             contains=contains,
+            outcomes=outcomes,
             filter_options=filter_options,
         )
 

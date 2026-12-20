@@ -30,7 +30,8 @@ import {
   type FilterGroup,
 } from "@/components/filters";
 
-type TrackFilterKind = "artists" | "genres" | "verdicts" | "contains";
+type TrackFilterKind =
+  "artists" | "genres" | "verdicts" | "outcomes" | "contains";
 export type TrackFilter = FilterValue<TrackFilterKind>;
 type LibraryTab = "queue" | "reviewed";
 type Tab = LibraryTab | "downloads" | "download-history";
@@ -41,10 +42,22 @@ const statusOptions = statuses.map((filter) => ({
   filter,
   icon: <ReviewIcon verdict={filter.value} />,
 }));
-function parse(value: unknown): TrackFilter[] {
+const outcomeOptions = [
+  { value: "failed", label: "Failed" },
+  { value: "succeeded", label: "Complete" },
+  { value: "cancelled", label: "Cancelled" },
+].map(({ value, label }) => ({
+  filter: { kind: "outcomes" as const, value, label },
+}));
+
+function parse(value: unknown, history = false): TrackFilter[] {
   return parseFilters(value, (filter) => {
     const { kind, value } = filter;
     if (!value.trim()) return null;
+    if (history && kind === "outcomes")
+      return (
+        outcomeOptions.find((o) => o.filter.value === value)?.filter ?? null
+      );
     if (kind === "verdicts")
       return statuses.find((status) => status.value === value) ?? null;
     if (
@@ -60,7 +73,7 @@ function parse(value: unknown): TrackFilter[] {
 export function useDownloadFilters(history = false) {
   return useStoredFilters(
     history ? "track-filters-download-history" : "track-filters-downloads",
-    parse,
+    (value) => parse(value, history),
   );
 }
 export function trackFilterParams(filters: TrackFilter[]) {
@@ -144,6 +157,15 @@ function groupsFor(
         })),
       ],
     },
+    ...(tab === "download-history"
+      ? [
+          {
+            kind: "outcomes" as const,
+            label: "Outcomes",
+            options: outcomeOptions,
+          },
+        ]
+      : []),
     ...(tab === "reviewed"
       ? [
           {
@@ -249,7 +271,7 @@ export function TrackFilters({
       }
     >
       {groups
-        .filter((group) => group.kind !== "verdicts")
+        .filter((group) => group.kind === "artists" || group.kind === "genres")
         .map((group) => (
           <ArtistGenreFilterPicker<TrackFilterKind>
             key={group.label}
@@ -264,11 +286,11 @@ export function TrackFilters({
             retry={() => void options.refetch()}
           />
         ))}
-      {tab === "reviewed" && (
+      {(tab === "reviewed" || tab === "download-history") && (
         <FilterChoicePicker<TrackFilterKind>
-          label="Review"
-          pluralLabel="Review"
-          options={statusOptions}
+          label={tab === "reviewed" ? "Review" : "Outcome"}
+          pluralLabel={tab === "reviewed" ? "Review" : "Outcomes"}
+          options={tab === "reviewed" ? statusOptions : outcomeOptions}
           filters={filters}
           onAdd={(filter) => onChange(addFilter(filters, filter))}
         />

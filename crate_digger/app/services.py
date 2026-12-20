@@ -1765,6 +1765,7 @@ class Services:
         artists: list[int] | None = None,
         genres: list[int] | None = None,
         contains: list[str] | None = None,
+        outcomes: list[str] | None = None,
         filter_options: bool = False,
     ) -> dict:
         from crate_digger.acquisition.service import listing
@@ -1778,6 +1779,7 @@ class Services:
             artists=artists,
             genres=genres,
             contains=contains,
+            outcomes=outcomes,
             filter_options=filter_options,
         )
 

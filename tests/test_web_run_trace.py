@@ -252,11 +252,12 @@ def test_activity_filters_reset_pagination_and_keep_diagnostic_event_text(browse
         "integration": ["archive", "catalogue"],
     }
     page.get_by_role("button", name="Filter statuses", exact=True).click()
-    page.get_by_role("option", name="Failed / incomplete", exact=True).click()
+    expect(page.get_by_role("option", name="Incomplete", exact=True)).to_contain_text(
+        "Partial results"
+    )
+    page.get_by_role("option", name="All failures", exact=True).click()
     expect(bar.get_by_role("button", name="Remove With issues filter", exact=True)).to_be_visible()
-    expect(
-        bar.get_by_role("button", name="Remove Failed / incomplete filter", exact=True)
-    ).to_be_visible()
+    expect(bar.get_by_role("button", name="Remove All failures filter", exact=True)).to_be_visible()
     expect(rows).to_have_count(2)
     toggle.click()
     expect(toggle).to_have_attribute("aria-expanded", "false")

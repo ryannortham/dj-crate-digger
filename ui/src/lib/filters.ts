@@ -11,6 +11,7 @@ export interface FilterOption<Kind extends string = string> {
   icon?: ReactNode;
   presentation?: "badge" | "badge-plain" | "genre";
   keywords?: string[];
+  description?: string;
 }
 
 export const FILTER_OPTION_LIMIT = 50;

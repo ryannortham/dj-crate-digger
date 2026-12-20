@@ -71,6 +71,7 @@ type ReadyTrack = Track & {
 interface DownloadPage {
   items: (ReadyTrack | HistoryJob)[];
   total: number;
+  failed?: number;
   unavailable?: string;
 }
 const initialDownloadSize = 15;
@@ -104,11 +105,13 @@ export function downloadQuery(tab: string, params: string) {
 export function prefetchDownloads(tab = "on-deck") {
   return queryClient.prefetchInfiniteQuery(downloadQuery(tab, ""));
 }
-function flattenPages(data: InfiniteData<DownloadPage> | undefined) {
-  if (!data) return undefined;
+function flattenPages(
+  data: InfiniteData<DownloadPage> | undefined,
+): DownloadPage {
+  if (!data) return { items: [], total: 0 };
   return {
+    ...data.pages[0],
     items: data.pages.flatMap((page) => page.items),
-    unavailable: data.pages[0]?.unavailable,
   };
 }
 function useSelectedJobs(chosen: string | null, jobs: DownloadJob[]) {
@@ -117,7 +120,9 @@ function useSelectedJobs(chosen: string | null, jobs: DownloadJob[]) {
     enabled: !!chosen && !jobs.some((job) => job.id === chosen),
     queryFn: () => api<DownloadJob>(`/api/downloads/${chosen}`),
   });
-  return detail.data ? [detail.data, ...jobs] : jobs;
+  return detail.data && !jobs.some((job) => job.id === chosen)
+    ? [detail.data, ...jobs]
+    : jobs;
 }
 function useProgressJobs(
   jobs: DownloadJob[],
@@ -127,12 +132,10 @@ function useProgressJobs(
   const selected = useSelectedJobs(inlineHistory ? null : chosen, jobs);
   if (inlineHistory) return jobs.filter(activeDownload);
   const pending = selected.filter(
-    (j) => activeDownload(j) || attentionDownload(j),
+    (j) => j.id !== chosen && (activeDownload(j) || attentionDownload(j)),
   );
   const chosenJob = selected.find((j) => j.id === chosen);
-  if (chosenJob && !pending.some((j) => j.id === chosenJob.id))
-    return [chosenJob, ...pending];
-  return pending;
+  return chosenJob ? [chosenJob, ...pending] : pending;
 }
 function useDownloadView(tab: string, mobile: boolean) {
   const [queueFilters, setQueueFilters] = useDownloadFilters();
@@ -188,6 +191,7 @@ export function useDownloadVisit(active: boolean) {
 
 export function Downloads({
   visit,
+  onJobSelect,
   onPanelHidden,
   sidebarTarget,
   mobile,
@@ -197,6 +201,7 @@ export function Downloads({
   onPerson,
 }: {
   visit: ReturnType<typeof useDownloadVisit>;
+  onJobSelect: () => void;
   onPanelHidden: (hidden: boolean) => void;
   sidebarTarget: HTMLElement | null;
   mobile: boolean;
@@ -210,7 +215,7 @@ export function Downloads({
       ? "history"
       : "on-deck",
   );
-  const [highlighted, setHighlighted] = useState<number | null>(null);
+  const [highlighted, setHighlighted] = useState<string | number | null>(null);
   const selectTab = useCallback((value: string) => {
     setTab(value);
     setHighlighted(null);
@@ -255,7 +260,7 @@ export function Downloads({
   }
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
   const data = flattenPages(query.data);
-  const tracks = (data?.items ?? []).map((item) => downloadTrack(item, tab));
+  const tracks = data.items.map((item) => downloadTrack(item, tab));
   const downloadScope = `${tab}:${params}`;
   useInfiniteScroll(sentinel, {
     scope: downloadScope,
@@ -269,6 +274,22 @@ export function Downloads({
   const { chosen, setChosen, sections, setSections } = visit;
   const inlineHistory = mobile && tab === "history";
   const shown = useProgressJobs(jobs, chosen, inlineHistory);
+  const firstJob = shown[0]?.id;
+  useLayoutEffect(() => {
+    if (mobile || !chosen || chosen !== firstJob || !sections?.length) return;
+    // The accordion may only mount its content when the disclosure opens.
+    const frame = requestAnimationFrame(() => {
+      sidebarTarget
+        ?.querySelector("article")
+        ?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [mobile, chosen, firstJob, sections, sidebarTarget]);
+  function inspectJob(job: DownloadJob) {
+    setChosen(job.id);
+    setSections(["Download progress"]);
+    onJobSelect();
+  }
   async function action(job: DownloadJob, kind: "retry" | "cancel") {
     try {
       await mutateDownload(job.id, kind);
@@ -276,7 +297,7 @@ export function Downloads({
       showErrorToast(error as Error, { title: `Couldn’t ${kind} download` });
     }
   }
-  const total = query.data?.pages[0]?.total ?? 0;
+  const { total } = data;
   async function downloadQueue() {
     if (submitting) return;
     setSubmitting(true);
@@ -324,7 +345,7 @@ export function Downloads({
       submitting ||
       !!total ||
       !!shown.length ||
-      !!data?.unavailable
+      !!data.unavailable
     );
   }
   const showOverview = needsOverview();
@@ -339,7 +360,7 @@ export function Downloads({
       (track) => "downloadable" in track && track.downloadable,
     ).length,
     complete: tracks.length >= total,
-    unavailable: data?.unavailable,
+    unavailable: data.unavailable,
     loading: query.isPending,
     submitting,
     download: () => void downloadQueue(),
@@ -354,7 +375,8 @@ export function Downloads({
       mobile={mobile}
       controls={queueButton}
       total={total}
-      unavailable={data?.unavailable}
+      failed={data.failed}
+      unavailable={data.unavailable}
       loading={query.isPending}
       submitting={submitting}
       tracks={tracks}
@@ -373,7 +395,7 @@ export function Downloads({
     />
   );
   function renderRows() {
-    if (!data?.items.length) {
+    if (!data.items.length) {
       return query.isError ? (
         <RetryState retry={() => void query.refetch()} />
       ) : (
@@ -391,22 +413,23 @@ export function Downloads({
           const readyTrack = item as ReadyTrack;
           const { live } = rowState(history, readyTrack, jobs);
           const expanded = mobile && !!live && live.id === chosen;
+          const rowId = history?.id ?? track.track_id;
           const selectTrack = () => {
-            setHighlighted(track.track_id);
-            select(track, tracks);
-            if (!mobile && live) setChosen(live.id);
+            setHighlighted(rowId);
+            if (!mobile && live) inspectJob(live);
+            else select(track, tracks);
           };
           return (
             <LibraryTrackRow
-              key={history?.id ?? track.track_id}
+              key={rowId}
               mobile={mobile}
               track={track}
               index={index}
-              selected={highlighted === track.track_id}
+              selected={highlighted === rowId}
               onSelect={selectTrack}
               showVerdict={false}
               onPlay={() => {
-                setHighlighted(track.track_id);
+                setHighlighted(rowId);
                 play(track, tracks);
               }}
               onPerson={onPerson}
@@ -414,7 +437,13 @@ export function Downloads({
                 <div className="last-seen">
                   {history ? (
                     <>
-                      <span className="block font-medium text-foreground">
+                      <span
+                        className={
+                          history.status === "failed"
+                            ? "block font-medium text-destructive"
+                            : "block font-medium text-foreground"
+                        }
+                      >
                         {statusLabels[history.status]}
                       </span>
                       {history.finished_at && (
@@ -496,6 +525,7 @@ export function Downloads({
                 tab={filterTab}
                 filters={filters}
                 onChange={setFilters}
+                total={total}
               />
             </FilterPanel>
             <ScreenTabs aria-label="Downloads" id="downloads-tabs">
@@ -703,6 +733,7 @@ function DownloadProgress({
   tracks,
   controls,
   total,
+  failed,
   tab,
   loading,
   unavailable,
@@ -715,6 +746,7 @@ function DownloadProgress({
   Pick<ReturnType<typeof useDownloadVisit>, "sections" | "setSections"> &
   Omit<QueueControlProps, "ready" | "download"> & {
     controls: React.ReactNode;
+    failed?: number;
     tracks: Track[];
     tab: string;
     shown: DownloadJob[];
@@ -775,9 +807,11 @@ function DownloadProgress({
                   value: total,
                   loading: loading ? "Loading track count" : undefined,
                 },
-                ...(activeCount
-                  ? [{ label: "Active", value: activeCount }]
-                  : []),
+                ...(failed
+                  ? [{ label: "Failed", value: failed }]
+                  : activeCount
+                    ? [{ label: "Active", value: activeCount }]
+                    : []),
               ]}
             />
           </>

@@ -201,6 +201,7 @@ export function FilterSearch<Kind extends string>({
                 value={`${option.filter.kind}:${option.filter.value}`}
                 disabled={disabled}
                 aria-label={option.filter.label}
+                aria-description={option.description}
                 onSelect={() => choose(option.filter)}
               >
                 <FilterOptionContent option={option} />

@@ -1,4 +1,4 @@
-import { useMemo, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, type Dispatch, type SetStateAction } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { arrayMove } from "@dnd-kit/sortable";
 import type { Track } from "@/lib/types";
@@ -17,7 +17,7 @@ export type PlaybackSelection = {
   tracks: Track[];
   related: boolean;
   includeReviewed: boolean;
-  orderedScope?: string;
+  source?: ReturnType<typeof useLibraryPages>["source"];
   skipped?: Set<number>;
   // Reviewed downloads and other source tracks keep their original eligibility.
   backfill?: { scope: string; sourceIds: Set<number> };
@@ -38,9 +38,10 @@ function needsRefill(tracks: Track[], selection: PlaybackSelection) {
   return true;
 }
 
-// A manual play order belongs to this playback session. Keep fresh metadata
-// and append later pages without changing the library's ranked rows.
+// Refresh metadata and append newly loaded tracks in source order without
+// moving earlier tracks ahead of the current song when the library refreshes.
 function inPlaybackOrder(ordered: Track[], tracks: Track[]) {
+  if (!ordered.length || ordered === tracks) return tracks;
   const fresh = new Map(tracks.map((track) => [track.track_id, track]));
   const result = ordered.map((track) => {
     const current = fresh.get(track.track_id);
@@ -53,19 +54,23 @@ function inPlaybackOrder(ordered: Track[], tracks: Track[]) {
 function usePlaybackTracks(
   selection: PlaybackSelection | null,
   tracks: Track[],
-  listScope: string | undefined,
-  awaitingList: boolean,
+  pages: ReturnType<typeof useLibraryPages>,
+  setSelection: Dispatch<SetStateAction<PlaybackSelection | null>>,
 ) {
-  const detached =
-    !!selection?.orderedScope && selection.orderedScope !== listScope;
+  // The visible list can change filters, unmount or withhold rows during
+  // artwork rechecks. Observe the original pages independently of that view.
+  const source = selection?.source;
+  const query = useQuery({
+    ...(source ?? pages.source).options,
+    enabled: false,
+  });
+  const awaitingList = !!source && query.isPending;
   const contextTracks = useMemo(() => {
     if (!selection) return tracks;
-    if (selection.related || detached || selection.backfill)
-      return selection.tracks;
-    return selection.orderedScope
-      ? inPlaybackOrder(selection.tracks, tracks)
-      : tracks;
-  }, [selection, tracks, detached]);
+    if (!source || selection.backfill || !query.data) return selection.tracks;
+    return inPlaybackOrder(selection.tracks, query.data.items);
+  }, [selection, source, query.data, tracks]);
+
   const lostPlaybackContext =
     !awaitingList &&
     !!selection &&
@@ -98,14 +103,35 @@ function usePlaybackTracks(
           isQueuedTrack(item)),
     );
   }, [contextTracks, lostPlaybackContext, newTracks, selection]);
+  // A list refresh may replace the cache with only its first page. Retain
+  // appended and backfilled tracks in the session before that happens.
+  useEffect(() => {
+    if (
+      selection &&
+      !lostPlaybackContext &&
+      playbackTracks.length > selection.tracks.length
+    ) {
+      setSelection((current) =>
+        current === selection
+          ? { ...current, tracks: playbackTracks }
+          : current,
+      );
+    }
+  }, [playbackTracks, selection, setSelection, lostPlaybackContext]);
+  const playbackScope = lostPlaybackContext ? undefined : source?.scope;
   const playingRelated =
-    lostPlaybackContext ||
-    detached ||
-    !!selection?.related ||
+    !playbackScope ||
+    playbackScope !== pages.scope ||
+    !pages.listening ||
     !!selection?.backfill;
-
-  const playbackScope = playingRelated ? undefined : listScope;
-  return { playbackTracks, playbackScope, playingRelated, recommendations };
+  return {
+    playbackTracks,
+    playbackScope,
+    playingRelated,
+    recommendations,
+    query,
+    awaitingList,
+  };
 }
 
 export function usePlaybackQueue({
@@ -121,17 +147,17 @@ export function usePlaybackQueue({
   pages: ReturnType<typeof useLibraryPages>;
   followTrack: (track: Track) => void;
 }) {
-  const { scope, query, append } = pages;
-  // A saved recording can load before its list. Wait for the first page
-  // before deciding that it has disappeared and switching to New.
-  const awaitingList = pages.listening && query.isPending;
-  const listScope =
-    awaitingList || tracks === query.data?.items ? scope : undefined;
-  const { playbackTracks, playbackScope, playingRelated, recommendations } =
-    usePlaybackTracks(selection, tracks, listScope, awaitingList);
+  const { append } = pages;
+  const {
+    playbackTracks,
+    playbackScope,
+    playingRelated,
+    recommendations,
+    query,
+    awaitingList,
+  } = usePlaybackTracks(selection, tracks, pages, setSelection);
   const index = (id: number) =>
     playbackTracks.findIndex((item) => item.track_id === id);
-  const orderedScope = selection?.orderedScope ?? playbackScope;
   function reorderPlayback(fromId: number, toId: number) {
     if (!selection) return;
     const current = index(selection.track.track_id);
@@ -141,8 +167,6 @@ export function usePlaybackQueue({
     setSelection({
       ...selection,
       tracks: arrayMove(playbackTracks, from, to),
-      orderedScope,
-      related: !orderedScope,
     });
   }
   function playFromQueue(track: Track) {
@@ -159,8 +183,6 @@ export function usePlaybackQueue({
       track,
       tracks: playbackTracks,
       skipped,
-      orderedScope,
-      related: !orderedScope,
     });
   }
   function queueContinuation() {
@@ -212,7 +234,7 @@ export function usePlaybackQueue({
       failed,
       loadMore: () => {
         if (source.isError) return source.refetch();
-        return backfill ? pages.loadNew() : pages.loadMore();
+        return backfill ? pages.loadNew() : selection.source?.loadMore();
       },
     };
   }

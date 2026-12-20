@@ -1,6 +1,14 @@
 import * as React from "react";
 import { mobileQuery } from "./use-mobile";
 
+function above(element?: DOMRect) {
+  return element?.height
+    ? {
+        bottom: `calc(${window.innerHeight - element.top}px + var(--sidebar-inset))`,
+      }
+    : undefined;
+}
+
 export function useSidebarOverlayStyle() {
   const [style, setStyle] = React.useState<React.CSSProperties>();
   React.useEffect(() => {
@@ -15,13 +23,7 @@ export function useSidebarOverlayStyle() {
         const navigation = (
           player ?? document.querySelector<HTMLElement>(".sidebar")
         )?.getBoundingClientRect();
-        setStyle(
-          navigation?.height
-            ? {
-                bottom: `calc(${window.innerHeight - navigation.top}px + var(--sidebar-inset))`,
-              }
-            : undefined,
-        );
+        setStyle(above(navigation));
         return;
       }
       const next = document.querySelector<HTMLElement>("aside#inspector");
@@ -38,7 +40,10 @@ export function useSidebarOverlayStyle() {
         sidebar?.classList.contains("collapsed") ||
         window.innerWidth < 640
       ) {
-        setStyle(undefined);
+        const player = document
+          .querySelector('.player-slot[data-open="true"] footer.player')
+          ?.getBoundingClientRect();
+        setStyle(above(player));
         return;
       }
       setStyle({

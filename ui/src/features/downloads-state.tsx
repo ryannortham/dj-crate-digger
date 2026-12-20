@@ -3,7 +3,6 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, json, readStorage, writeStorage, queryClient } from "@/lib/api";
 import { toast } from "@/components/ui/toast";
-import { useMobile } from "@/hooks/use-mobile";
 import { streamDownloads, type DownloadMessage } from "@/lib/download-stream";
 import type { Run, RunStage } from "@/lib/types";
 
@@ -52,6 +51,34 @@ const Context = createContext<State>({
   connection: "connecting",
   enabled: false,
 });
+// Keep live traces immediate. Batch list changes and wait for any pending
+// page before refreshing, so a burst cannot cancel and restart the same read.
+function coalescedRefresh(queryKey: string[]) {
+  let queued = false;
+  return () => {
+    if (queued) return;
+    queued = true;
+    setTimeout(() => {
+      const pending = queryClient
+        .getQueryCache()
+        .findAll({ queryKey, fetchStatus: "fetching" });
+      const reads = pending
+        .map((query) => query.promise)
+        .filter((read) => read !== undefined);
+      void Promise.allSettled(reads).then(() => {
+        queued = false;
+        void queryClient.invalidateQueries(
+          { queryKey },
+          { cancelRefetch: false },
+        );
+      });
+    }, 300);
+  };
+}
+const refreshDownloads = coalescedRefresh(["downloads"]);
+const refreshActivity = coalescedRefresh(["runs", "activity"]);
+const refreshRun = coalescedRefresh(["run"]);
+
 export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<State>({
     jobs: [],
@@ -69,19 +96,24 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     let wake: (() => void) | undefined;
     const abort = () => wake?.();
     controller.signal.addEventListener("abort", abort);
-    const summaries = new Map<string, string>();
+    const summaries = new Map<string, Pick<DownloadJob, "status" | "stage">>();
     const update = (message: DownloadMessage) => {
       if (message.enabled !== undefined) {
         clearTimeout(fallback);
         queryClient.setQueryData(["downloads-enabled"], message.enabled);
       }
       const job = message.job;
-      const summary = job ? `${job.status}:${job.stage}` : "";
-      // A reconnect can replay the same snapshot while the list is paging.
+      const previousJob = job && summaries.get(job.id);
+      // The initial snapshot accompanies a fresh list request. Only a
+      // reconnect with a newer cursor needs to refresh those pages.
       const refresh = message.jobs
-        ? message.cursor !== cursor
-        : !!job && summaries.get(job.id) !== summary;
-      if (job) summaries.set(job.id, summary);
+        ? !!cursor && message.cursor !== cursor
+        : !!job && previousJob?.status !== job.status;
+      if (message.jobs) {
+        summaries.clear();
+        for (const item of message.jobs) summaries.set(item.id, item);
+      }
+      if (job) summaries.set(job.id, job);
       cursor = message.cursor;
       setState((previous) => {
         const jobs = message.jobs ?? [...previous.jobs];
@@ -97,10 +129,10 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
           enabled: message.enabled ?? previous.enabled,
         };
       });
-      if (refresh) {
-        void queryClient.invalidateQueries({ queryKey: ["downloads"] });
-        void queryClient.invalidateQueries({ queryKey: ["runs", "activity"] });
-        void queryClient.invalidateQueries({ queryKey: ["run"] });
+      if (refresh) refreshDownloads();
+      if (refresh || (job && previousJob?.stage !== job.stage)) {
+        refreshActivity();
+        refreshRun();
       }
     };
     async function listen() {
@@ -184,6 +216,8 @@ function audioSummary(audio: DownloadAudio | undefined) {
 
 function downloadStageDetail(job: DownloadJob, key: string) {
   const provider = providerLabel(job.provider);
+  if (key === "download" && job.stage === key && attentionDownload(job))
+    return job.error || `The transfer from ${provider} did not finish.`;
   if (key === "download")
     return job.detail.download
       ? `Received audio from ${provider}${job.detail.verify_download?.size ? ` · ${(job.detail.verify_download.size / 1_000_000).toFixed(1)} MB` : ""}.`
@@ -229,7 +263,7 @@ export function downloadRun(job: DownloadJob): Run {
         : undefined,
       detail: downloadStageDetail(job, key),
       genre: key === "import" ? job.detail.import?.genre?.label : undefined,
-      error: key === job.stage ? job.error : undefined,
+      error: key === job.stage && key !== "download" ? job.error : undefined,
     };
   });
   return {
@@ -278,7 +312,7 @@ export async function mutateDownload(
     json("POST", { request_key: pendingRequestKey(storageKey) }),
   );
   clearPendingRequest(storageKey);
-  void queryClient.invalidateQueries({ queryKey: ["downloads"] });
+  refreshDownloads();
   return result;
 }
 export async function submitDownloads(trackIds: number[], again = false) {
@@ -292,7 +326,7 @@ export async function submitDownloads(trackIds: number[], again = false) {
     json("POST", { track_ids: trackIds, request_key: key, again }),
   );
   clearPendingRequest(storageKey);
-  void queryClient.invalidateQueries({ queryKey: ["downloads"] });
+  refreshDownloads();
   const accepted = result.items.filter(
     (item) => item.job && !item.existing,
   ).length;
@@ -312,16 +346,16 @@ export function DownloadsToast({
   visible: boolean;
   open: () => void;
 }) {
-  const { jobs, connection } = useDownloads();
-  const mobile = useMobile();
+  const { jobs } = useDownloads();
   const current = useRef<string | null>(null);
   const observed = useRef<Set<string>>(new Set());
   useEffect(() => {
     const active = jobs.filter(activeDownload);
     for (const job of active) observed.current.add(job.id);
-    // The phone tab already shows live progress. Keep tracking these jobs so
-    // the owner still gets the completion or failure notice away from Downloads.
-    if (visible || (mobile && active.length > 0)) {
+    // Navigation carries live progress. Only announce a finished batch away
+    // from Downloads, without replaying it when leaving the page.
+    if (visible || active.length) {
+      if (!active.length) observed.current.clear();
       if (current.current) toast.close(current.current);
       current.current = null;
       return;
@@ -331,26 +365,21 @@ export function DownloadsToast({
     const errors = tracked.filter(attentionDownload).length;
     const complete = tracked.filter((job) => job.status === "succeeded").length;
     const options = {
-      description: active.length
-        ? connection !== "live"
-          ? "Reconnecting… Downloads continue."
-          : `Downloading tracks · ${complete} complete · ${active.length} pending`
-        : errors
-          ? `${complete} downloaded · ${errors} ${errors === 1 ? "needs" : "need"} attention`
-          : `${complete} ${complete === 1 ? "track" : "tracks"} downloaded`,
-      type: active.length ? "loading" : errors ? "error" : "success",
-      timeout: active.length || errors ? 0 : 5000,
+      description: errors
+        ? `${complete} downloaded · ${errors} ${errors === 1 ? "needs" : "need"} attention`
+        : `${complete} ${complete === 1 ? "track" : "tracks"} downloaded`,
+      type: errors ? "warning" : "success",
+      timeout: errors ? 8000 : 5000,
       actionProps: {
         className: "download-notice-action",
-        children: mobile ? "View" : "View downloads",
+        children: "View",
         "aria-label": "View downloads",
         onClick: open,
       },
     };
-    if (current.current) toast.update(current.current, options);
-    else current.current = toast.add(options);
-    if (!active.length) observed.current.clear();
-  }, [jobs, connection, visible, open, mobile]);
+    current.current = toast.add(options);
+    observed.current.clear();
+  }, [jobs, visible, open]);
   useEffect(
     () => () => {
       if (current.current) toast.close(current.current);

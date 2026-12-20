@@ -201,8 +201,19 @@ it.each(["reviewed", "downloads", "artist"] as const)(
     const order = () =>
       result.current.playbackTracks.map((track) => track.track_id);
     await waitFor(() => expect(order()).toEqual([1, 2, 3, 8, 5]));
+    if (source === "artist") {
+      queryClient.setQueryData(["library", "queue"], {
+        items: [5, 8, 9].map((track_id) => ({ ...tracks[0], track_id })),
+        total: 3,
+        scanned: 3,
+        exhausted: true,
+      });
+      await waitFor(() => expect(order()).toEqual([1, 2, 3, 8, 5, 9]));
+    }
     act(() => result.current.actions.playFromQueue(original[2]));
-    expect(order()).toEqual([1, 3, 8, 5]);
+    expect(order()).toEqual(
+      source === "artist" ? [1, 3, 8, 5, 9] : [1, 3, 8, 5],
+    );
     act(() => result.current.actions.advancePlayback());
     expect(result.current.playbackTrack?.track_id).toBe(8);
     expect(result.current.actions.nextTrack?.track_id).toBe(5);

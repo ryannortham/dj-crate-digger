@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 import os
 import sys
 import time
@@ -9,8 +10,62 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 
+class DownloadFailure(ValueError):
+    """Only fixed codes cross the child boundary, never provider exception text."""
+
+
 def emit(value):
     print(json.dumps(value), flush=True, file=sys.__stdout__)
+
+
+async def provider_read(fetch, *args, **kwargs):
+    """Retry a transient API read once, before any media is written."""
+    from aiohttp import ClientConnectionError, ClientResponseError  # ty: ignore[unresolved-import]
+    from streamrip.exceptions import NonStreamableError  # ty: ignore[unresolved-import]
+
+    for attempt in range(2):
+        try:
+            return await fetch(*args, **kwargs)
+        except NonStreamableError:
+            raise DownloadFailure("unavailable") from None
+        except ClientResponseError as error:
+            if error.status == 401:
+                raise DownloadFailure("auth") from None
+            if error.status == 429:
+                raise DownloadFailure("rate_limit") from None
+            if error.status in (403, 404):
+                raise DownloadFailure("unavailable") from None
+            if error.status not in (500, 502, 503, 504):
+                raise DownloadFailure("provider") from None
+        except (ClientConnectionError, TimeoutError):
+            pass
+        if not attempt:
+            await asyncio.sleep(1)
+    raise DownloadFailure("connection")
+
+
+def prepare_metadata(item, item_id):
+    """Check recording identity and adapt a catalogue response for the pinned parsers."""
+    item = dict(item)
+    try:
+        duration = float(item.get("duration") or 0)
+    except (ValueError, TypeError, OverflowError):
+        raise DownloadFailure("identity") from None
+    if str(item.get("id")) != item_id or not math.isfinite(duration) or duration <= 0:
+        raise DownloadFailure("identity")
+    if item.get("allowStreaming") is False:
+        raise DownloadFailure("unavailable")
+    # Both pinned metadata parsers use the old catalogue spelling.
+    # This leaves the actual quality requested from the provider alone.
+    if item.get("audioQuality") == "HI_RES_LOSSLESS":
+        item["audioQuality"] = "HI_RES"
+    # Optional tags must not prevent an otherwise valid stream.
+    for field in ("isrc", "copyright"):
+        if item.get(field) is None:
+            item[field] = ""
+    if isinstance(item.get("album"), dict):
+        item["album"] = {"cover": None, **item["album"]}
+    return item, duration
 
 
 async def connected_client(quality, credentials):
@@ -22,21 +77,33 @@ async def connected_client(quality, credentials):
             # Lyrics are optional; never hide errors from metadata/media endpoints.
             if path.endswith("/lyrics"):
                 return {}
-            return await super()._api_request(path, *args, **kwargs)
+            return await provider_read(super()._api_request, path, *args, **kwargs)
+
+        async def get_metadata(self, item_id, media_type):
+            # Validate the same response PendingSingle parses. A second lookup
+            # can disagree with the first and doubles the catalogue traffic.
+            item = await super().get_metadata(item_id, media_type)
+            prepared, self.duration = prepare_metadata(item, item_id)
+            return prepared
 
     if not credentials.get("access_token") or not credentials.get("user_id"):
-        raise ValueError("auth")
+        raise DownloadFailure("auth")
     config = Config.defaults()
     config.session.tidal.quality = quality
     client = Client(config)
     client.session = await client.get_session()
     try:
         # Refresh belongs to the existing provider connection, never to Streamrip's OAuth client.
-        await client._login_by_access_token(credentials["access_token"], credentials["user_id"])
+        await provider_read(
+            client._login_by_access_token, credentials["access_token"], credentials["user_id"]
+        )
         client.logged_in = True
+    except DownloadFailure:
+        await client.session.close()
+        raise
     except Exception:
         await client.session.close()
-        raise ValueError("auth") from None
+        raise DownloadFailure("auth") from None
     return config, client
 
 
@@ -63,15 +130,11 @@ async def download(request):
         config.session.artwork.save_artwork = False
         config.session.conversion.enabled = False
         config.session.cli.progress_bars = False
-        metadata = await client.get_metadata(request["external_id"], "track")
-        duration = float(metadata.get("duration") or 0)
-        if str(metadata.get("id")) != request["external_id"] or duration <= 0:
-            raise ValueError("identity")
         track = await PendingSingle(
             request["external_id"], client, config, Database(Dummy(), Dummy())
         ).resolve()
         if track is None:
-            raise ValueError("unavailable")
+            raise DownloadFailure("metadata")
         await track.preprocess()
         path = Path(track.download_path).resolve()
         if not path.is_relative_to(root):
@@ -93,7 +156,7 @@ async def download(request):
         await tag_file(str(path), track.meta, track.cover_path)
         manifest = {
             "path": str(path),
-            "duration": duration,
+            "duration": client.duration,
             "provider": "tidal",
             "external_id": request["external_id"],
             "catalogue_quality": track.meta.info.quality,
@@ -115,14 +178,9 @@ if __name__ == "__main__":
         request = json.load(sys.stdin)
         with redirect_stdout(sys.stderr):
             asyncio.run(check(request) if request.get("mode") == "check" else download(request))
-    except Exception as error:
-        # Never emit vendor exception messages, which can include signed URLs or tokens.
-        emit(
-            {
-                "error": "Tidal authentication needs attention."
-                if str(error) == "auth"
-                else "Streamrip could not produce a verified track.",
-                "blocked": str(error) == "auth",
-            }
-        )
+    except DownloadFailure as error:
+        emit({"failure": str(error), "blocked": str(error) == "auth"})
+        raise SystemExit(1) from None
+    except Exception:
+        emit({"failure": "transfer"})
         raise SystemExit(1) from None

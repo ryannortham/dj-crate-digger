@@ -100,19 +100,22 @@ export async function saveReview(id: number, verdict: Verdict | "clear") {
 function useSelectedTrack(
   tracks: Track[],
   selection: Track | null,
-  hidden: number[] | undefined,
+  listOnly: boolean,
   detailTrack?: number,
 ) {
-  // Back can reopen an older details page after a different row was selected.
-  const visible =
-    selection && hidden?.includes(selection.track_id) ? tracks[0] : selection;
-  const id = detailTrack ?? visible?.track_id;
-  const detail = useTrackDetail(id, true);
-  const selected =
-    tracks.find((track) => track.track_id === id) ??
-    (visible?.track_id === id ? visible : detail.data) ??
-    null;
-  return { selected, detail };
+  // Listen reviews follow a visible row when a filter or tab changes.
+  // Back can still reopen a phone detail page outside the current list.
+  const id = detailTrack ?? selection?.track_id;
+  const match = tracks.find((track) => track.track_id === id);
+  const fallback =
+    listOnly && detailTrack == null
+      ? tracks[0]
+      : selection?.track_id === id
+        ? selection
+        : null;
+  const selected = match ?? fallback;
+  const detail = useTrackDetail(selected?.track_id ?? detailTrack, true);
+  return { selected: selected ?? detail.data ?? null, detail };
 }
 
 function resolvePlaybackTrack(
@@ -195,7 +198,7 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
     detailTrack === "playing"
       ? (playbackSelection?.track ?? selection)
       : selection,
-    view === "queue" ? query.data?.hidden : undefined,
+    listening,
     detailTrack === "playing" ? playbackSelection?.track.track_id : detailTrack,
   );
   const playbackDetail = useTrackDetail(playbackSelection?.track.track_id);
@@ -236,7 +239,8 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
         track: restored
           ? { ...restored, links: restored.links ?? restored.facts?.links }
           : first,
-        tracks: items,
+        tracks: restored ? [] : items,
+        source: listening ? pages.source : undefined,
         related: false,
         includeReviewed,
       });
@@ -245,6 +249,8 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
     playbackSelection,
     query.data,
     savedPlayback,
+    listening,
+    pages.source,
     includeReviewed,
     restoredTrack.isPending,
     restoredTrack.data,
@@ -259,9 +265,10 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
     if (track) inspect(track);
   };
   const playTrack = (id: number, source: "list" | "transport" = "list") => {
-    const orderedScope =
-      source === "transport" ? playbackSelection?.orderedScope : undefined;
-    const items = orderedScope ? playbackTracks : tracks;
+    const continuing =
+      source === "transport" &&
+      playbackTracks.some((item) => item.track_id === id);
+    const items = continuing ? playbackTracks : tracks;
     const track = items.find((track) => track.track_id === id);
     if (!track) return;
     if (source === "list" || !pinned) {
@@ -274,8 +281,8 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
     setPlaybackSelection({
       track,
       tracks: items,
-      orderedScope,
-      skipped: source === "transport" ? playbackSelection?.skipped : undefined,
+      source: continuing ? playbackSelection?.source : pages.source,
+      skipped: continuing ? playbackSelection?.skipped : undefined,
       related: false,
       includeReviewed: listening
         ? includeReviewed
@@ -493,7 +500,7 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
     detail,
     playbackTrack: resolvePlaybackTrack(
       playbackSelection,
-      tracks,
+      playbackTracks,
       playbackDetail.data,
     ),
     ...playbackQueue,
@@ -527,14 +534,11 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
       });
     },
     playRelated: (track: Track, items: Track[]) => {
-      const orderedScope =
-        items === playbackTracks ? playbackSelection?.orderedScope : undefined;
       setPlaybackSelection({
         ...(items === playbackTracks ? playbackSelection : null),
         track,
         tracks: items,
-        orderedScope,
-        related: !orderedScope,
+        related: items !== playbackTracks || !playbackSelection?.source,
         includeReviewed:
           items === playbackTracks && !!playbackSelection?.includeReviewed,
       });
@@ -1108,7 +1112,14 @@ export function Inspector({
   if (!library.detail.isPending && settled !== incoming) setSettled(incoming);
   // Keep the previous title, artwork and facts together until the next response
   // is complete. A loading skeleton between them creates two visible swaps.
-  const shown = library.detail.isPending && settled.data ? settled : incoming;
+  const shown =
+    incoming.track &&
+    library.detail.isPending &&
+    settled.data &&
+    (library.contextView !== library.listView ||
+      library.tracks.some((row) => row.track_id === settled.track?.track_id))
+      ? settled
+      : incoming;
   const track = shown.track;
   if (!track)
     return (library.listPending || library.tracks?.length) && !library.error ? (

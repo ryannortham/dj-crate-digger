@@ -408,8 +408,45 @@ def test_streamrip_uses_provider_access_without_refresh_or_private_config(tmp_pa
     code = """import asyncio, runpy, sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from aiohttp import ClientResponseError
 from streamrip.client.tidal import TidalClient
+from streamrip.db import Database, Dummy
+from streamrip.media.track import PendingSingle
 bridge = runpy.run_path(sys.argv[1])
+async def check_catalogue(client, config):
+    # Streamrip's parser recognises HI_RES, while Tidal sends HI_RES_LOSSLESS.
+    item = dict(id=100, duration=210, title="Song", album=dict(title="Release"),
+                artists=[dict(name="Maker")], allowStreaming=True, isrc=None, copyright=None,
+                audioQuality="HI_RES_LOSSLESS")
+    config.session.downloads.folder = "."
+    config.session.filepaths.add_singles_to_folder = False
+    client.get_downloadable = AsyncMock()
+    with patch.object(TidalClient, '_api_request', return_value=item) as lookup:
+        track = await PendingSingle("100", client, config, Database(Dummy(), Dummy())).resolve()
+        lookup.assert_awaited_once_with("tracks/100")
+        assert track.meta.info.quality == 3
+        assert client.duration == 210
+        client.get_downloadable.assert_awaited_once_with("100", 2)
+    for change, expected in [({"id":101}, "identity"), ({"duration":"nan"}, "identity"),
+                             ({"allowStreaming":False}, "unavailable")]:
+        with patch.object(TidalClient, '_api_request', return_value=item | change):
+            try:
+                await client.get_metadata("100", "track")
+            except bridge['DownloadFailure'] as error:
+                assert str(error) == expected
+            else:
+                raise AssertionError("Invalid provider response accepted")
+    with patch('asyncio.sleep', new_callable=AsyncMock):
+        read = bridge['provider_read']
+        assert await read(AsyncMock(side_effect=[TimeoutError(), item])) == item
+        for status, code, attempts in [(503,"connection",2),(429,"rate_limit",1),(401,"auth",1)]:
+            fetch = AsyncMock(side_effect=ClientResponseError(None, (), status=status))
+            try:
+                await read(fetch)
+            except bridge['DownloadFailure'] as error:
+                assert str(error) == code and fetch.await_count == attempts
+            else:
+                raise AssertionError("Provider failure not surfaced")
 async def probe():
     session = SimpleNamespace(close=AsyncMock())
     authenticate = AsyncMock(side_effect=ValueError('denied') if sys.argv[2] == 'True' else None)
@@ -430,6 +467,7 @@ async def probe():
             assert client.logged_in
             assert config.session.tidal.quality == 2
             assert not config.session.tidal.refresh_token
+            await check_catalogue(client, config)
             await client.session.close()
         authenticate.assert_awaited_once_with('fixture', '42')
 asyncio.run(probe())
@@ -486,6 +524,21 @@ def test_progress_secrets_are_redacted_before_persistence(acquisition):
         events = [r[0] for r in conn.execute("SELECT payload FROM download_events")]
     assert "private-token" not in json.dumps([tuple(stored), events])
     assert "[redacted]" in stored["detail"]
+
+
+def test_child_failure_allows_only_known_diagnostics(acquisition, monkeypatch):
+    services, worker, ids = acquisition
+    for tid, code in zip(ids, ("rate_limit", "untrusted-secret"), strict=True):
+        job = enqueue(services, tid, str(tid))
+        line = json.dumps({"failure": code, "error": "untrusted-secret"})
+        monkeypatch.setattr(
+            Streamrip, "command", lambda _, line=line: [sys.executable, "-c", f"print({line!r})"]
+        )
+        worker.execute(job["id"])
+        saved = services.downloads_show(job["id"])
+        assert saved["status"] == "failed"
+        assert ("limiting requests" in saved["error"]) == (code == "rate_limit")
+        assert "untrusted-secret" not in json.dumps(saved)
 
 
 def test_replayed_request_survives_disabled_downloader(acquisition):
@@ -621,7 +674,10 @@ def test_download_authentication_failure_blocks_jobs_and_names_provider(acquisit
 def test_history_uses_library_filters_before_paging_after_review_clear(acquisition):
     services, worker, ids = acquisition
     for tid in ids:
-        worker.update(enqueue(services, tid, key=f"history-{tid}")["id"], status="succeeded")
+        worker.update(
+            enqueue(services, tid, key=f"history-{tid}")["id"],
+            status="failed" if tid == ids[1] else "succeeded",
+        )
     services.tracks_review(ids[1], "clear")
     with services.db.read() as conn:
         selector = services.db.people.find(conn, "Selector")["id"]
@@ -635,6 +691,15 @@ def test_history_uses_library_filters_before_paging_after_review_clear(acquisiti
     assert services.downloads_list("history", limit=1, offset=1, contains=["Other"])["items"] == []
     assert services.downloads_list("history", contains=["Selector"])["total"] == 2
     assert services.downloads_list("history", artists=[999999])["total"] == 0
+    assert services.downloads_list("history", limit=1)["failed"] == 1
+    failures = services.downloads_list("history", outcomes=["failed"], limit=1)
+    assert failures["failed"] == failures["total"] == 1
+    assert failures["items"][0]["track_id"] == ids[1]
+    assert (
+        services.downloads_list("history", outcomes=["succeeded"], contains=["Other"])["total"] == 0
+    )
+    with pytest.raises(ValueError, match="History"):
+        services.downloads_list("history", outcomes=["running"])
 
 
 @pytest.mark.parametrize("outcome", ["ready", "denied", "malformed", "timeout"])

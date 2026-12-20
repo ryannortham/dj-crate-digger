@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   type MouseEvent,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { milliseconds } from "@/components/card-entrance";
@@ -31,6 +32,8 @@ import {
   primaryProviderLink,
 } from "./playback-tracks";
 import { usePlayerLink } from "./playback";
+
+type QueuePosition = RefObject<{ track: number; top: number } | null>;
 
 type QueueProps = {
   tracks: Track[];
@@ -133,7 +136,8 @@ export function QueueList({
   onSelect,
   onReorder,
   includeReviewed = false,
-}: QueueProps) {
+  position,
+}: QueueProps & { position?: QueuePosition }) {
   const mobile = useMobile();
   const viewport = useRef<HTMLDivElement>(null);
   const previousTrack = useRef(current.track_id);
@@ -143,9 +147,13 @@ export function QueueList({
     const saved =
       mobile && previousTrack.current === current.track_id ? pageState() : null;
     previousTrack.current = current.track_id;
-    if (viewport.current)
-      viewport.current.scrollTop =
-        saved?.queueScrollTrack === current.track_id
+    const list = viewport.current;
+    if (!list) return;
+    const docked = position?.current;
+    list.scrollTop =
+      docked?.track === current.track_id
+        ? docked.top
+        : saved?.queueScrollTrack === current.track_id
           ? (saved.playerScroll ?? 0)
           : 0;
     if (pending.current?.id === current.track_id) {
@@ -156,7 +164,12 @@ export function QueueList({
         ?.focus({ preventScroll: true });
       pending.current = null;
     }
-  }, [current.track_id, mobile]);
+    // A route change can replace the portal host without changing the song.
+    return () => {
+      if (position)
+        position.current = { track: current.track_id, top: list.scrollTop };
+    };
+  }, [current.track_id, mobile, position]);
   function animateChange(content: HTMLElement, outgoing: HTMLElement) {
     const frame = pending.current;
     if (frame?.id === current.track_id)
@@ -284,6 +297,7 @@ export const QueueDock = createContext<{
 
 export function PlayQueue(props: QueueProps) {
   const dock = useContext(QueueDock);
+  const position = useRef<QueuePosition["current"]>(null);
   if (dock?.pinned) {
     return (
       <>
@@ -314,7 +328,7 @@ export function PlayQueue(props: QueueProps) {
                   <PinOff />
                 </Button>
               </div>
-              <QueueList {...props} />
+              <QueueList {...props} position={position} />
             </>,
             dock.target,
           )}

@@ -24,14 +24,41 @@ import { Collapsible } from "@/components/ui/collapsible";
 
 type ActivityKind = "operation" | "status" | "integration";
 export type ActivityFilterValue = FilterValue<ActivityKind>;
-const statuses: ActivityFilterValue[] = [
-  { kind: "status", value: "issues", label: "With issues" },
-  { kind: "status", value: "incomplete", label: "Incomplete" },
-  { kind: "status", value: "running", label: "Running" },
-  { kind: "status", value: "done", label: "Complete" },
-  { kind: "status", value: "blocked", label: "Needs attention" },
-  { kind: "status", value: "failed", label: "Failed / incomplete" },
+const statuses = [
+  {
+    value: "issues",
+    label: "With issues",
+    description: "Failures, blocked runs and enrichment warnings",
+  },
+  {
+    value: "failed",
+    label: "All failures",
+    description: "Includes incomplete and cancelled runs",
+  },
+  {
+    value: "incomplete",
+    label: "Incomplete",
+    description: "Partial results or failed assessment retries",
+  },
+  {
+    value: "blocked",
+    label: "Needs attention",
+    description: "Blocked until you take action",
+  },
+  { value: "running", label: "Running" },
+  {
+    value: "done",
+    label: "Complete",
+    description: "Includes runs with warnings",
+  },
 ];
+const statusOptions: FilterOption<ActivityKind>[] = statuses.map(
+  ({ value, label, description }) => ({
+    filter: { kind: "status", value, label },
+    description,
+    keywords: [value],
+  }),
+);
 
 export function operationKinds(value: string): string[] {
   return [
@@ -62,12 +89,12 @@ function parseActivityFilters(value: unknown): ActivityFilterValue[] {
         value: canonicalOperation(filter.value),
         label: runLabel(filter.value),
       };
-    if (
-      kind === "integration" ||
-      (kind === "status" &&
-        statuses.some((status) => status.value === filter.value))
-    )
-      return { ...filter, kind };
+    if (kind === "integration") return { ...filter, kind };
+    if (kind === "status")
+      return (
+        statusOptions.find((option) => option.filter.value === filter.value)
+          ?.filter ?? null
+      );
     return null;
   });
 }
@@ -148,7 +175,6 @@ export function ActivityFilters({
       keywords: operationKinds(value),
     }))
     .sort((a, b) => a.filter.label.localeCompare(b.filter.label));
-  const statusOptions = statuses.map((filter) => ({ filter }));
   const integrations = integrationOptions(plugins.data || [], items, filters);
   const groups: FilterGroup<ActivityKind>[] = [
     { label: "Operations", options: operations },

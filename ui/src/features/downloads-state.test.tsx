@@ -1,4 +1,5 @@
-import { act, renderHook } from "@testing-library/react";
+import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
+import { act, render, renderHook } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("@/components/ui/toast", () => ({
   toast: { add: vi.fn(), update: vi.fn(), close: vi.fn() },
@@ -7,6 +8,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   api: vi.fn(),
 }));
+vi.mock("@/lib/download-stream", () => ({ streamDownloads: vi.fn() }));
+import { streamDownloads, type DownloadMessage } from "@/lib/download-stream";
 import { api, queryClient } from "@/lib/api";
 import {
   downloadQuery,
@@ -14,6 +17,7 @@ import {
   useDownloadVisit,
 } from "./downloads";
 import {
+  DownloadsProvider,
   downloadRun,
   submitDownloads,
   mutateDownload,
@@ -23,6 +27,52 @@ import {
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
+});
+
+it("coalesces download events during a pending page and refreshes once after it settles", async () => {
+  vi.useFakeTimers();
+  queryClient.clear();
+  let update!: (message: DownloadMessage) => void;
+  vi.mocked(streamDownloads).mockImplementation((_cursor, _signal, receive) => {
+    update = receive;
+    return Promise.resolve();
+  });
+  let finish!: (n: number) => void;
+  const page = new Promise<number>((resolve) => {
+    finish = resolve;
+  });
+  const read = vi.fn().mockReturnValueOnce(page).mockResolvedValue(2);
+  const queryKey = ["downloads", "history", ""];
+  queryClient.setQueryData(queryKey, 0);
+  const observer = new QueryObserver(queryClient, {
+    queryKey,
+    queryFn: read,
+    staleTime: 0,
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <DownloadsProvider>{null}</DownloadsProvider>
+    </QueryClientProvider>,
+  );
+  try {
+    await act(async () => {
+      for (let i = 0; i < 15; i++) {
+        update({ jobs: [], cursor: String(i) });
+        await vi.advanceTimersByTimeAsync(100);
+      }
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    finish(1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(queryClient.getQueryData(queryKey)).toBe(2);
+  } finally {
+    view.unmount();
+    unsubscribe();
+    queryClient.clear();
+    vi.useRealTimers();
+  }
 });
 
 it("limits the chosen job and progress disclosure to the current Downloads visit", () => {
@@ -112,6 +162,15 @@ it("uses recorded download receipts to explain each trace stage", () => {
     .progress!.stages;
   expect(waiting[0].detail).toBe("Receiving audio from Tidal.");
   expect(waiting[3].detail).not.toContain("verified");
+  const failed = downloadRun({
+    ...job,
+    stage: "download",
+    status: "failed",
+    error: "No audio received.",
+    detail: {},
+  }).progress!.stages[0];
+  expect(failed.detail).toBe("No audio received.");
+  expect(failed.error).toBeUndefined();
 });
 
 it("prefetches 15 downloads initially and requests 25 on continuation", async () => {

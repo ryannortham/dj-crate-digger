@@ -402,6 +402,32 @@ body {
 .nav-button.active {
   color: var(--foreground);
 }
+.desktop-body .nav-button:has(.nav-label > span) {
+  height: auto;
+  line-height: 1.125rem;
+}
+.desktop-body .nav-button:has(.nav-status) {
+  padding-inline: 9px;
+}
+.desktop-body .nav-button .nav-label:has(> span) {
+  min-width: 0;
+  flex-shrink: 1;
+  white-space: normal;
+  text-align: left;
+}
+.desktop-body .nav-status {
+  position: absolute;
+  right: -11px;
+  top: -9px;
+  min-width: 16px;
+  padding-inline: 3px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  text-align: center;
+  font-size: 10px;
+  line-height: 15px;
+}
 .sidebar-bottom {
   position: relative;
   margin-top: auto;

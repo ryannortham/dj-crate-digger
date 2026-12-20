@@ -148,6 +148,7 @@ export function FilterPicker<Kind extends string>({
                   key={`${option.filter.kind}:${option.filter.value}`}
                   value={`${option.filter.kind}:${option.filter.value}`}
                   aria-label={option.filter.label}
+                  aria-description={option.description}
                   disabled={selected}
                   onSelect={() => choose(option.filter)}
                 >

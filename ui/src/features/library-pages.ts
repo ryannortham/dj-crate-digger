@@ -184,8 +184,9 @@ export function useLibraryPages(
   });
   const fetching = useRef(new Set<string>());
   const scope = `${listView}:${search}:${genre ?? "all"}`;
+  const options = libraryQuery(listView, search, genre);
   const query = useQuery({
-    ...libraryQuery(listView, search, genre),
+    ...options,
     enabled: listening,
     staleTime: (query) => (query.state.data?.recheckOnReturn ? 0 : 30_000),
     select: (page) => (page.recheckOnReturn ? undefined : page),
@@ -241,6 +242,7 @@ export function useLibraryPages(
   return {
     scope,
     query,
+    source: { scope, options, loadMore },
     append,
     listening,
     loadMore,

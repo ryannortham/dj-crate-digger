@@ -54,6 +54,22 @@ it("keeps track genre zero and valid verdicts while rejecting malformed saved fi
     { kind: "verdicts", value: "up", label: "Liked" },
   ]);
 });
+it("restores outcome filters only for download history", () => {
+  const saved = [
+    { kind: "outcomes", value: "failed", label: "Old" },
+    { kind: "outcomes", value: "unknown", label: "Unknown" },
+  ];
+  const history = mount("track-filters-download-history", saved, () =>
+    useDownloadFilters(true),
+  );
+  expect(history.result.current[0]).toEqual([
+    { kind: "outcomes", value: "failed", label: "Failed" },
+  ]);
+  const queue = mount("track-filters-downloads", saved, () =>
+    useDownloadFilters(),
+  );
+  expect(queue.result.current[0]).toEqual([]);
+});
 it("keeps activity filters independent and validates statuses", () => {
   const { result } = mount(
     "activity-filters",
