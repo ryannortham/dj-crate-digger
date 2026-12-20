@@ -173,17 +173,18 @@ with s.db.connect() as c:
     print(s.db.runs.start(c, 'container-smoke', {}))
 """,
         )
-        stream = urllib.request.urlopen(
+        # Leave the run unfinished for restart recovery. An idle SSE client
+        # otherwise keeps the server draining for its full shutdown timeout.
+        with urllib.request.urlopen(
             urllib.request.Request(
                 f"http://127.0.0.1:{port}/api/runs/{held_run}/events",
                 headers={"Authorization": "Bearer " + token},
             ),
             timeout=30,
-        )
-        try:
-            docker("stop", "--time", "60", names[0])
-        finally:
-            stream.close()
+        ) as stream:
+            assert stream.readline().startswith(b"id: ")
+            assert stream.readline().strip() == b"event: snapshot"
+        docker("stop", "--time", "60", names[0])
         exit_code = docker("inspect", "--format", "{{.State.ExitCode}}", names[0])
         assert exit_code in ("0", "143"), f"Shutdown exited {exit_code}: {docker('logs', names[0])}"
         docker("rm", names[0])

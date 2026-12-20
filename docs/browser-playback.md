@@ -1,6 +1,6 @@
 # Setup, downloads and playback coverage
 
-The 12 December 2026 inventory contained 147 browser cases across these two groups. Pytest now collects 36, including both HLS engines. Setup and downloads went from 74 to 15. Audio and queue went from 73 to 21.
+The 12 December 2026 inventory contained 147 browser cases across these two groups. Pytest now collects 35, including both HLS engines. Setup and downloads went from 74 to 15. Audio and queue went from 73 to 20.
 
 | File in `tests/` | Before | After | Browser assertions retained |
 | --- | ---: | ---: | --- |
@@ -11,7 +11,7 @@ The 12 December 2026 inventory contained 147 browser cases across these two grou
 | `test_web_soundcloud_login.py` | 2 | 1 | Approval popup, local runner, saved account, capability check and credential redaction. |
 | `test_web_soundcloud_search.py` | 2 | 1 | Match and play from the local API on desktop. Reload the artist on phone and check cached request counts. |
 | `test_web_collection_hosts.py` | 2 | 1 | Test and save on desktop, disconnect on phone and check submitted IDs, pending revocation and overflow. |
-| `test_web_playback.py` | 38 | 9 | Blocked refresh outside the queue, desktop row selection and title navigation, owned-track shortcuts, volume geometry and persistence, hover and keyboard seeking, native playback across layout changes, keyboard controls, actual track endings, stale responses, preloading and media sessions. |
+| `test_web_playback.py` | 38 | 8 | Blocked refresh outside the queue, desktop row selection and title navigation, owned-track shortcuts, volume geometry and persistence, hover and keyboard seeking, native playback across layout changes, keyboard controls, actual track endings, stale responses, preloading and media sessions. |
 | `test_web_play_queue.py` | 9 | 2 | Desktop drawer geometry, dismissal, focus and listening history. Phone keyboard shortcuts and review submission. |
 | `test_web_hls_cache.py` | 9 | 3 | Native Chromium preloading, playing refresh in Chromium with hls.js and paused refresh in Firefox. |
 | `test_web_beatport.py` | 10 | 4 | Artwork and fallback branding across a resize, media error and navigation race, automatic full-to-preview advancement and credential reconciliation. |
@@ -30,6 +30,6 @@ Component paths below are relative to `ui/src/features/`. They mount production 
 
 ## Sampling limits
 
-The suite no longer runs each media action on both engines. Firefox retains the paused HLS restore. Chromium covers media sessions, native preloading and blocked autoplay. The desktop title journey covers the current queue. The reviewed title destination, each provider's button geometry, all four table-tab layouts, repeated light and dark artwork checks and a browser cancellation toast are no longer separate browser assertions. Downloads uses the New table for shared column breakpoints, Queue for playback, History for paging and a normal-motion phone tab transition. Reduced motion is exercised elsewhere in the browser suite.
+Media-session and wake-lock checks share the native track-end journey. The phone queue checks Back via Listen and tests the CSS artwork fallback. The suite no longer runs each media action on both engines. Firefox retains the paused HLS restore. Chromium covers media sessions, native preloading and blocked autoplay. The desktop title journey covers the current queue. The reviewed title destination, each provider's button geometry, all four table-tab layouts, repeated light and dark artwork checks and a browser cancellation toast are no longer separate browser assertions. Downloads uses the New table for shared column breakpoints, Queue for playback, History for paging and a normal-motion phone tab transition. Reduced motion is exercised elsewhere in the browser suite.
 
 Isolated UI copies failed the relevant tests when an earlier autosave overwrote a newer edit, a retry discarded its original request key, or previous-track navigation stopped unwinding listening history. Removing only the immediate queued write still allowed the debounce timer to save the edit. The ordering check establishes eventual delivery of both edits without specifying a timer duration.

@@ -55,9 +55,9 @@ def test_run_filters_search_full_history_and_keep_cursor_pagination(tmp_path):
         )
 
 
-@pytest.mark.parametrize(
-    ("params", "result"),
-    [
+def test_run_integration_filter_uses_recorded_scope(tmp_path):
+    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    scopes = [
         ({"name": "catalogue"}, {}),
         ({"source": "catalogue"}, {}),
         ({}, {"name": "catalogue"}),
@@ -65,16 +65,16 @@ def test_run_filters_search_full_history_and_keep_cursor_pagination(tmp_path):
         ({}, {"collections": {"catalogue": {}}}),
         ({}, {"collection": {"collections": {"catalogue": {}}}}),
         ({}, {"tracklists": {"sources": {"catalogue": {}}}}),
-    ],
-)
-def test_run_integration_filter_uses_recorded_scope(tmp_path, params, result):
-    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    ]
     with services.db.connect() as conn:
-        run_id = services.db.runs.start(conn, "historical-action", params)
-        services.db.runs.finish(conn, run_id, "done", result)
+        expected = []
+        for params, result in scopes:
+            run_id = services.db.runs.start(conn, "historical-action", params)
+            services.db.runs.finish(conn, run_id, "done", result)
+            expected.append(run_id)
     with TestClient(create_app(services, token="secret")) as client:
         rows = client.get("/api/runs?integration=catalogue", headers=AUTH).json()
-        assert [row["id"] for row in rows] == [run_id]
+        assert [row["id"] for row in rows] == expected[::-1]
         assert client.get("/api/runs?integration=other", headers=AUTH).json() == []
 
 
@@ -204,13 +204,13 @@ def mcp(client: TestClient, method: str, params: dict, headers: dict = MCP):
     return client.post("/mcp", headers=headers, json=body)
 
 
-@pytest.mark.parametrize("key", ["notes", "more_of", "less_of"])
-def test_retired_taste_text_is_omitted_and_rejected(client: TestClient, key: str) -> None:
+def test_retired_taste_text_is_omitted_and_rejected(client: TestClient) -> None:
     before = client.get("/api/settings", headers=AUTH).json()
-    assert key not in before
-    response = client.patch("/api/settings", headers=AUTH, json={key: "New guidance"})
-    assert response.status_code == 422
-    assert client.get("/api/settings", headers=AUTH).json() == before
+    for key in ("notes", "more_of", "less_of"):
+        assert key not in before
+        response = client.patch("/api/settings", headers=AUTH, json={key: "New guidance"})
+        assert response.status_code == 422, key
+        assert client.get("/api/settings", headers=AUTH).json() == before, key
     assert "notes" not in client.get("/api/status", headers=AUTH).json()
 
 

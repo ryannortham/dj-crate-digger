@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-BROWSER_LIMIT = 115
+BROWSER_LIMIT = 114
 MAX_BROWSER_PARAMS = 2
 # Exceptions need an exact unparametrised node ID and a browser-specific reason.
 BROWSER_PARAM_ALLOWLIST: frozenset[str] = frozenset()
@@ -44,14 +44,25 @@ DISCOVERY = {
     "tracklists",
     "tracklists_1001",
 }
+API_ACCESS = {
+    "api",
+    "artwork",
+    "collection_hosts",
+    "connections",
+    "name_validation",
+    "outcomes",
+    "owner_auth",
+    "reads",
+    "run_progress",
+}
 BROWSER_AREAS = {
     "Artist profiles": "artist_affinities portrait_crops",
     "Artist navigation": "people_tuning",
     "Library metadata": "artist_names genres",
     "Dig preparation": "prepared_digs dig_mural dig_completion",
     "Downloads": "downloads run_trace",
-    "Playback": "playback hls_cache play_queue",
-    "Music providers": "beatport soundcloud soundcloud_login soundcloud_search",
+    "Playback": "playback hls_cache",
+    "Music providers and queue": "beatport soundcloud soundcloud_login soundcloud_search play_queue",
     "Track reviews": (
         "review_controls local_feedback outcomes track_filters grouping display_trust"
     ),
@@ -72,6 +83,8 @@ def case_area(nodeid, suite):
     path, _, case = nodeid.partition("::")
     module = Path(path).stem.removeprefix("test_")
     if suite == "backend":
+        if module in API_ACCESS:
+            return "API and access"
         return "Discovery and ranking" if module in DISCOVERY else "Application services"
     module = module.removeprefix("web_")
     if module == "people_tuning" and case.startswith("test_artist"):

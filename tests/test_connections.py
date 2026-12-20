@@ -207,9 +207,10 @@ def test_configuration_persists_to_loaded_file_and_preserves_other_settings(conf
         assert services.db.settings.taste(conn).judge_enabled is None
 
 
-@pytest.mark.parametrize(
-    "kind,name,field,value",
-    [
+def test_invalid_or_unexposed_settings_leave_file_and_runtime_unchanged(configured):
+    services, path = configured
+    before = path.read_bytes(), services.config.model_dump()
+    for kind, name, field, value in [
         ("collection", "rekordbox", "mode", "auto"),
         ("collection", "rekordbox", "xml_path", "/export.xml"),
         ("collection", "rekordbox", "library.root", "/music"),
@@ -227,16 +228,10 @@ def test_configuration_persists_to_loaded_file_and_preserves_other_settings(conf
         ("provider", "beatport", "fallback_only", False),
         ("provider", "tidal", "playlist_name", "  "),
         ("source", "1001tracklists", "max_tracklists_per_search", 0),
-    ],
-)
-def test_invalid_or_unexposed_settings_leave_file_and_runtime_unchanged(
-    configured, kind, name, field, value
-):
-    services, path = configured
-    before = path.read_bytes(), services.config.model_dump()
-    with pytest.raises(ValueError):
-        services.integrations_configure(kind, name, field, value)
-    assert (path.read_bytes(), services.config.model_dump()) == before
+    ]:
+        with pytest.raises(ValueError):
+            services.integrations_configure(kind, name, field, value)
+        assert (path.read_bytes(), services.config.model_dump()) == before, (name, field, value)
 
 
 def test_only_rekordbox_database_settings_are_exposed(configured):

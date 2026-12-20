@@ -676,13 +676,13 @@ def test_page_artwork_api_returns_arrivals_before_run_finishes(svc, monkeypatch,
         assert all(p["artwork"][0]["url"] == PHOTO for p in snapshot["people"])
 
 
-@pytest.mark.parametrize("ids", [[], [0], [-1], ["1"], [True], list(range(1, 202))])
-def test_artwork_rejects_invalid_batches(svc, ids):
-    with pytest.raises(ValueError):
-        svc.artwork_enrich(ids)
-    with pytest.raises(ValueError):
-        svc.artwork_show(ids)
-    assert Store.calls == []
+def test_artwork_rejects_invalid_batches(svc):
+    for ids in ([], [0], [-1], ["1"], [True], list(range(1, 202))):
+        for field in ("track_ids", "person_ids"):
+            for action in (svc.artwork_enrich, svc.artwork_show):
+                with pytest.raises(ValueError):
+                    action(**{field: ids})
+                assert Store.calls == [], (field, ids)
 
 
 def test_old_person_photo_refreshes_and_errors_keep_photo(svc):
@@ -961,15 +961,6 @@ def test_lookups_uses_top_down_sliding_window_without_stalling_on_slow_item():
     assert started[:2] == [1, 2]
     assert [item for item, _ in yielded] == [2, 3, 4, 1]
     assert [value for _, value in yielded] == [20, 30, 40, 10]
-
-
-@pytest.mark.parametrize("ids", [[], [0], [-1], ["1"], [True], list(range(1, 202))])
-def test_artwork_rejects_invalid_person_batches(svc, ids):
-    with pytest.raises(ValueError):
-        svc.artwork_enrich(person_ids=ids)
-    with pytest.raises(ValueError):
-        svc.artwork_show(person_ids=ids)
-    assert Store.calls == []
 
 
 class BiographyStore(Store, BiographyProvider):

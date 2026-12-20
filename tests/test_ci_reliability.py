@@ -69,9 +69,9 @@ def test_hosted_test_dependencies(tmp_path):
     for suite in ("backend", "browser"):
         job = jobs[f"{suite}-tests"]
         setup = next(step for step in job["steps"] if step["name"] == "Install test dependencies")
-        assert setup["if"] == "matrix.area != 'Discovery and ranking'"
+        assert setup["if"] == "env.TEST_SUITE == 'browser' || matrix.area == 'Application services'"
         for area in job["strategy"]["matrix"]["area"]:
-            if area == "Discovery and ranking":
+            if suite == "backend" and area != "Application services":
                 continue
             result = subprocess.run(
                 [bash, "-eo", "pipefail", "-c", setup["run"]],

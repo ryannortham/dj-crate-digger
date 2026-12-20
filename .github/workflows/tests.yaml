@@ -115,13 +115,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        area: [Application services, Discovery and ranking]
+        area: [Application services, API and access, Discovery and ranking]
     steps: &pytest
       - *checkout
       - *uv
       - *install-python
       - name: Install test dependencies
-        if: matrix.area != 'Discovery and ranking'
+        if: env.TEST_SUITE == 'browser' || matrix.area == 'Application services'
         env:
           CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
           AREA: ${{ matrix.area }}
@@ -155,9 +155,9 @@ jobs:
         run: |
           mkdir -p ci-results
           set -o pipefail
-          # This backend group uses neither the downloader runtime nor browser audio.
+          # Only Application services needs audio and the downloader runtime on the backend.
           options=()
-          if [[ "$AREA" == "Discovery and ranking" ]]; then
+          if [[ "$TEST_SUITE" == backend && "$AREA" != "Application services" ]]; then
             options=(-o acquisition-runtime -o browser-audio)
           fi
           make "${options[@]}" "test-$TEST_SUITE-ci" 2>&1 | tee ci-results/pytest.log
@@ -188,7 +188,7 @@ jobs:
           - Dig preparation
           - Downloads
           - Playback
-          - Music providers
+          - Music providers and queue
           - Track reviews
           - Library browsing
           - Layout and motion

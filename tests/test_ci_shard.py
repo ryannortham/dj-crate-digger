@@ -74,7 +74,7 @@ def test_browser_ceiling_counts_parameters_before_sharding(monkeypatch):
     )
     # Keep the approved upper bound independent of the plugin's setting.
     limit = ci_shard.BROWSER_LIMIT
-    assert limit <= 115, "Do not raise BROWSER_LIMIT without owner approval"
+    assert limit <= 114, "Do not raise BROWSER_LIMIT without owner approval"
     cases = [Case(f"test_ui.py::test_view_{i // 2}[{i % 2}]", "engine_page") for i in range(limit)]
     pytest_collection_modifyitems(config, cases.copy())
     with pytest.raises(pytest.UsageError) as exc_info:
@@ -158,6 +158,7 @@ def test_feature_matrices_select_each_case_once(monkeypatch):
     monkeypatch.delenv("SHARD_COUNT", raising=False)
     cases = [
         Case("tests/test_ranking.py::test_fit"),
+        Case("tests/test_api.py::test_status"),
         Case("tests/test_new.py::test_backend"),
         Case("tests/test_new.py::test_view", "engine_page"),
         Case("tests/test_web_people_tuning.py::test_artist_cards", "web_playwright"),

@@ -22,7 +22,6 @@ def test_completed_dig_results_next_batch_and_motion(browser_page):
     }""")
     scenarios = [
         (1440, False, "button"),
-        (390, False, "button"),
         (390, True, "navigation"),
     ]
     for run_id, (width, reduced, advance) in enumerate(scenarios, start=1):
@@ -113,11 +112,11 @@ def _check_completed_dig(page, run_id, width, reduced, advance):
     expect(page.locator("#run")).to_be_visible()
     page.get_by_role("button", name="Dig progress", exact=True).click()
     if advance == "button":
-        if width == 390:
-            page.set_viewport_size({"width": 390, "height": 568})
-            expect(page.get_by_role("heading", name="Artists in this dig")).to_be_visible()
-            page.locator("main").evaluate("el => el.scrollTop = 400")
-            assert page.locator("main").evaluate("el => el.scrollTop") > 100
+        # Reuse the completed desktop dig for the short-phone scroll reset.
+        page.set_viewport_size({"width": 390, "height": 568})
+        expect(page.get_by_role("heading", name="Artists in this dig")).to_be_visible()
+        page.locator("main").evaluate("el => el.scrollTop = 400")
+        assert page.locator("main").evaluate("el => el.scrollTop") > 100
         page.get_by_role("button", name="Next Dig", exact=True).evaluate(
             "e => { e.click(); e.click(); }"
         )

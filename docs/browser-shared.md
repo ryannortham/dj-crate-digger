@@ -7,7 +7,7 @@ and the unchanged visual preview. Component and API tests are counted separately
 | File in `tests/` | Before | After | Retained browser evidence |
 | --- | ---: | ---: | --- |
 | `test_web_prepared_digs.py` | 38 | 6 | Card hit areas and profile transitions. History scroll, retry, focus and reload. Single and double column card removal. Phone footer and progress. Active run restoration. Real API completion and history. |
-| `test_web_dig_completion.py` | 4 | 1 | Next Dig on desktop and navigation on phone, including one preparation, top ten and reduced motion |
+| `test_web_dig_completion.py` | 4 | 1 | Desktop completion resized to a short phone for Next Dig, plus phone navigation, one preparation, top ten and reduced motion |
 | `test_web_dig_mural.py` | 2 | 1 | Tile frames while images load, seed persistence and actual resize |
 | `test_web_run_trace.py` | 14 | 3 | Logs pagination, retry, keyboard filters, disclosure focus, navigation, reduced spinner motion and reload |
 | `test_web_artwork_loading.py` | 12 | 2 | Portrait reuse through directory navigation and a phone review during artwork loading and pagination |

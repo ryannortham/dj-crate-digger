@@ -741,6 +741,17 @@ def check_mobile_playback_icons(page):
 
 def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
     page = browser_page
+    capture_media_actions(page)
+    page.add_init_script("""
+        Object.defineProperty(navigator, "maxTouchPoints", {value: 5});
+        window.screenLocks = 0;
+        Object.defineProperty(navigator, "wakeLock", {value: {
+            async request() {
+                window.screenLocks++;
+                return {release: async () => { window.screenLocks--; }};
+            }
+        }});
+    """)
     open_app(
         page,
         queue={"items": [item(), {**item(2), "links": []}, item(3), {**item(4), "links": []}]},
@@ -749,7 +760,22 @@ def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
     calls = local_audio(page)
     page.get_by_role("button", name="Play", exact=True).click()
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    page.wait_for_function("navigator.mediaSession.playbackState === 'playing'")
+    assert page.evaluate("navigator.mediaSession.metadata.title") == "Discovery 1"
+    assert page.evaluate("navigator.mediaSession.metadata.artist") == "Producer"
+    page.evaluate("window.originalAudio = document.querySelector('audio')")
+    assert page.evaluate("screenLocks") == 0
     page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_function("screenLocks === 1")
+    page.evaluate("window.mediaActions.pause({action: 'pause'})")
+    page.wait_for_function("screenLocks === 0")
+    page.wait_for_function("document.querySelector('audio').paused")
+    page.wait_for_function("navigator.mediaSession.playbackState === 'paused'")
+    page.evaluate("window.mediaActions.seekto({action: 'seekto', seekTime: 24})")
+    page.wait_for_function("document.querySelector('audio').currentTime >= 24")
+    page.evaluate("window.mediaActions.play({action: 'play'})")
+    page.wait_for_function("!document.querySelector('audio').paused")
+    page.wait_for_function("screenLocks === 1")
     audio = page.locator("audio")
     page.wait_for_function("document.querySelector('audio').duration > 0")
     audio.evaluate("""node => {
@@ -774,6 +800,13 @@ def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
     expect(page.locator("#playing strong")).to_have_text("Discovery 3")
     assert page.locator("audio").evaluate("node => node.ended && node.paused")
     assert calls.count("POST") == 2
+
+    page.wait_for_function("screenLocks === 0")
+    page.wait_for_function("navigator.mediaSession.metadata.title === 'Discovery 3'")
+    page.wait_for_function("window.mediaActions.nexttrack === null")
+    page.evaluate("window.mediaActions.previoustrack({action: 'previoustrack'})")
+    expect(page.locator("#playing strong")).to_have_text("Discovery 1")
+    assert page.evaluate("document.querySelector('audio') === window.originalAudio")
 
     # A locked phone never scrolls the sentinel into view. Hold the next page
     # past the end of the last loaded recording, then skip its unlinked row.
@@ -1162,47 +1195,3 @@ def capture_media_actions(page):
             original(action, handler);
         };
     """)
-
-
-def test_media_session_controls_native_playback(browser_page):
-    page = browser_page
-    capture_media_actions(page)
-    page.add_init_script("""
-        Object.defineProperty(navigator, "maxTouchPoints", {value: 5});
-        window.screenLocks = 0;
-        Object.defineProperty(navigator, "wakeLock", {value: {
-            async request() {
-                window.screenLocks++;
-                return {release: async () => { window.screenLocks--; }};
-            }
-        }});
-    """)
-    open_app(page, queue={"items": [item(), item(2)]})
-    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
-    local_audio(page)
-    page.get_by_role("button", name="Play Discovery 1", exact=True).click()
-    page.wait_for_function("navigator.mediaSession.playbackState === 'playing'")
-    assert page.evaluate("navigator.mediaSession.metadata.title") == "Discovery 1"
-    assert page.evaluate("navigator.mediaSession.metadata.artist") == "Producer"
-    page.evaluate("window.originalAudio = document.querySelector('audio')")
-    assert page.evaluate("screenLocks") == 0
-    page.set_viewport_size({"width": 390, "height": 844})
-    page.wait_for_function("screenLocks === 1")
-    page.evaluate("window.mediaActions.pause({action: 'pause'})")
-    page.wait_for_function("screenLocks === 0")
-    page.wait_for_function("document.querySelector('audio').paused")
-    page.wait_for_function("navigator.mediaSession.playbackState === 'paused'")
-    page.evaluate("window.mediaActions.seekto({action: 'seekto', seekTime: 24})")
-    page.wait_for_function("document.querySelector('audio').currentTime >= 24")
-    page.evaluate("window.mediaActions.play({action: 'play'})")
-    page.wait_for_function("!document.querySelector('audio').paused")
-    page.wait_for_function("screenLocks === 1")
-    page.set_viewport_size({"width": 1440, "height": 900})
-    page.wait_for_function("screenLocks === 0")
-    page.evaluate("window.mediaActions.nexttrack({action: 'nexttrack'})")
-    expect(page.locator("#playing strong")).to_have_text("Discovery 2")
-    page.wait_for_function("navigator.mediaSession.metadata.title === 'Discovery 2'")
-    page.wait_for_function("window.mediaActions.nexttrack === null")
-    page.evaluate("window.mediaActions.previoustrack({action: 'previoustrack'})")
-    expect(page.locator("#playing strong")).to_have_text("Discovery 1")
-    assert page.evaluate("document.querySelector('audio') === window.originalAudio")

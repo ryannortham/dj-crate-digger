@@ -50,7 +50,7 @@ existing isolated databases and API doubles; the selector never uses the local a
 
 ## Browser budget
 
-The fixture-based inventory counts 115 real browser cases, down from 149 before
+The fixture-based inventory counts 114 real browser cases, down from 149 before
 this consolidation and 615 at `7168665`. The goal is 106. Lower `BROWSER_LIMIT`
 in `scripts/ci_shard.py` when retiring cases. Raising it requires owner approval.
 Collection enforces this ceiling before selecting either suite or any CI worker.
@@ -174,6 +174,12 @@ PYTHONHASHSEED=0 PYTEST_ADDOPTS='--test-area="Track reviews"' make test-browser-
 PYTHONHASHSEED=0 PYTEST_ADDOPTS='--test-area="Discovery and ranking"' make test-backend-ci
 ```
 
+The run filter, retired taste keys, artwork batches and connection settings
+tests share fixtures across inputs within each test. Each invalid write still
+checks for side effects. The image smoke test reads the first event and closes
+the client before shutdown. It leaves the run unfinished to verify recovery on
+replacement. It no longer measures shutdown with an idle stream held open.
+
 Every worker collects the same inventory. Cases using `web_playwright` or `engine_page`
 belong to the browser suite, including indirect fixtures. Mark direct launches with
 `@pytest.mark.browser`. Only then does `scripts/ci_shard.py` assign each case to an area.
@@ -228,7 +234,9 @@ index refresh from Playwright's `--with-deps` for the audio packages.
 All browser groups use Chromium and PulseAudio. Playback and Layout and motion
 also use Firefox. Playback and Application services need system FFmpeg to generate
 audio. Application services also tests the private PulseAudio server and the
-downloader runtime. Discovery and ranking skips both Make prerequisites. When
+downloader runtime. API and access and Discovery and ranking skip both Make
+prerequisites. The queue journeys run with Music providers and queue, so they
+can run alongside the Firefox and FFmpeg playback tests. When
 moving tests between groups, check the dependency selection in
 [`tests.yaml`](../.github/workflows/tests.yaml) against the fixtures they use.
 

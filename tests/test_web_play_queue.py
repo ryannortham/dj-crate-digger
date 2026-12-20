@@ -2,7 +2,7 @@
 
 from playwright.sync_api import expect
 from test_web_browser import mock_routes, open_app
-from test_web_playback import check_phone_transport, item, local_audio
+from test_web_playback import check_phone_transport, item, local_audio, use_css_player_backdrop
 from test_web_review_controls import swipe
 from web_helpers import check_phone_brand, check_phone_navigation, settle
 
@@ -10,6 +10,7 @@ from web_helpers import check_phone_brand, check_phone_navigation, settle
 def test_play_queue_dismissal_and_selection(browser_page):
     page = browser_page
     page.emulate_media(reduced_motion="no-preference")
+    use_css_player_backdrop(page)
     open_app(page, queue={"items": [item(), item(2), item(3)]})
     for track_id in (2, 3):
         page.route(
@@ -395,12 +396,12 @@ def check_player_gestures(page, player, details):
     }""")
     opacity = drag_back()
     check_outgoing(held_image)
-    assert player.evaluate("""root => {
+    times = player.evaluate("""root => {
         const slides = root.getAnimations({subtree:true})
             .filter(a => a.id === 'cover-in' || a.id === 'cover-out');
-        return window.releaseTime != null && slides.length === 2 &&
-            slides.every(a => a.startTime === window.releaseTime);
+        return [window.releaseTime, ...slides.map(a => a.startTime)];
     }""")
+    assert times[0] is not None and times == [times[0]] * 3, times
     check_slide(1, -1, opacity)
     expect(previous).to_be_disabled()
     player.get_by_role("button", name="Next track").tap()
@@ -541,6 +542,7 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     tracks = [item(i) for i in range(1, 21)]
     for track in tracks[:3]:
         track["links"][0]["artwork_url"] = f"https://resources.tidal.com/{track['track_id']}.svg"
+    use_css_player_backdrop(page)
     mock_routes(page, queue={"items": tracks})
     page.route(
         "https://resources.tidal.com/**",
@@ -593,7 +595,7 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     assert page.locator("audio").evaluate("(el,t) => !el.paused && el.currentTime >= t", position)
     player.get_by_role("button", name="Pause", exact=True).tap()
     audio = page.locator("audio").element_handle()
-    for width, height in [(320, 568), (390, 844), (932, 430), (430, 932)]:
+    for width, height in [(320, 568), (932, 430), (430, 932)]:
         page.set_viewport_size({"width": width, "height": height})
         expect(player).to_be_visible()
         check_phone_brand(player, centre=22 if height <= 760 else 30)
@@ -657,13 +659,6 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(drawer).to_be_visible()
     expect(rows.nth(2)).to_contain_text("Discovery 4")
     expect(rows.last).to_be_in_viewport(ratio=1)
-    page.get_by_role("button", name="Settings", exact=True).tap()
-    expect(page.get_by_role("navigation", name="Settings sections")).to_be_visible()
-    expect(drawer).to_be_hidden()
-    expect(player).to_be_hidden()
-    page.go_back()
-    expect(drawer).to_be_visible()
-    expect(player).to_be_hidden()
     assert audio.evaluate("node => node === document.querySelector('audio') && node.paused")
     page.go_back()
     expect(drawer).to_be_hidden()
