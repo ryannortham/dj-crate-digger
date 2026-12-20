@@ -104,7 +104,7 @@ function strongest(bins: Hue[], minimum: number, main?: Hue) {
 export function coverPalette(pixels: Uint8ClampedArray | null, dark: boolean) {
   const fallback = () => ({
     mesh: dark ? preset : lightPreset,
-    control: tone(undefined, dark ? 0.66 : 0.53, 0.23),
+    control: tone(undefined, dark ? 0.66 : 0.43, 0.23),
     highlights: null,
   });
   if (!pixels?.length) return fallback();
@@ -132,11 +132,11 @@ export function coverPalette(pixels: Uint8ClampedArray | null, dark: boolean) {
     main,
     neutral ? brightness / neutral : 0.5,
   );
-  // Keep the sampled accent's chroma. Set lightness against the transport
-  // surface before gamut mapping, including for single-colour sleeves.
+  // Keep the sampled accent's chroma. Set lightness against the shell and
+  // transport surfaces before gamut mapping, including for single-colour sleeves.
   const highlights = {
     dark: tone(accent ?? main, 0.66, 0.23),
-    light: tone(accent ?? main, 0.53, 0.23),
+    light: tone(accent ?? main, 0.43, 0.23),
   };
   const control = dark ? highlights.dark : highlights.light;
   // With the mesh anchored at the sleeve, the last point leads about 15%

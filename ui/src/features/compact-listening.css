@@ -136,9 +136,9 @@
 
   .now-playing-sheet[data-player-page="player"] {
     isolation: isolate;
-    --player-ink: #160e27;
-    --player-muted: #332942;
-    --header-shade: #fafbfe96;
+    --player-ink: var(--foreground);
+    --player-muted: var(--muted-foreground);
+    --header-shade: color-mix(in srgb, var(--background) 59%, transparent);
   }
 
   .dark .now-playing-sheet[data-player-page="player"] {
@@ -217,7 +217,13 @@
     :is(.detail-identity p, .detail-identity .player-artist) {
     color: var(--player-muted);
   }
-  .now-playing-sheet[data-player-page="player"] .detail-identity {
+  :root:not(.dark) .now-playing-sheet .player-centre {
+    background: transparent;
+  }
+  :root:not(.dark) #sheet-embed .transport [data-playback-toggle] {
+    color: var(--primary-foreground);
+  }
+  .dark .now-playing-sheet[data-player-page="player"] .detail-identity {
     text-shadow: 0 1px 5px
       color-mix(in srgb, var(--background) 38%, transparent);
   }
@@ -368,7 +374,7 @@
   }
   [data-player-page="queue"]
     [data-mobile-panel]:has(> .play-queue-track[aria-current]) {
-    background: color-mix(in srgb, var(--primary) 10%, var(--card));
+    background: var(--card-selected);
   }
   [data-player-page="queue"] .play-queue-track .track-title strong {
     font-size: var(--item-title);
@@ -806,7 +812,7 @@
     display: none;
   }
   .cover-card:has(button[data-current="true"]) {
-    background: color-mix(in srgb, var(--primary) 10%, var(--card));
+    background: var(--card-selected);
   }
   :is(.cover-card, .phone-song):has([data-current="true"]) .track-title strong {
     color: var(--primary);

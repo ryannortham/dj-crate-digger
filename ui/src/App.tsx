@@ -27,7 +27,8 @@ import {
   Users,
 } from "lucide-react";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
-import { ThemeProvider, useTheme } from "next-themes";
+import { OwnerBoundary } from "@/components/owner-boundary";
+import { useTheme } from "next-themes";
 import { Choice, ChoiceGroup } from "@/components/ui/choice-group";
 import { AppearancePreview } from "@/components/appearance-preview";
 import {
@@ -1680,10 +1681,6 @@ function PageWait({ text }: { text: string }) {
 function Application() {
   const { view, person, navigate, backFromPerson } = useRoute();
   const [preset, setPreset] = useState<string[]>();
-  const { resolvedTheme } = useTheme();
-  useEffect(() => {
-    document.documentElement.dataset.theme = resolvedTheme || "dark";
-  }, [resolvedTheme]);
   const completed = useCallback(
     (run: Run) => {
       if (run.result?.queue)
@@ -1718,19 +1715,29 @@ function Application() {
   );
 }
 export default function App() {
+  const { resolvedTheme } = useTheme();
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = resolvedTheme || "dark";
+    // next-themes applies the root class in its own effect after this one.
+    const frame = requestAnimationFrame(() => {
+      const colour = getComputedStyle(root)
+        .getPropertyValue("--background")
+        .trim();
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.setAttribute("content", colour);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [resolvedTheme]);
   return (
-    <ThemeProvider
-      attribute="class"
-      defaultTheme="dark"
-      enableSystem
-      storageKey="crate-digger-theme"
-    >
-      <HighlightProvider>
+    <HighlightProvider>
+      <OwnerBoundary>
         <TooltipProvider>
           <Application />
         </TooltipProvider>
-      </HighlightProvider>
-    </ThemeProvider>
+      </OwnerBoundary>
+    </HighlightProvider>
   );
 }
 

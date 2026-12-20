@@ -63,6 +63,20 @@
   overflow-wrap: anywhere;
   text-shadow: 0 1px 3px rgb(0 0 0 / 85%);
 }
+:root:not(.dark)
+  .portrait-card-identity:has([data-artwork]:not([data-artwork="ready"])) {
+  &::before {
+    background: none;
+  }
+  .artwork-fallback {
+    bottom: 35%;
+    opacity: 0.22;
+  }
+  .portrait-card-name {
+    color: var(--foreground);
+    text-shadow: none;
+  }
+}
 .portrait-card-identity .portrait-card-name::after {
   content: "";
   position: absolute;
@@ -162,7 +176,10 @@
   color: var(--foreground);
 }
 .media-card.cover-card:is([data-selected="true"], [aria-current="true"]) {
-  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+  background: var(--card-selected);
+}
+:root:not(.dark) .mobile-body .cover-card.selected {
+  background: var(--card-selected);
 }
 .cover-card-artwork {
   position: relative;

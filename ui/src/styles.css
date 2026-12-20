@@ -70,26 +70,34 @@
 }
 :root,
 .appearance-preview-pane[data-mode="light"] {
-  --shell-background: #e5e8ee;
-  --background: #fafbfe;
-  --foreground: #242733;
-  --card: #ffffff;
+  /* Studio Grey follows the dark surface order, with 25% wider lightness
+     steps down from the selected control. Keep the large surfaces neutral. */
+  --shell-background: #b5bbc2;
+  --background: #c5cbd3;
+  --sidebar: #d1d7de;
+  --card: #d4dae1;
   --bar-background: var(--card);
-  --popover: #ffffff;
+  --popover: #dee4ec;
   --toast-background: var(--shell-background);
-  --primary: #6c4dc7;
-  --primary-foreground: #ffffff;
-  --secondary: #ece7f9;
-  --secondary-hover: #e2daf5;
-  --muted: #f0f2f6;
-  --muted-foreground: #616979;
-  --accent: #f0ecfa;
-  --destructive: #b83a46;
-  --border: #dfe3eb;
-  --input: #d6dce5;
-  --sidebar: #f1f3f7;
-  --control-selected: var(--background);
-  --control-selected-hover: var(--accent);
+  --control-selected: #e7edf4;
+  --control-selected-hover: #f0f5fa;
+  --foreground: #181f2c;
+  --muted: #bec6d0;
+  --muted-foreground: #374456;
+  --destructive: #962235;
+  --border: #b2bac4;
+  --input: #8c97a5;
+
+  /* Preserve the accent swatch. Use deeper ink against grey and limit
+     chroma independently of lightness for selection and bar tints. */
+  --highlight-solid: #6c4dc7;
+  --primary: #5130aa;
+  --primary-foreground: #fff;
+  --tint: oklch(from var(--primary) 0.9465 min(0.03, c * 0.2) h);
+  --card-selected: oklch(from var(--tint) 0.963 c h);
+  --secondary: var(--tint);
+  --secondary-hover: oklch(from var(--tint) 0.95 c h);
+  --accent: oklch(from var(--tint) 0.908 c h);
 }
 .dark,
 .appearance-preview-pane[data-mode="dark"] {
@@ -97,9 +105,11 @@
   --background: #101318;
   --foreground: #e8edf3;
   --card: #171b22;
+  --card-selected: color-mix(in srgb, var(--primary) 10%, var(--card));
   --popover: #1c212a;
   --toast-background: var(--background);
   --primary: #a38aef;
+  --highlight-solid: var(--primary);
   --primary-foreground: #181126;
   --secondary: #2d263f;
   --secondary-hover: #3b3153;
@@ -401,6 +411,14 @@ body {
 }
 .nav-button.active {
   color: var(--foreground);
+}
+:root:not(.dark)
+  :is(.nav-button.active, [data-slot="tabs-trigger"][data-state="active"]) {
+  color: var(--foreground);
+  font-weight: 600;
+}
+:root:not(.dark) .mobile-tabs .nav-button.active {
+  color: var(--primary);
 }
 .desktop-body .nav-button:has(.nav-label > span) {
   height: auto;
@@ -1149,6 +1167,31 @@ main:has(.activity-history[data-split="true"]) {
   color: color-mix(in srgb, var(--primary) 38%, var(--muted-foreground));
   transition: box-shadow var(--motion-content) var(--ease-standard);
 }
+:root:not(.dark) .artwork.portrait {
+  --artwork-surface: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--primary) 8%, var(--background)),
+    var(--card)
+  );
+}
+:root:not(.dark)
+  .desktop-body
+  :is(.track-facts, .credit-line)
+  .portrait[data-artwork="missing"][data-monogram] {
+  background: var(--card);
+  color: var(--muted-foreground);
+  box-shadow: inset 0 0 0 1px #1d2c411f;
+  .artwork-fallback {
+    display: none;
+  }
+  &::after {
+    content: attr(data-monogram);
+    margin: auto;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+  }
+}
 .artwork > span {
   position: absolute;
   inset: 0;
@@ -1275,6 +1318,16 @@ main:has(.activity-history[data-split="true"]) {
   color: var(--muted-foreground);
   font-size: 0.8125rem;
   white-space: nowrap;
+}
+:root:not(.dark) .desktop-body .list-heading {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+}
+:root:not(.dark) [data-genre-tag] {
+  border-radius: 5px;
+  font-size: 12px;
 }
 .track-providers {
   display: flex;
@@ -1556,6 +1609,15 @@ aside#inspector {
   max-width: 100%;
   text-align: right;
 }
+:root:not(.dark) #inspector .detail-identity {
+  column-gap: 4px;
+  > h2 {
+    grid-column: 1 / -1;
+  }
+  > :is(.track-primary-genre, .detail-genre-skeleton) {
+    grid-row: 3;
+  }
+}
 .detail-identity p {
   margin-top: 4px;
 }
@@ -1696,6 +1758,21 @@ main:has(#workspace[data-view="dig"]) {
   margin: 0;
   padding: 20px var(--workspace-gutter);
   background: var(--bar-background);
+}
+/* Match the wash to each bar's lightness so the accent never adds a panel. */
+:root:not(.dark) .workspace-header > header,
+:root:not(.dark) .desktop-body .player {
+  background-image: linear-gradient(
+    110deg,
+    oklch(from var(--tint) var(--bar-lightness, 0.7895) c h / 51%),
+    transparent var(--wash-end, 72%)
+  );
+}
+:root:not(.dark) .mobile-body .workspace-header > header {
+  --bar-lightness: 0.8398;
+}
+:root:not(.dark) .desktop-body .player {
+  --wash-end: 65%;
 }
 .workspace-header .page-heading {
   min-width: 0;
@@ -2456,6 +2533,33 @@ main:has(#workspace[data-view="dig"]) {
 .duration {
   min-width: 4ch;
 }
+:root:not(.dark) :is(.elapsed, .duration) {
+  font:
+    13px ui-monospace,
+    "Liberation Mono",
+    monospace;
+}
+:root:not(.dark) .desktop-body .player .transport {
+  button {
+    border-radius: 5px;
+  }
+  [data-playback-toggle] {
+    color: var(--foreground);
+    background: var(--control-selected);
+    border-radius: 6px;
+    width: 42px;
+  }
+  [data-playback-toggle]:hover {
+    background: var(--control-selected-hover);
+  }
+}
+:root:not(.dark) .mobile-mini {
+  background: var(--card);
+  box-shadow: none;
+  .transport [data-playback-toggle] {
+    color: var(--foreground);
+  }
+}
 .now-playing-icon {
   display: grid;
   isolation: isolate;
@@ -2517,6 +2621,20 @@ main:has(#workspace[data-view="dig"]) {
   height: 1rem;
   cursor: pointer;
   opacity: 1;
+}
+:root:not(.dark) .playback-slider {
+  --seek-track-background: color-mix(
+    in srgb,
+    var(--foreground) 34%,
+    var(--background)
+  );
+}
+:root:not(.dark)
+  .desktop-body
+  .player
+  .playback-slider
+  [data-slot="slider-range"] {
+  background: var(--foreground);
 }
 .playback-slider[data-disabled] {
   cursor: default;
@@ -4336,16 +4454,34 @@ button.profile-track-select::after {
   height: 2rem;
   cursor: pointer;
 }
+:root:not(.dark) .artist-trust-slider {
+  --trust-rail: #707c8a;
+  [data-slot="slider-track"] {
+    height: 4px;
+  }
+  [data-slot="slider-thumb"] {
+    border-width: 2px;
+    background: var(--control-selected-hover);
+  }
+}
+:root:not(.dark) [data-slot="switch"] {
+  &[data-state="unchecked"] {
+    background: #707c8a;
+  }
+  [data-slot="switch-thumb"] {
+    background: var(--control-selected-hover);
+  }
+}
 .artist-trust-slider[data-negative="true"] {
   --trust-colour: var(--destructive);
 }
 .artist-trust-slider [data-slot="slider-track"] {
   background: linear-gradient(
     to right,
-    var(--muted) min(50%, var(--trust-position)),
+    var(--trust-rail, var(--muted)) min(50%, var(--trust-position)),
     var(--trust-colour) min(50%, var(--trust-position))
       max(50%, var(--trust-position)),
-    var(--muted) max(50%, var(--trust-position))
+    var(--trust-rail, var(--muted)) max(50%, var(--trust-position))
   );
 }
 .artist-trust-slider [data-slot="slider-range"] {
@@ -4694,15 +4830,12 @@ button.profile-track-select::after {
 /* Resolve the cover colour in each preview's own theme as well as the app. */
 :root[data-highlight="dynamic"]:not(.dark),
 :root[data-highlight="dynamic"] .appearance-preview-pane[data-mode="light"] {
-  --primary: var(--cover-light, #6c4dc7);
+  --primary: var(--cover-light, #5130aa);
+  --highlight-solid: var(--cover-light, #6c4dc7);
 }
 :root[data-highlight="dynamic"].dark,
 :root[data-highlight="dynamic"] .appearance-preview-pane[data-mode="dark"] {
   --primary: var(--cover-dark, #a38aef);
-}
-:root[data-highlight="dynamic"],
-:root[data-highlight="dynamic"] .appearance-preview-pane {
-  --highlight-solid: var(--primary);
   --secondary: color-mix(in oklab, var(--primary) 14%, var(--background));
   --secondary-hover: color-mix(in oklab, var(--primary) 24%, var(--background));
   --accent: color-mix(in oklab, var(--primary) 10%, var(--background));
@@ -4714,94 +4847,37 @@ button.profile-track-select::after {
   color: var(--cover-dark, #a38aef);
 }
 
-/* Preserve the original Violet palette; other highlights use Tailwind colours. */
-:root[data-highlight="violet"]:not(.dark),
-:root[data-highlight="violet"] .appearance-preview-pane[data-mode="light"] {
-  --primary: #6c4dc7;
-  --primary-foreground: #ffffff;
-  --secondary: #ece7f9;
-  --secondary-hover: #e2daf5;
-  --accent: #f0ecfa;
-}
 :root:not(.dark) .highlight-violet {
   color: #6c4dc7;
 }
 :root[data-highlight="lime"]:not(.dark),
 :root[data-highlight="lime"] .appearance-preview-pane[data-mode="light"] {
-  --primary: var(--color-lime-700);
+  --primary: oklch(from var(--color-lime-700) 0.43 c h);
   --highlight-solid: var(--color-lime-500);
-  --primary-foreground: #101318;
-  --secondary: color-mix(
-    in oklab,
-    var(--highlight-solid) 14%,
-    var(--background)
-  );
-  --secondary-hover: color-mix(
-    in oklab,
-    var(--highlight-solid) 24%,
-    var(--background)
-  );
-  --accent: color-mix(in oklab, var(--highlight-solid) 10%, var(--background));
 }
 :root:not(.dark) .highlight-lime {
   color: var(--color-lime-700);
 }
 :root[data-highlight="cyan"]:not(.dark),
 :root[data-highlight="cyan"] .appearance-preview-pane[data-mode="light"] {
-  --primary: var(--color-cyan-700);
+  --primary: oklch(from var(--color-cyan-700) 0.43 c h);
   --highlight-solid: var(--color-cyan-500);
-  --primary-foreground: #101318;
-  --secondary: color-mix(
-    in oklab,
-    var(--highlight-solid) 14%,
-    var(--background)
-  );
-  --secondary-hover: color-mix(
-    in oklab,
-    var(--highlight-solid) 24%,
-    var(--background)
-  );
-  --accent: color-mix(in oklab, var(--highlight-solid) 10%, var(--background));
 }
 :root:not(.dark) .highlight-cyan {
   color: var(--color-cyan-700);
 }
 :root[data-highlight="pink"]:not(.dark),
 :root[data-highlight="pink"] .appearance-preview-pane[data-mode="light"] {
-  --primary: var(--color-pink-700);
+  --primary: oklch(from var(--color-pink-700) 0.43 c h);
   --highlight-solid: var(--color-pink-500);
-  --primary-foreground: #101318;
-  --secondary: color-mix(
-    in oklab,
-    var(--highlight-solid) 14%,
-    var(--background)
-  );
-  --secondary-hover: color-mix(
-    in oklab,
-    var(--highlight-solid) 24%,
-    var(--background)
-  );
-  --accent: color-mix(in oklab, var(--highlight-solid) 10%, var(--background));
 }
 :root:not(.dark) .highlight-pink {
   color: var(--color-pink-700);
 }
 :root[data-highlight="amber"]:not(.dark),
 :root[data-highlight="amber"] .appearance-preview-pane[data-mode="light"] {
-  --primary: var(--color-amber-700);
+  --primary: oklch(from var(--color-amber-700) 0.43 c h);
   --highlight-solid: var(--color-amber-500);
-  --primary-foreground: #101318;
-  --secondary: color-mix(
-    in oklab,
-    var(--highlight-solid) 14%,
-    var(--background)
-  );
-  --secondary-hover: color-mix(
-    in oklab,
-    var(--highlight-solid) 24%,
-    var(--background)
-  );
-  --accent: color-mix(in oklab, var(--highlight-solid) 10%, var(--background));
 }
 :root:not(.dark) .highlight-amber {
   color: var(--color-amber-700);

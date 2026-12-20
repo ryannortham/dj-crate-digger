@@ -177,7 +177,19 @@ export function PlayingArtwork({
   );
 }
 
+function portraitMonogram(name: string | undefined, cover: boolean) {
+  if (cover || !name) return;
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0])
+    .join("")
+    .toUpperCase();
+}
+
 export const Artwork = memo(function Artwork({
+  name,
   url,
   className,
   pending = false,
@@ -261,6 +273,7 @@ export const Artwork = memo(function Artwork({
       aria-hidden="true"
       data-face-aware={faceAware || undefined}
       data-artwork={ready ? "ready" : loading ? "loading" : "missing"}
+      data-monogram={portraitMonogram(name, cover)}
       data-artwork-reveal={ready && reveal ? "true" : undefined}
     >
       <span className="artwork-fallback">

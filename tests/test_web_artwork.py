@@ -146,7 +146,13 @@ def _check_artwork_bounds(page, width, url, sets):
     assert {url, small} <= set(requests)
     expect(page.locator("#playing strong")).to_have_text("Discovery")
     bar = page.locator(".mobile-mini" if width <= 850 else ".player")
-    expect(bar).to_have_css("background-image", "none")
+    if width <= 850:
+        expect(bar).to_have_css("background-image", "none")
+    else:
+        expect(bar).to_have_css("background-color", "rgb(181, 187, 194)")
+        assert bar.evaluate(
+            "el => getComputedStyle(el).backgroundImage.startsWith('linear-gradient')"
+        )
     expect(bar.locator(".player-cover img")).to_be_visible()
     if width == 1440:
         for image in (bar.locator(".player-cover img"), page.locator(".row-cover img")):
@@ -275,7 +281,7 @@ def _check_artwork_bounds(page, width, url, sets):
     expect(page.locator("#playing strong")).to_have_text("Discovery")
     expect(row.locator("img")).to_have_count(0)
     expect(page.locator(".brand-logo").first).to_have_css(
-        "color", "rgb(163, 138, 239)" if width <= 850 else "rgb(108, 77, 199)"
+        "color", "rgb(163, 138, 239)" if width <= 850 else "rgb(81, 48, 170)"
     )
     assert row.bounding_box()["width"] == expected_width
     if width <= 850:
@@ -368,7 +374,7 @@ def _check_artwork_bounds(page, width, url, sets):
         assert player["x"] == main["x"]
         assert player["x"] + player["width"] == inspector["x"] + inspector["width"]
         assert player["y"] == main["y"] + main["height"]
-        # The title and controls share the flat shell colour.
+        # The title and controls share the shell colour under the tint.
         expect(page.locator(".player .track-transition-content")).to_have_css(
             "background-color", "rgba(0, 0, 0, 0)"
         )

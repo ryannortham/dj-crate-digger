@@ -2182,7 +2182,7 @@ def test_appearance_follows_system_and_preserves_choice(app_page):
         ".appearance-preview-pane"
     )
     expect(dark_preview).to_have_css("background-color", "rgb(8, 10, 14)")
-    expect(light_preview).to_have_css("background-color", "rgb(229, 232, 238)")
+    expect(light_preview).to_have_css("background-color", "rgb(181, 187, 194)")
     system_preview = appearance.get_by_role("radio", name="System", exact=True)
     expect(system_preview.locator(".appearance-preview-pane")).to_have_count(2)
     expect(system_preview.locator('[data-mode="light"]')).to_have_css(
@@ -2193,12 +2193,20 @@ def test_appearance_follows_system_and_preserves_choice(app_page):
     )
     appearance.get_by_role("radio", name="Light", exact=True).click()
     expect(app_page.locator("html")).not_to_have_class("dark")
+    expect(app_page.locator('meta[name="theme-color"]')).to_have_attribute("content", "#c5cbd3")
+    expect(app_page.locator("body")).to_have_css("background-color", "rgb(197, 203, 211)")
+    expect(light_preview.locator(".preview-sidebar")).to_have_css(
+        "background-color", "rgb(209, 215, 222)"
+    )
+    header = app_page.locator(".workspace-header > header")
+    amber_wash = header.evaluate("el => getComputedStyle(el).backgroundImage")
+    assert "linear-gradient" in amber_wash
     for colour, (_dark, light) in colours.items():
         expect(highlights.get_by_role("radio", name=colour, exact=True).locator("svg")).to_have_css(
             "color", light
         )
     expect(dark_preview).to_have_css("background-color", "rgb(8, 10, 14)")
-    expect(light_preview).to_have_css("background-color", "rgb(229, 232, 238)")
+    expect(light_preview).to_have_css("background-color", "rgb(181, 187, 194)")
     appearance.get_by_role("radio", name="System", exact=True).click()
     expect(appearance.get_by_role("radio", name="System", exact=True)).to_be_checked()
     app_page.emulate_media(color_scheme="dark")
@@ -2215,6 +2223,7 @@ def test_appearance_follows_system_and_preserves_choice(app_page):
     expect(appearance.get_by_role("radio", name="System", exact=True)).to_be_checked()
     app_page.emulate_media(color_scheme="light")
     expect(app_page.locator("html")).not_to_have_class("dark")
+    assert header.evaluate("el => getComputedStyle(el).backgroundImage") != amber_wash
     expect(app_page.locator("#theme")).to_have_count(0)
     appearance.get_by_role("radio", name="Dark", exact=True).click()
     expect(appearance.get_by_role("radio", name="Dark", exact=True)).to_be_checked()
