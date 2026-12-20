@@ -401,7 +401,7 @@ export function PhoneListening({
               ) : (
                 <PlaybackQueue
                   library={library}
-                  onSelect={actions.selectPlaybackTrack}
+                  onSelect={actions.playFromQueue}
                 />
               )}
             </ListeningPage>

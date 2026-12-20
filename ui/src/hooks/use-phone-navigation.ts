@@ -19,6 +19,7 @@ type PlayerEntry = {
 type PageState = {
   from?: string;
   playerScroll?: number;
+  queueScrollTrack?: number;
   player?: PlayerEntry;
   folder?: { path: string; back?: string };
   layers?: Record<string, string>;

@@ -1110,13 +1110,17 @@ function VolumeControl({
     </div>
   );
 }
+type PlaybackControlsProps = {
+  library: LibraryState;
+  nowPlaying?: boolean;
+  trailing?: ReactNode;
+};
+
 export function PlaybackControls({
   library,
+  nowPlaying,
   trailing,
-}: {
-  library: LibraryState;
-  trailing?: ReactNode;
-}) {
+}: PlaybackControlsProps) {
   const playback = useContext(PlaybackContext);
   const steps = useTrackSteps();
   const { preview } = usePlayerLink(library.playbackTrack);
@@ -1136,6 +1140,7 @@ export function PlaybackControls({
         · {library.playbackTrack?.title}
       </span>
       <Transport
+        nowPlaying={nowPlaying}
         preview={preview}
         loading={state.loading}
         playing={state.playing}
@@ -1219,13 +1224,13 @@ export function PlaybackQueue({
   library: LibraryState;
   onSelect: (track: Track) => void;
 }) {
-  const playback = useContext(PlaybackContext);
   return (
     library.playbackTrack && (
       <QueueList
+        onReorder={library.reorderPlayback}
         tracks={library.playbackTracks}
         current={library.playbackTrack}
-        previous={playback?.previousPlayed}
+        continuation={library.continuation}
         includeReviewed={library.playbackIncludesReviewed}
         onSelect={onSelect}
       />
@@ -1288,23 +1293,16 @@ export function usePlaybackActions(library: LibraryState) {
       1,
       playbackIncludesReviewed,
     );
-  const more = library.hasMore && !library.error;
-  const continuation = library.playbackScope
-    ? {
-        scope: library.playbackScope,
-        more,
-        load:
-          !followingTrack && more && !library.loading
-            ? library.load
-            : undefined,
-      }
-    : undefined;
   return {
     autoplay,
     previousInQueue,
     nextTrack,
     followingTrack,
-    continuation,
+    continuation: library.continuation,
+    playFromQueue: (track: Track) => {
+      library.playFromQueue(track);
+      start();
+    },
     selectPlaybackTrack,
     playInspected,
     advancePlayback: () => {
@@ -1325,15 +1323,10 @@ export function usePlaybackActions(library: LibraryState) {
   };
 }
 
-function TransportControls({
-  library,
-  trailing,
-}: {
-  library: LibraryState;
-  trailing?: ReactNode;
-}) {
+function TransportControls(props: PlaybackControlsProps) {
+  const { library, trailing } = props;
   return library.playbackTrack && isPlayable(library.playbackTrack) ? (
-    <PlaybackControls library={library} trailing={trailing} />
+    <PlaybackControls {...props} />
   ) : (
     trailing
   );
@@ -1394,7 +1387,8 @@ export function Player({
   const { detail, owned, collectionLabel } = playerContext(track);
   const queue = desktop && (
     <PlayQueue
-      previous={playback?.previousPlayed}
+      onReorder={library.reorderPlayback}
+      continuation={library.continuation}
       tracks={library.playbackTracks}
       current={track}
       includeReviewed={library.playbackIncludesReviewed}
@@ -1441,6 +1435,7 @@ export function Player({
     <div className="player-centre" id="compact-playback">
       <TransportControls
         library={library}
+        nowPlaying={!desktop}
         trailing={!desktop && <PhoneQueueButton />}
       />
       {!track.links?.length && (

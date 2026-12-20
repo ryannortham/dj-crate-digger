@@ -6,13 +6,28 @@ import { Button } from "@/components/ui/button";
 export function PlaybackIcon({
   loading,
   playing,
+  nowPlaying,
   className,
 }: {
   loading: boolean;
   playing: boolean;
+  nowPlaying?: boolean;
   className?: string;
 }) {
   const Icon = loading ? LoaderCircle : playing ? Pause : Play;
+  if (nowPlaying) {
+    // Keep the layers mounted so an interrupted fade reverses from its current frame.
+    return (
+      <span className="now-playing-icon" aria-hidden="true">
+        <Play data-active={Icon === Play} />
+        <Pause data-active={Icon === Pause} />
+        <LoaderCircle
+          data-active={loading}
+          className="motion-safe:animate-spin"
+        />
+      </span>
+    );
+  }
   return (
     <Icon
       aria-hidden="true"
@@ -23,6 +38,7 @@ export function PlaybackIcon({
 
 export function Transport({
   preview,
+  nowPlaying,
   loading,
   playing,
   previous,
@@ -33,6 +49,7 @@ export function Transport({
   loading: boolean;
   playing: boolean;
   preview?: boolean;
+  nowPlaying?: boolean;
   previous?: () => void;
   play?: () => void;
   next?: () => void;
@@ -64,7 +81,11 @@ export function Transport({
         disabled={loading || !play}
         onClick={play}
       >
-        <PlaybackIcon loading={loading} playing={playing} />
+        <PlaybackIcon
+          loading={loading}
+          playing={playing}
+          nowPlaying={nowPlaying}
+        />
       </Button>
       <Button
         variant="ghost"

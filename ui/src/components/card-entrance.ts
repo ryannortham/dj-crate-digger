@@ -19,7 +19,7 @@ const cards = [
   ".related-track-cards > .related-track",
 ].join(", ");
 
-function milliseconds(style: CSSStyleDeclaration, token: string) {
+export function milliseconds(style: CSSStyleDeclaration, token: string) {
   const value = style.getPropertyValue(token).trim();
   return parseFloat(value) * (value.endsWith("ms") ? 1 : 1000);
 }

@@ -465,6 +465,14 @@ function workspaceView(mobile: boolean, requested: View) {
   return !mobile && requested === "settings" ? settingsViews[0] : requested;
 }
 
+function queueHandlesKey(event: KeyboardEvent) {
+  const grip = (event.target as HTMLElement).closest(".queue-grip");
+  return (
+    grip &&
+    (event.key !== "Escape" || grip.getAttribute("aria-pressed") === "true")
+  );
+}
+
 function Workspace({
   view: requestedView,
   person,
@@ -714,7 +722,12 @@ function Workspace({
         : "#sheet-detail [data-slot=scroll-area-viewport]",
     );
     history.replaceState(
-      { ...pageState(), playerScroll: viewport?.scrollTop ?? 0 },
+      {
+        ...pageState(),
+        playerScroll: viewport?.scrollTop ?? 0,
+        queueScrollTrack:
+          destination === "queue" ? library.playbackTrack?.track_id : undefined,
+      },
       "",
     );
   }
@@ -739,6 +752,7 @@ function Workspace({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (
+        queueHandlesKey(event) ||
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
@@ -947,7 +961,7 @@ function Workspace({
         library={library}
         desktop={{
           onTrack: openPlayingTrack,
-          onQueueSelect: selectPlaybackTrack,
+          onQueueSelect: playbackActions.playFromQueue,
           onPerson: selectPerson,
         }}
       />

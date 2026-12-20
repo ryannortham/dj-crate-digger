@@ -220,16 +220,23 @@ function retainTrailingSleeve(
   if (trailing) outgoing.node.querySelector(".playing-art")?.append(trailing);
 }
 
+type ChangeAnimation = (
+  current: HTMLElement,
+  outgoing: HTMLElement,
+) => Animation[] | undefined;
+
 export function TrackTransition({
   children,
   trackId,
   resetScroll = false,
   direction,
+  animateChange,
 }: {
   children: ReactElement;
   trackId: number | string;
   resetScroll?: boolean;
   direction?: 1 | -1;
+  animateChange?: ChangeAnimation;
 }) {
   const player = direction !== undefined;
   const host = useRef<HTMLDivElement>(null);
@@ -328,7 +335,13 @@ export function TrackTransition({
       .querySelectorAll("[data-artwork-reveal]")
       .forEach((child) => child.removeAttribute("data-artwork-reveal"));
     (overlay ?? host.current).prepend(node);
-    const animations = animateTrack(element, node, direction, outgoing.sleeve);
+    const animations = animateTrack(
+      element,
+      node,
+      direction,
+      outgoing.sleeve,
+      animateChange,
+    );
     const animation = animations[0];
     const cancel = () => animations.forEach((item) => item.cancel());
     active.current = { animation, node, cancel, direction };
@@ -340,7 +353,7 @@ export function TrackTransition({
       active.current = null;
     };
     void animation.finished.then(finish, finish);
-  }, [children, trackId, resetScroll, direction, player]);
+  }, [children, trackId, resetScroll, direction, player, animateChange]);
 
   useLayoutEffect(
     () => () => {
@@ -385,7 +398,10 @@ function animateTrack(
   outgoing: HTMLElement,
   direction?: 1 | -1,
   sleeve?: SleeveFrame,
+  animateChange?: ChangeAnimation,
 ) {
+  const custom = animateChange?.(element, outgoing);
+  if (custom) return custom;
   const style = getComputedStyle(element);
   if (direction) {
     if (sleeve) outgoing.dataset.slideDirection = String(direction);

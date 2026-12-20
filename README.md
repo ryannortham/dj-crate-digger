@@ -798,9 +798,20 @@ Tap a card’s right chevron to inspect a track without changing playback. For t
 without audio, tap anywhere on the card. Details opened this way stay on that track
 when the song changes. Tap Play beside the title to listen while keeping your place.
 When another track is playing, its controls appear in the bottom mini-player.
-Each Play queue row shows its provider on the right. Tap the active bottom tab to return to its list.
-Back restores the previous screen. The current list includes every eligible recording, with 50 rows loaded at a time.
-Pagination is not a recommendation cap. Reviewed tracks stay visible until a browser refresh.
+
+In **Play queue**, drag a handle to reorder **Next up**. With a keyboard, focus the
+handle, press Space, use the arrow keys and press Space again to drop. Escape cancels.
+Choosing a song moves it to **Now playing** and skips the songs above it. Previous
+still returns to tracks you played. These changes apply to the current playback session.
+
+With fewer than ten playable tracks ahead, the player loads more from the original
+list first. When that list runs out, it continues from the top of **Listen → New**,
+skipping duplicates, reviewed songs and tracks without audio. Playback stops when
+there are no more eligible tracks.
+
+Tap the active bottom tab to return to its list.
+Back restores the previous screen. The current list includes every eligible recording
+and loads additional pages of 25 tracks. Reviewed tracks stay visible until a browser refresh.
 Click an active review icon again to clear the verdict. Freshness uses the latest dated tracklist appearance, not a guessed release date.
 
 The History tab shows each artist's latest successfully completed dig, with the first card selected

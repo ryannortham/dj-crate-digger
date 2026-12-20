@@ -531,6 +531,28 @@
     height: 26px;
   }
 
+  .now-playing-icon {
+    display: grid;
+    svg {
+      grid-area: 1 / 1;
+      transition: none;
+    }
+    [data-active="false"] {
+      opacity: 0;
+      animation-play-state: paused;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      svg {
+        transition:
+          opacity var(--motion-content) var(--ease-standard),
+          scale var(--motion-content) var(--ease-standard);
+      }
+      [data-active="false"] {
+        scale: 0.8;
+      }
+    }
+  }
+
   /* Keep the captured box the same size at both ends. Scaling lets the
      browser move Play on the same timeline as Previous and Next. */
   :root:active-view-transition-type(pull)
@@ -541,7 +563,7 @@
     height: 64px;
     margin: calc((var(--play-diameter) - 64) * 0.5px);
     scale: calc(var(--play-diameter) / 64);
-    svg {
+    > :is(svg, .now-playing-icon) {
       scale: calc(64 / var(--play-diameter));
     }
   }

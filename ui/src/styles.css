@@ -4396,10 +4396,40 @@ button.profile-track-select::after {
 .play-queue-scroll h3:not(:first-child) {
   margin-top: 28px;
 }
+.queue-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--touch-target);
+  align-items: center;
+}
+.queue-grip {
+  display: grid;
+  place-items: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  padding: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+  color: var(--muted-foreground);
+}
+.queue-grip:active {
+  cursor: grabbing;
+}
+.queue-lifted {
+  background: var(--card);
+  border-radius: var(--radius-md);
+  box-shadow:
+    0 8px 24px rgb(0 0 0 / 22%),
+    0 0 0 1px var(--hairline);
+}
+.queue-lifted .queue-grip {
+  color: var(--primary);
+}
 .play-queue-track {
   height: auto;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 44px minmax(0, 1fr);
   gap: 12px;
   align-items: center;
   width: 100%;

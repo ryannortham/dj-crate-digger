@@ -4,7 +4,7 @@ from playwright.sync_api import expect
 from test_web_browser import mock_routes, open_app
 from test_web_playback import check_phone_transport, item, local_audio
 from test_web_review_controls import swipe
-from web_helpers import check_phone_brand, check_phone_navigation
+from web_helpers import check_phone_brand, check_phone_navigation, settle
 
 
 def test_play_queue_dismissal_and_selection(browser_page):
@@ -39,18 +39,56 @@ def test_play_queue_dismissal_and_selection(browser_page):
     backdrop = page.locator(".play-queue-backdrop")
     expect(backdrop).to_have_css("backdrop-filter", "blur(6px)")
     assert backdrop.bounding_box()["height"] <= page.locator("footer.player").bounding_box()["y"]
-    drawer.get_by_role("button", name="Discovery 2 Producer", exact=True).click()
-    expect(page.locator("#playing strong")).to_have_text("Discovery 2")
-    page.wait_for_function("document.querySelector('audio').currentTime > 0")
-    expect(drawer.locator(".play-queue-track")).to_have_count(3)
-    expect(drawer.get_by_role("heading", name="Previous", exact=True)).to_be_visible()
-    expect(drawer.locator(".play-queue-track").first).to_contain_text("Discovery 1")
-    expect(drawer.locator('.play-queue-track [data-provider-icon="tidal"]')).to_have_count(3)
-    drawer.get_by_role("button", name="Discovery 3 Producer", exact=True).click()
+    grips = drawer.locator("button.queue-grip")
+    expect(grips).to_have_count(2)
+    grip = drawer.get_by_role("button", name="Reorder Discovery 3 by Producer")
+    settle(drawer)
+    grip.press("Space")
+    settle(drawer.locator(".queue-lifted"))
+    page.keyboard.press("Escape")
+    expect(drawer.locator(".queue-lifted")).to_have_count(0)
+    expect(grip).to_be_focused()
+    grip.press("Space")
+    expect(grip).to_have_attribute("aria-pressed", "true")
+    settle(drawer.locator(".queue-lifted"))
+    page.keyboard.press("ArrowUp")
+    page.wait_for_function("""() => new DOMMatrix(
+        getComputedStyle(document.querySelector('.queue-item')).transform).m42 > 0""")
+    page.keyboard.press("Space")
+    expect(grips.first).to_have_accessible_name("Reorder Discovery 3 by Producer")
+    expect(page.locator("#playing strong")).to_have_text("Discovery 1")
+    page.locator("audio").evaluate("el => el.dispatchEvent(new Event('ended'))")
     expect(page.locator("#playing strong")).to_have_text("Discovery 3")
+    page.wait_for_function("document.querySelector('audio').currentTime > 0")
     expect(drawer.locator(".play-queue-track")).to_have_count(2)
-    expect(drawer.locator(".play-queue-track").first).to_contain_text("Discovery 2")
-    page.wait_for_function("!document.getAnimations().some(a => a.id === 'track-crossfade')")
+    expect(drawer.locator(".play-queue-track").first).to_contain_text("Discovery 3")
+    expect(drawer.locator(".play-queue-track [data-provider-icon]")).to_have_count(0)
+    expect(drawer.locator(".play-queue-track[aria-current]")).to_have_accessible_description(
+        "Tidal"
+    )
+    drawer.evaluate("""el => {
+        el.style.setProperty('--motion-player', '10s');
+        el.style.setProperty('--ease-standard', 'linear');
+    }""")
+    target = drawer.get_by_role("button", name="Discovery 2 Producer", exact=True)
+    start = target.bounding_box()["y"]
+    destination = drawer.locator(".play-queue-track").first.bounding_box()["y"]
+    target.click()
+    expect(page.locator("#playing strong")).to_have_text("Discovery 2")
+    midpoint = drawer.evaluate("""el => {
+        const slide = el.getAnimations({subtree:true}).find(a => a.id === 'queue-promote');
+        slide.pause();
+        slide.currentTime = 5000;
+        const y = slide.effect.target.getBoundingClientRect().top;
+        slide.finish();
+        el.style.removeProperty('--motion-player');
+        el.style.removeProperty('--ease-standard');
+        return y;
+    }""")
+    assert destination < start and abs(midpoint - (destination + start) / 2) < 1
+    expect(drawer.locator(".play-queue-track")).to_have_count(1)
+    expect(target).to_be_focused()
+    expect(target).to_have_attribute("aria-current", "true")
     page.locator('footer button[aria-label="Mute"]').hover()
     tooltip = page.get_by_role("tooltip", name="Mute", exact=True)
     expect(tooltip).to_be_visible()
@@ -83,8 +121,11 @@ def test_play_queue_dismissal_and_selection(browser_page):
     page.keyboard.press("ArrowDown")
     expect(page.locator(".track-row.selected")).to_contain_text("Discovery 2")
     expect(drawer).to_be_visible()
-    row = drawer.get_by_role("button", name="Discovery 2 Producer", exact=True)
-    row.click()
+    drawer.locator(".queue-item").get_by_role("button", name="Discovery 2 Producer").click()
+    row = drawer.locator(".play-queue-track[aria-current]")
+    expect(row).to_contain_text("Discovery 2")
+    expect(row).to_be_focused()
+    expect(drawer.locator(".track-transition-snapshot")).to_have_count(0)
     page.wait_for_function(
         "!document.querySelector('audio').paused && document.querySelector('audio').currentTime > 0"
     )
@@ -102,6 +143,36 @@ def test_play_queue_dismissal_and_selection(browser_page):
     assert review.value.post_data_json == {"verdict": "up"}
     page.keyboard.press("Escape")
     expect(drawer).not_to_be_visible()
+
+
+def check_queue_drag(page, drawer):
+    grips = drawer.locator("button.queue-grip")
+    expect(grips).to_have_count(19)
+
+    def centre(index):
+        box = grips.nth(index).bounding_box()
+        assert min(box["width"], box["height"]) >= 44
+        return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+    def drag(*, cancel, duration):
+        positions = iter((3, 2))
+
+        def check_lift():
+            expect(drawer.locator(".queue-lifted")).to_contain_text("Discovery 4")
+            expect(drawer.get_by_role("status")).to_have_text(f"Position {next(positions)} of 19.")
+            expect(grips.first.locator("..")).to_have_css("transition-duration", duration)
+
+        swipe(page, centre(2), centre(1), cancel=cancel, on_move=check_lift)
+        expect(drawer.locator(".queue-lifted")).to_have_count(0)
+
+    drag(cancel=True, duration="0s")
+    expect(grips.nth(1)).to_have_accessible_name("Reorder Discovery 3 by Producer")
+    page.emulate_media(reduced_motion="no-preference")
+    drawer.evaluate("el => el.style.setProperty('--motion-panel', '310ms')")
+    drag(cancel=False, duration="0.31s")
+    expect(grips.nth(1)).to_have_accessible_name("Reorder Discovery 4 by Producer")
+    drawer.evaluate("el => el.style.removeProperty('--motion-panel')")
+    page.emulate_media(reduced_motion="reduce")
 
 
 def pull_player(page, start, end, *, cancel=False):
@@ -480,7 +551,7 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
             '<rect width="320" height="320" fill="red"/></svg>',
         ),
     )
-    for i in (1, 2, 3, 20):
+    for i in (1, 2, 3, 4, 20):
         page.route(
             f"**/api/tracks/{i}", lambda route, request, i=i: route.fulfill(json=tracks[i - 1])
         )
@@ -557,7 +628,10 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     mini = page.locator(".mobile-mini")
     nav = page.get_by_role("navigation", name="Library")
     rows = drawer.locator(".play-queue-track")
-    expect(rows.locator('[data-provider-icon="tidal"]')).to_have_count(20)
+    expect(rows).to_have_count(20)
+    expect(rows.locator("[data-provider-icon]")).to_have_count(0)
+    check_queue_drag(page, drawer)
+    assert audio.evaluate("node => node === document.querySelector('audio') && node.paused")
     for width, height in [(320, 568), (932, 430), (430, 932)]:
         page.set_viewport_size({"width": width, "height": height})
         rows.last.scroll_into_view_if_needed()
@@ -568,10 +642,10 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
             const sheet = row.closest('.mobile-body');
             const mini = sheet.querySelector('.mobile-mini').getBoundingClientRect();
             const nav = sheet.querySelector('.mobile-tabs').getBoundingClientRect();
-            const icon = row.querySelector('[data-provider-icon]').getBoundingClientRect();
+            const grip = row.parentElement.querySelector('.queue-grip').getBoundingClientRect();
             return row.getBoundingClientRect().bottom <= mini.top && mini.bottom <= nav.top &&
-                icon.left >= row.querySelector('.track-title').getBoundingClientRect().right &&
-                icon.right <= row.getBoundingClientRect().right;
+                grip.left >= row.querySelector('.track-title').getBoundingClientRect().right &&
+                grip.right <= sheet.getBoundingClientRect().right;
         }""")
     mini.get_by_role("button", name="Play", exact=True).tap()
     mini.get_by_role("button", name="Pause", exact=True).tap()
@@ -581,6 +655,7 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(nav.get_by_role("button", name="Listen", exact=True)).to_be_focused()
     page.go_back()
     expect(drawer).to_be_visible()
+    expect(rows.nth(2)).to_contain_text("Discovery 4")
     expect(rows.last).to_be_in_viewport(ratio=1)
     page.get_by_role("button", name="Settings", exact=True).tap()
     expect(page.get_by_role("navigation", name="Settings sections")).to_be_visible()
@@ -671,6 +746,30 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
         == "0.5"
     )
     page.emulate_media(reduced_motion="reduce")
+    page.go_back()
+    expect(player).to_be_hidden()
+    page.locator(".mini-identity").tap()
+    player.get_by_role("button", name="Play queue", exact=True).tap()
+    expect(rows.first).to_contain_text("Discovery 2")
+    # Auto-advance while browsing, then while away from the queue. Back
+    # should only restore the old scroll position if the song hasn't changed.
+    for away, track_id in [(False, 4), (True, 3)]:
+        rows.last.scroll_into_view_if_needed()
+        expect(rows.first).not_to_be_in_viewport()
+        if away:
+            nav.get_by_role("button", name="Listen", exact=True).tap()
+            expect(drawer).to_be_hidden()
+        audio.evaluate("node => node.dispatchEvent(new Event('ended'))")
+        expect(mini).to_contain_text(f"Discovery {track_id}")
+        if away:
+            page.go_back()
+        expect(rows.first).to_have_attribute("aria-current", "true")
+        expect(rows.first).to_contain_text(f"Discovery {track_id}")
+        expect(rows.first).to_be_in_viewport(ratio=1)
+        expect(drawer.locator(".play-queue-scroll")).to_have_js_property("scrollTop", 0)
+    mini.get_by_role("button", name="Pause", exact=True).tap()
+    page.go_back()
+    expect(player).to_be_visible()
     page.go_back()
     expect(player).to_be_hidden()
     page.get_by_role("button", name="Dismiss player").tap()

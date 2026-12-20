@@ -4,6 +4,8 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSidebarOverlayStyle } from "@/hooks/use-sidebar-overlay-style";
 
+const activeHandle = '[aria-roledescription="sortable"][aria-pressed="true"]';
+
 // In the wide workspace the footer remains usable while the drawer is open.
 export function SidebarDrawer({
   title,
@@ -41,7 +43,17 @@ export function SidebarDrawer({
   return (
     <Drawer.Root
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next, details) => {
+        if (
+          details.reason === "escape-key" &&
+          popup.current?.querySelector(activeHandle)
+        ) {
+          details.cancel();
+          details.allowPropagation();
+          return;
+        }
+        setOpen(next);
+      }}
       swipeDirection="right"
       modal="trap-focus"
     >
@@ -75,6 +87,11 @@ export function SidebarDrawer({
             ref={popup}
             data-slot={slot}
             className="sidebar-drawer"
+            onKeyDown={(event) => {
+              // Let the active sortable handle receive arrows and Escape at document level.
+              if ((event.target as Element).closest(activeHandle))
+                event.preventBaseUIHandler();
+            }}
             initialFocus={() => popup.current}
             finalFocus={trigger}
           >

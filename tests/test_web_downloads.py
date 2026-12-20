@@ -387,7 +387,11 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     tracks = [item(i) | {"verdict": "up", "review": "up"} for i in range(1, 5)]
     items = tracks
     page.route("**/api/downloads?*", lambda route: route.fulfill(json={"items": items, "total": 4}))
-    for track in tracks:
+    new = [item(3), item(5) | {"links": []}, item(6), item(7)]
+    page.route(
+        "**/api/queue?*", lambda route: route.fulfill(json={"items": new, "total": len(new)})
+    )
+    for track in [*tracks, *new[2:]]:
         page.route(
             f"**/api/tracks/{track['track_id']}",
             lambda route, request, track=track: route.fulfill(json=track),
@@ -400,9 +404,11 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     expect(player.locator("#playing strong")).to_have_text("Discovery 2")
     player.get_by_role("button", name="Play queue", exact=True).click()
     drawer = page.get_by_role("main", name="Play queue", exact=True)
-    expect(drawer.locator(".play-queue-track")).to_have_count(3)
+    expect(drawer.locator(".play-queue-track")).to_have_count(5)
     expect(drawer.locator(".play-queue-track").nth(1)).to_contain_text("Discovery 3")
     expect(drawer.locator(".play-queue-track").nth(2)).to_contain_text("Discovery 4")
+    expect(drawer.locator(".play-queue-track").nth(3)).to_contain_text("Discovery 6")
+    expect(drawer.locator(".play-queue-track").nth(4)).to_contain_text("Discovery 7")
     expect(drawer.get_by_role("button", name="Discovery 1 Producer", exact=True)).to_have_count(0)
     drawer.get_by_role("button", name="Discovery 3 Producer", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 3")
@@ -415,7 +421,9 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     page.get_by_role("button", name="Next track", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 4")
     page.wait_for_function("() => document.querySelector('audio').currentTime > 0")
-    expect(page.get_by_role("button", name="Next track", exact=True)).to_be_disabled()
+    page.get_by_role("button", name="Next track", exact=True).click()
+    expect(page.locator("#playing strong")).to_have_text("Discovery 6")
+    page.wait_for_function("() => document.querySelector('audio').currentTime > 0")
 
 
 def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page):

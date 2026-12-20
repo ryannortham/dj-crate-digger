@@ -13,7 +13,11 @@ import { queryClient } from "@/lib/api";
 import type { Track } from "@/lib/types";
 import { TrackList, useLibrary } from "./library";
 import { applyArtwork } from "./artwork-loader";
-import { adjacentPlayableTrack, isQueuedTrack } from "./playback";
+import {
+  adjacentPlayableTrack,
+  isQueuedTrack,
+  usePlaybackActions,
+} from "./playback";
 
 afterEach(() => {
   cleanup();
@@ -71,6 +75,66 @@ it("continues from the top recommendations when navigation loses playback contex
   ).toBeUndefined();
   act(() => result.current.playRelated(first, result.current.playbackTracks));
   expect(result.current.playbackTrack?.track_id).toBe(1);
+});
+
+it("keeps the play order through reviews, paging and skips without changing library rank", async () => {
+  const tracks: Track[] = [1, 2, 3, 4, 5].map((track_id) => ({
+    track_id,
+    title: "Track " + track_id,
+    artist: "Artist",
+    links: [{ provider: "tidal", url: "https://tidal.com/track/" + track_id }],
+  }));
+  const key = ["library", "queue"];
+  queryClient.setQueryData(key, {
+    items: tracks.slice(0, 4),
+    scanned: 4,
+    total: 5,
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise(() => {})),
+  );
+  const { result } = renderHook(
+    () => {
+      const library = useLibrary("queue");
+      return { ...library, ...usePlaybackActions(library) };
+    },
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    },
+  );
+  const order = () =>
+    result.current.playbackTracks.map((track) => track.track_id);
+  act(() => result.current.playTrack(1));
+  const scope = result.current.playbackScope;
+  expect(scope).toBeTruthy();
+  act(() => result.current.reorderPlayback(4, 2));
+  expect(result.current.nextTrack?.track_id).toBe(4);
+  expect(result.current.followingTrack?.track_id).toBe(2);
+  expect(result.current.playbackScope).toBe(scope);
+  expect(result.current.tracks.map((track) => track.track_id)).toEqual([
+    1, 2, 3, 4,
+  ]);
+  act(() => result.current.advancePlayback());
+  act(() => result.current.reorderPlayback(1, 3));
+  expect(order()).toEqual([1, 4, 2, 3]);
+  queryClient.setQueryData(key, {
+    items: tracks.map((track) =>
+      track.track_id === 2 ? { ...track, verdict: "up" } : track,
+    ),
+    scanned: 5,
+    total: 5,
+    exhausted: true,
+  });
+  await vi.waitFor(() => expect(order()).toEqual([1, 4, 2, 3, 5]));
+  expect(result.current.nextTrack?.track_id).toBe(3);
+  expect(result.current.followingTrack?.track_id).toBe(5);
+  act(() => result.current.playTrack(1));
+  expect(order()).toEqual([1, 2, 3, 4, 5]);
 });
 
 it("publishes player reviews for dig snapshots and reconciles a failed save", async () => {

@@ -1,7 +1,15 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type MouseEvent,
+} from "react";
+import { milliseconds } from "@/components/card-entrance";
 import { MobilePanel } from "@/components/screen";
+import { QueueSort } from "./queue-sort";
 import { MobileListRow } from "@/components/mobile-list-row";
 import { Cover } from "@/components/artwork";
-import { ProviderIcon } from "@/components/provider-icon";
 import { providerLabel } from "@/lib/providers";
 import { useMobile } from "@/hooks/use-mobile";
 import { SidebarDrawer } from "@/components/ui/sidebar-drawer";
@@ -21,52 +29,139 @@ import {
 type QueueProps = {
   tracks: Track[];
   includeReviewed?: boolean;
-  previous?: Track | null;
+  continuation?: { more: boolean; load?: (more: boolean) => void };
   current: Track;
   onSelect?: (track: Track) => void;
+  onReorder?: (fromId: number, toId: number) => void;
 };
 
-function restoreQueueScroll(viewport: HTMLDivElement | null) {
-  if (viewport) viewport.scrollTop = pageState()?.playerScroll ?? 0;
+type QueueFrame = { id: number; top: number; bottom: number };
+
+function promoteTrack(
+  content: HTMLElement,
+  outgoing: HTMLElement,
+  frame: QueueFrame,
+) {
+  const card = content.querySelector<HTMLElement>(".queue-current")!;
+  const heading = card.nextElementSibling!;
+  const tail = heading.nextElementSibling!;
+  const style = getComputedStyle(content);
+  const timing = {
+    duration: milliseconds(style, "--motion-player"),
+    easing: style.getPropertyValue("--ease-standard").trim(),
+    fill: "both" as const,
+  };
+  const from = frame.top - card.getBoundingClientRect().top;
+  const shift = frame.bottom - tail.getBoundingClientRect().top;
+  // Clip the old list just above the chosen card. The live card and the
+  // remaining list travel independently to make room for the Next up heading.
+  outgoing.style.height =
+    Math.max(0, frame.top - content.getBoundingClientRect().top) + "px";
+  outgoing.style.zIndex = "2";
+  const previous = outgoing.lastElementChild as HTMLElement;
+  outgoing.replaceChildren(previous);
+  const chosen = previous.querySelector(`[data-queue-track="${frame.id}"]`);
+  if (chosen)
+    previous.style.translate = `0 ${frame.top - chosen.getBoundingClientRect().top}px`;
+  const slide = card.animate(
+    { transform: [`translateY(${from}px)`, "none"] },
+    timing,
+  );
+  slide.id = "queue-promote";
+  return [
+    slide,
+    tail.animate({ transform: [`translateY(${shift}px)`, "none"] }, timing),
+    card.previousElementSibling!.animate({ opacity: [0, 0, 1] }, timing),
+    heading.animate({ opacity: [0, 0, 1] }, timing),
+    outgoing.animate(
+      {
+        transform: ["none", `translateY(-${Math.max(0, from)}px)`],
+        opacity: [1, 0, 0],
+      },
+      timing,
+    ),
+  ];
 }
 
 export function QueueList({
   tracks,
-  previous,
+  continuation,
   current,
   onSelect,
+  onReorder,
   includeReviewed = false,
 }: QueueProps) {
   const mobile = useMobile();
+  const viewport = useRef<HTMLDivElement>(null);
+  const previousTrack = useRef(current.track_id);
+  const pending = useRef<QueueFrame | null>(null);
+  const load = continuation?.load;
+  useEffect(() => {
+    // Opening the queue should refill it even while playback is paused.
+    void load?.(true);
+  }, [load]);
+  useLayoutEffect(() => {
+    // Only restore a browsing position when Back returns to the same song.
+    const saved =
+      mobile && previousTrack.current === current.track_id ? pageState() : null;
+    previousTrack.current = current.track_id;
+    if (viewport.current)
+      viewport.current.scrollTop =
+        saved?.queueScrollTrack === current.track_id
+          ? (saved.playerScroll ?? 0)
+          : 0;
+    if (pending.current?.id === current.track_id) {
+      viewport.current
+        ?.querySelector<HTMLElement>(
+          ".track-transition > .track-transition-content .play-queue-track[aria-current]",
+        )
+        ?.focus({ preventScroll: true });
+      pending.current = null;
+    }
+  }, [current.track_id, mobile]);
+  function animateChange(content: HTMLElement, outgoing: HTMLElement) {
+    const frame = pending.current;
+    if (frame?.id === current.track_id)
+      return promoteTrack(content, outgoing, frame);
+  }
   const currentSource = usePlayerLink(current);
   const index = tracks.findIndex(
     (track) => track.track_id === current.track_id,
   );
-  const upcoming = tracks
-    .slice(index < 0 ? 0 : index + 1)
-    .filter((track) => isQueuedTrack(track, includeReviewed));
+  const upcoming = useMemo(
+    () =>
+      tracks
+        .slice(index < 0 ? 0 : index + 1)
+        .filter((track) => isQueuedTrack(track, includeReviewed)),
+    [tracks, index, includeReviewed],
+  );
   const row = (track: Track, active = false) => {
     const link = active ? currentSource.link : primaryProviderLink(track);
     const preview = active
       ? currentSource.preview
       : link?.playback_mode === "preview";
-    const provider = link && (
-      <ProviderIcon
-        provider={link.provider}
-        className={
-          active ? "size-5 text-primary" : "size-5 text-muted-foreground"
-        }
-      />
-    );
     const controls = {
       className: "play-queue-track",
+      "data-queue-track": track.track_id,
       "data-playback-shortcuts": true,
       "aria-current": active || undefined,
       "aria-description": link
         ? providerLabel(link.provider, link.label) + (preview ? " preview" : "")
         : undefined,
       disabled: !onSelect || !isPlayable(track),
-      onClick: () => onSelect?.(track),
+      onClick: (event: MouseEvent<HTMLButtonElement>) => {
+        const list = viewport.current;
+        if (list && !active) {
+          const { top, bottom } = event.currentTarget.getBoundingClientRect();
+          pending.current = {
+            id: track.track_id,
+            top,
+            bottom,
+          };
+          list.scrollTop = 0;
+        }
+        onSelect?.(track);
+      },
     };
     return mobile ? (
       <MobileListRow
@@ -74,7 +169,6 @@ export function QueueList({
         variant="cover"
         chevron={false}
         leading={<Cover track={track} className="play-queue-cover" />}
-        trailing={provider}
         {...controls}
       >
         <TrackTitle track={track} />
@@ -82,36 +176,39 @@ export function QueueList({
     ) : (
       <Button key={track.track_id} variant="ghost" type="button" {...controls}>
         <TrackIdentity track={track} artworkClassName="play-queue-cover" />
-        {provider}
       </Button>
     );
   };
   return (
-    <div
-      className="play-queue-scroll"
-      ref={mobile ? restoreQueueScroll : undefined}
-    >
-      <TrackTransition trackId={current.track_id}>
+    <div className="play-queue-scroll" ref={viewport}>
+      <TrackTransition trackId={current.track_id} animateChange={animateChange}>
         <div>
-          {previous && (
-            <>
-              <h3>Previous</h3>
-              <MobilePanel variant="list">{row(previous)}</MobilePanel>
-            </>
-          )}
           <h3>Now playing</h3>
-          <MobilePanel variant="list">{row(current, true)}</MobilePanel>
+          <MobilePanel variant="list" className="queue-current">
+            {row(current, true)}
+          </MobilePanel>
           <h3>
             Next up{" "}
             <span className="text-muted-foreground">· {upcoming.length}</span>
           </h3>
           {upcoming.length ? (
             <MobilePanel variant="list">
-              {upcoming.map((track) => row(track))}
+              {onReorder && upcoming.length > 1 ? (
+                <QueueSort
+                  key={current.track_id}
+                  tracks={upcoming}
+                  row={row}
+                  onReorder={onReorder}
+                />
+              ) : (
+                upcoming.map((track) => row(track))
+              )}
             </MobilePanel>
           ) : (
             <p className="px-2 text-sm text-muted-foreground">
-              You’ve reached the end of this queue.
+              {continuation?.more
+                ? "Loading more tracks…"
+                : "You’ve reached the end of this queue."}
             </p>
           )}
         </div>
@@ -140,7 +237,7 @@ export function PlayQueue(props: QueueProps) {
       title="Play queue"
       slot="play-queue"
       icon={<ListMusic />}
-      description="Previous, current and upcoming tracks in playback order."
+      description="Current and upcoming tracks in playback order."
     >
       <QueueList {...props} />
     </SidebarDrawer>

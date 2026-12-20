@@ -20,7 +20,7 @@ const tracks = [1, 2, 3].map((track_id) => ({
   links: [{ provider: "tidal" }],
 }));
 
-function library(view: "queue" | "downloads") {
+function library(view: "queue" | "downloads" | "reviewed") {
   return renderHook(
     () => {
       const state = useLibrary(view);
@@ -35,6 +35,113 @@ function library(view: "queue" | "downloads") {
     },
   );
 }
+
+it("refills below ten playable tracks, preserving a jump and manual order across pages", async () => {
+  const listing = Array.from({ length: 12 }, (_, i) => ({
+    ...tracks[0],
+    track_id: i + 1,
+    links: i === 4 ? [] : tracks[0].links,
+  }));
+  queryClient.setQueryData(["library", "queue"], {
+    items: listing,
+    total: 14,
+    scanned: 12,
+    exhausted: false,
+    order_key: "fixed",
+  });
+  const fetch = vi.fn((url: string) =>
+    url.startsWith("/api/queue?")
+      ? Promise.resolve(
+          Response.json({
+            items: [
+              { ...tracks[0], track_id: 13, verdict: "down" },
+              { ...tracks[0], track_id: 14 },
+            ],
+            total: 14,
+            order_key: "fixed",
+          }),
+        )
+      : new Promise<Response>(() => {}),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const { result } = library("queue");
+  act(() => result.current.actions.playTrack(1));
+  expect(result.current.continuation?.load).toBeUndefined();
+  act(() => result.current.actions.advancePlayback());
+  expect(result.current.continuation?.load).toBeDefined();
+  act(() => result.current.reorderPlayback(12, 8));
+  act(() => result.current.actions.playFromQueue(listing[11]));
+  expect(result.current.actions.nextTrack?.track_id).toBe(8);
+  await act(async () => {
+    await result.current.continuation?.load?.(true);
+  });
+  await waitFor(() =>
+    expect(result.current.playbackTracks.at(-1)?.track_id).toBe(14),
+  );
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/queue?limit=25&offset=12",
+    expect.anything(),
+  );
+  expect(result.current.continuation?.more).toBe(false);
+  act(() => result.current.actions.selectPlaybackTrack(listing[1]));
+  expect(result.current.actions.nextTrack?.track_id).toBe(12);
+  expect(result.current.tracks).toHaveLength(14);
+});
+
+it.each(["reviewed", "downloads", "artist"] as const)(
+  "fills a short %s queue from the top of New once",
+  async (source) => {
+    const original = tracks.map((track) => ({
+      ...track,
+      verdict: source === "artist" ? null : ("up" as const),
+    }));
+    queryClient.setQueryData(["library", "reviewed"], {
+      items: original,
+      scanned: 3,
+      exhausted: true,
+    });
+    const fetch = vi.fn((url: string) =>
+      url.startsWith("/api/queue?")
+        ? Promise.resolve(
+            Response.json({
+              items: [
+                tracks[1],
+                { ...tracks[0], track_id: 8 },
+                { ...tracks[0], track_id: 6, review: "up" },
+                { ...tracks[0], track_id: 5 },
+              ],
+              total: 4,
+            }),
+          )
+        : new Promise<Response>(() => {}),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const { result } = library(
+      source === "reviewed" ? "reviewed" : "downloads",
+    );
+    act(() => {
+      if (source === "artist")
+        result.current.actions.playRelated(original[0], original);
+      else if (source === "reviewed") result.current.actions.playTrack(1);
+      else result.current.actions.playHistory(original[0], original);
+    });
+    act(() => {
+      void result.current.continuation?.load?.(true);
+    });
+    const order = () =>
+      result.current.playbackTracks.map((track) => track.track_id);
+    await waitFor(() => expect(order()).toEqual([1, 2, 3, 8, 5]));
+    act(() => result.current.actions.playFromQueue(original[2]));
+    expect(order()).toEqual([1, 3, 8, 5]);
+    act(() => result.current.actions.advancePlayback());
+    expect(result.current.playbackTrack?.track_id).toBe(8);
+    expect(result.current.actions.nextTrack?.track_id).toBe(5);
+    expect(result.current.continuation?.more).toBe(false);
+    expect(
+      fetch.mock.calls.filter(([url]) => url.startsWith("/api/queue?")),
+    ).toHaveLength(1);
+  },
+);
 
 it("selects the first playable recommendation when the saved recording is gone", async () => {
   savePlaybackSession({ trackId: 99, time: 12, playing: true });

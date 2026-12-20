@@ -609,13 +609,14 @@ def check_mobile_playback_icons(page):
     full = page.locator("#sheet-embed [data-playback-toggle]")
 
     def check_icon(button, icon):
-        glyph = button.locator("svg")
+        glyph = button.locator('svg:not([data-active="false"])')
         expect(glyph).to_have_count(1)
         expect(glyph).to_have_class(re.compile(rf"\blucide-{icon}\b"))
         expect(glyph).to_have_css("fill", "none")
-        assert button.evaluate("""button => {
-          const box = button.getBoundingClientRect();
-          const icon = button.querySelector('svg').getBoundingClientRect();
+        expect(glyph).to_have_css("opacity", "1")
+        assert glyph.evaluate("""glyph => {
+          const box = glyph.closest('button').getBoundingClientRect();
+          const icon = glyph.getBoundingClientRect();
           return [box.left + box.width / 2 - icon.left - icon.width / 2,
             box.top + box.height / 2 - icon.top - icon.height / 2]
             .every(delta => Math.abs(delta) < 1)
@@ -641,10 +642,36 @@ def check_mobile_playback_icons(page):
     sheet_seek = page.locator("#sheet-embed .playback-slider").first
     seek_box = sheet_seek.bounding_box()
     page.emulate_media(reduced_motion="reduce")
-    expect(full.locator("svg")).to_have_css("animation-name", "none")
+    spinner = full.locator(".lucide-loader-circle")
+    expect(spinner).to_have_css("animation-name", "none")
+    page.emulate_media(reduced_motion="no-preference")
+    expect(spinner).to_have_css("animation-name", "spin")
+    icons = full.locator(".now-playing-icon")
+    icons.evaluate("""el => {
+        el.style.setProperty('--motion-content', '10s');
+        el.style.setProperty('--ease-standard', 'linear');
+    }""")
     page.unroute("**/api/tracks/1/playback")
     pending[0].fallback()
+    expect(full).to_have_accessible_name("Pause")
+    assert icons.evaluate("""el => {
+        const fades = el.getAnimations({subtree: true})
+            .filter(a => a.transitionProperty === 'opacity');
+        for (const fade of fades) fade.currentTime = 5000;
+        return [...el.querySelectorAll('.lucide-loader-circle, .lucide-pause')]
+            .map(icon => Number(getComputedStyle(icon).opacity));
+    }""") == pytest.approx([0.5, 0.5], abs=0.01)
+    # Interrupt the fade twice. Reduced motion should settle on the latest state.
+    full.click()
+    expect(full).to_have_accessible_name("Play")
+    full.click()
+    expect(full).to_have_accessible_name("Pause")
+    page.emulate_media(reduced_motion="reduce")
+    assert not icons.evaluate("el => el.getAnimations({subtree: true}).length")
+    expect(spinner).to_have_css("opacity", "0")
+    expect(full.locator(".lucide-play")).to_have_css("opacity", "0")
     check_icon(full, "pause")
+    icons.evaluate("el => el.removeAttribute('style')")
     check_phone_transport(page, "Pause")
     expect(page.locator("#sheet-embed .duration")).to_have_text("1:15")
     assert sheet_seek.bounding_box() == seek_box
@@ -652,6 +679,7 @@ def check_mobile_playback_icons(page):
     assert played.evaluate("""el => !el.parentElement.getAnimations({subtree: true})
         .some(a => a.animationName === 'sleeve-wave')""")
     page.emulate_media(reduced_motion="no-preference")
+    expect(spinner).to_have_css("animation-play-state", "paused")
 
     # All layers start small, grow with the exposed rail and end at the
     # near side of the thumb, which Radix keeps inside the track.
