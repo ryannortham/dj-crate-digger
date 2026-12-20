@@ -15,7 +15,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { authRequest, broadcastLogout } from "@/lib/auth";
-import { ConfirmAction, useOwnerActions } from "./owner-actions";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { YesNoQuestion } from "@/components/yes-no-question";
+import { useOwnerActions } from "./owner-actions";
 
 function SecurityRow({
   title,
@@ -155,14 +157,17 @@ export function Security() {
               >
                 Log out this browser
               </Button>
-              <ConfirmAction
-                disabled={busy}
-                trigger="Log out all browsers"
-                title="Log out everywhere?"
-                description="This will end every browser session, including this one."
-                action="Log out everywhere"
-                onConfirm={() => void run(() => logout(true), false)}
-              />
+              <Dialog>
+                <DialogTrigger asChild>
+                  <Button variant="ghost" disabled={busy}>
+                    Log out all browsers
+                  </Button>
+                </DialogTrigger>
+                <YesNoQuestion
+                  title="Log out everywhere?"
+                  onYes={() => void run(() => logout(true), false)}
+                />
+              </Dialog>
             </div>
             {feedback}
           </SecurityRow>

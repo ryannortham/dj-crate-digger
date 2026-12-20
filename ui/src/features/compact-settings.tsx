@@ -12,7 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { MobileListRow } from "@/components/mobile-list-row";
 import type { View } from "@/lib/types";
-import { pageState } from "@/hooks/use-phone-navigation";
+import { backPage, pageState } from "@/hooks/use-phone-navigation";
 
 const icons = {
   security: UserRound,
@@ -70,7 +70,7 @@ export function CompactSettings({
       className="size-11 -ml-2"
       aria-label={index ? "Back" : "Back to settings"}
       onClick={() => {
-        if (index && pageState()?.from) history.back();
+        if (index && pageState()?.from) backPage();
         else navigate(index ? "queue" : "settings");
       }}
     >

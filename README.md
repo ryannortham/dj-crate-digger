@@ -808,6 +808,10 @@ where the genre appears beside the provider links. These details follow playback
 The controls stay at the top as you scroll. Tap the cover or swipe down
 at the top to return to Now Playing.
 
+In the app installed from Chrome on Android, Back returns through the screens
+you opened. At the first screen, Back asks **Exit Crate Digger?** Choose **No**
+to stay or **Yes** to exit.
+
 Tap a card’s right chevron to inspect a track without changing playback. For tracks
 without audio, tap anywhere on the card. Details opened this way stay on that track
 when the song changes. Tap Play beside the title to listen while keeping your place.

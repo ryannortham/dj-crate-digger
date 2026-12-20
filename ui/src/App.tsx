@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { OwnerBoundary } from "@/components/owner-boundary";
+import { ExitConfirmation } from "@/components/exit-confirmation";
 import { useTheme } from "next-themes";
 import { Choice, ChoiceGroup } from "@/components/ui/choice-group";
 import { AppearancePreview } from "@/components/appearance-preview";
@@ -156,6 +157,8 @@ import { CompactSettings, SettingsIndex } from "@/features/compact-settings";
 import { useMedia } from "@/hooks/use-media";
 import {
   pageState,
+  backPage,
+  pushPage,
   openPlayerPage,
   closePlayerPage,
   openCurrentTab,
@@ -279,9 +282,13 @@ function useRoute() {
       ) {
         // Both the logo and the section's Back button return to the same index.
         // A deep-linked section has no index underneath it.
-        if (from === "settings") history.back();
+        if (from === "settings") backPage();
         else {
-          history.replaceState({ from }, "", "?view=settings");
+          history.replaceState(
+            { from, backStack: pageState()?.backStack },
+            "",
+            "?view=settings",
+          );
           commitRoute(current, { view, person });
         }
         return;
@@ -299,9 +306,8 @@ function useRoute() {
       )
         params.set("tab", "history");
       if (person) params.set("person", String(person));
-      history.pushState(
+      pushPage(
         { from: current.view, personOrigin: view === "people" && !!person },
-        "",
         `?${params}`,
       );
       commitRoute(current, { view, person });
@@ -309,10 +315,10 @@ function useRoute() {
     [commitRoute],
   );
   const backFromPerson = useCallback(() => {
-    const state = history.state as { personOrigin?: boolean } | null;
+    const state = pageState();
     if (state?.personOrigin) {
       void flushDrafts();
-      history.back();
+      backPage();
     } else navigate("people");
   }, [navigate]);
   return { ...route, navigate, backFromPerson };
@@ -1732,6 +1738,7 @@ export default function App() {
   }, [resolvedTheme]);
   return (
     <HighlightProvider>
+      <ExitConfirmation />
       <OwnerBoundary>
         <TooltipProvider>
           <Application />

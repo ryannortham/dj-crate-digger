@@ -93,7 +93,7 @@ def test_settings_index_fits_and_supports_keyboard_and_back(browser_page):
     page.get_by_role("button", name="Log out all browsers", exact=True).click()
     confirmation = page.get_by_role("dialog", name="Log out everywhere?")
     expect(confirmation).to_be_visible()
-    confirmation.get_by_role("button", name="Cancel").click()
+    confirmation.get_by_role("button", name="No", exact=True).click()
     expect(confirmation).to_be_hidden()
     password.click()
     expect(page.get_by_label("New password", exact=True)).to_have_value("not-yet-saved")

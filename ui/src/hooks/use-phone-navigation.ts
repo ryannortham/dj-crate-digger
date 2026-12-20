@@ -21,6 +21,8 @@ type PlayerEntry = {
 };
 type PageState = {
   from?: string;
+  personOrigin?: boolean;
+  backStack?: { url: string; state: PageState }[];
   playerScroll?: number;
   queueScrollTrack?: number;
   player?: PlayerEntry;
@@ -31,6 +33,49 @@ type PageState = {
 export function pageState() {
   return history.state as PageState | null;
 }
+export const installedTouchQuery =
+  "(display-mode: standalone) and (pointer: coarse)";
+
+// Chrome refuses window.close() once pushState has added even a forward
+// entry. For a fresh installed window, keep its page stack in the current
+// history entry so it survives reloads and Yes can still close the window.
+export function pushPage(next: PageState, url?: string) {
+  if (
+    history.length !== 1 ||
+    !window.navigation ||
+    !("CloseWatcher" in window) ||
+    !window.matchMedia?.(installedTouchQuery).matches
+  ) {
+    history.pushState(next, "", url);
+    return;
+  }
+  const { backStack = [], ...state } = pageState() ?? {};
+  // Match Chromium's 50-entry history bound without nesting older stacks.
+  const previous = { url: location.href, state };
+  history.replaceState(
+    { ...next, backStack: [...backStack.slice(-48), previous] },
+    "",
+    url,
+  );
+}
+
+export function popInstalledPage() {
+  const stack = pageState()?.backStack;
+  const previous = stack?.at(-1);
+  if (!stack || !previous) return false;
+  history.replaceState(
+    { ...previous.state, backStack: stack.slice(0, -1) },
+    "",
+    previous.url,
+  );
+  window.dispatchEvent(new PopStateEvent("popstate", { state: pageState() }));
+  return true;
+}
+
+export function backPage() {
+  if (!popInstalledPage()) history.back();
+}
+
 const changed = "phone-navigation";
 function subscribe(listener: () => void) {
   window.addEventListener("popstate", listener);
@@ -51,7 +96,7 @@ export function usePhoneLayer(key: string) {
   function set(next?: string) {
     const state = pageState();
     if (!next) {
-      if (state?.topLayer === key) history.back();
+      if (state?.topLayer === key) backPage();
       return;
     }
     const entry = {
@@ -60,7 +105,7 @@ export function usePhoneLayer(key: string) {
       topLayer: key,
     };
     if (state?.topLayer === key) history.replaceState(entry, "");
-    else history.pushState(entry, "");
+    else pushPage(entry);
     window.dispatchEvent(new Event(changed));
   }
   return [value, set] as const;
@@ -100,7 +145,7 @@ export function useTransitionedPhoneLayer(key: string) {
 }
 
 export function closePlayerPage() {
-  if (pageState()?.topLayer === "player") history.back();
+  if (pageState()?.topLayer === "player") backPage();
 }
 
 // Choosing the current tab is a destination of its own. Preserve its URL
@@ -150,10 +195,7 @@ export function openPlayerPage(page: PlayerPage, trackId?: number) {
         : current?.detailTrack,
     genreTrack: page === "genre" ? trackId : undefined,
   };
-  history.pushState(
-    { ...state, player, topLayer: "player", playerScroll: 0 },
-    "",
-  );
+  pushPage({ ...state, player, topLayer: "player", playerScroll: 0 });
   window.dispatchEvent(new Event(changed));
 }
 
@@ -262,14 +304,13 @@ export function usePlayerNavigation() {
 export function pushTab(params: URLSearchParams) {
   const url = "?" + params.toString();
   if (window.matchMedia?.(mobileQuery).matches)
-    history.pushState(
+    pushPage(
       {
         ...pageState(),
         layers: undefined,
         topLayer: undefined,
         player: undefined,
       },
-      "",
       url,
     );
   else history.replaceState(history.state, "", url);

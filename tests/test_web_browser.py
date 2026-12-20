@@ -161,7 +161,16 @@ def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
     page = web_browser.new_page(
         viewport={"width": width, "height": 1000}, has_touch=True, reduced_motion="reduce"
     )
-    open_app(page)
+    mock_routes(page)
+    # Start with a single history entry, like a fresh Android installation.
+    # Drive the real CloseWatcher without sending Escape to Radix first.
+    page.add_init_script("""{
+        const match = window.matchMedia.bind(window);
+        window.matchMedia = query => match(query.replace("(display-mode: standalone)", "all"));
+        window.CloseWatcher = class extends CloseWatcher {
+            constructor() { super(); window.androidBack = () => this.requestClose(); }
+        };
+    }""")
     related = {
         "track_id": 2,
         "artist": "AC - DC, Friend",
@@ -220,7 +229,22 @@ def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
             content_type="image/svg+xml",
         ),
     )
-    page.reload()
+    page.evaluate("location.replace('http://crate.test/?view=queue')")
+    expect(page.locator(".row-details")).to_be_visible()
+    prompt = page.get_by_role("dialog", name="Exit Crate Digger?")
+    page.evaluate("androidBack()")
+    no = prompt.get_by_role("button", name="No", exact=True)
+    expect(prompt.get_by_role("heading")).to_be_focused()
+    buttons = prompt.get_by_role("button")
+    expect(buttons).to_have_text(["No", "Yes"])
+    assert buttons.evaluate_all("""([no, yes]) => {
+        const a = no.getBoundingClientRect(), b = yes.getBoundingClientRect();
+        return a.top === b.top && a.right < b.left && a.width === b.width &&
+            a.height === b.height && a.height >= 44 &&
+            no.dataset.variant === "default" && yes.dataset.variant === "default";
+    }""")
+    no.tap()
+    expect(prompt).to_be_hidden()
     page.locator(".row-details").click()
     hint = page.get_by_role("button", name="About related tracks")
     hint.tap()
@@ -251,7 +275,7 @@ def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
             && !audio.paused && audio.currentTime > 0.2;
     }""")
     expect(page.locator(".audio-player")).not_to_contain_text("No listening link yet")
-    page.go_back()
+    page.evaluate("androidBack()")
     expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
     card.evaluate("node => window.relatedCard = node")
     page.locator(".mobile-mini").get_by_role("button", name="Pause", exact=True).click()
@@ -271,10 +295,21 @@ def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
     expect(page.locator('.track-row.selected [data-track-id="1"]')).to_have_count(1)
     expect(page.locator("audio")).to_have_count(1)
     assert audio_calls.count("POST") == 2
-    page.go_back()
+    page.evaluate("androidBack()")
     expect(page.get_by_role("main", name="Track details", exact=True)).to_be_visible()
     expect(page.locator("#playing strong")).to_have_text(following["title"])
     expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
+    page.evaluate("androidBack()")
+    expect(page.locator("#tracks")).to_be_visible()
+    page.evaluate("androidBack()")
+    expect(prompt).to_be_visible()
+    assert page.evaluate("history.length === 1 && !document.querySelector('audio').paused")
+    # Closing the window can tear down Playwright's connection mid-tap.
+    # Schedule the click in the page and wait for the actual close event.
+    yes = prompt.get_by_role("button", name="Yes", exact=True)
+    expect(yes).to_be_enabled()
+    with page.expect_event("close"):
+        yes.evaluate("button => requestAnimationFrame(() => button.click())")
 
 
 def test_review_saved_before_server_error_is_reconciled(browser_page):
