@@ -872,7 +872,8 @@ function Profile({
               <p className="line-clamp-3 min-[851px]:line-clamp-4 text-sm text-muted-foreground leading-relaxed">
                 {biography.biography}
               </p>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                {compact && profiles}
                 <Dialog open={bioOpen} onOpenChange={setBioOpen}>
                   <DialogTrigger asChild>
                     <Button variant="link" size="sm" className="h-auto p-0">
@@ -895,7 +896,6 @@ function Profile({
                     </div>
                   </ScreenDialogContent>
                 </Dialog>
-                {compact && profiles}
               </div>
             </div>
           ) : null}

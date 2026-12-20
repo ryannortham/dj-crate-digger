@@ -68,6 +68,10 @@ same variant. Desktop keeps its grid and sidebar layout.
 
 ## Composing cards and rows
 
+- Group provider links on the left of a row, first in keyboard order. Keep the
+  companion control on the right. On phones, pair the links with Play queue
+  in Now Playing, the genre in Track details and Read more below an artist
+  biography. Leave the genre off the phone’s Now Playing screen.
 - Render genre names with [`GenreTag`](genre-tag.tsx), including picker options.
   Keep the whole option clickable and place selection indicators outside the
   tag. For a row of genres, [`ArtistGenreTags`](artist-genre-tags.tsx) measures

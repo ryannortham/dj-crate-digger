@@ -993,6 +993,7 @@
   .detail-summary {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: var(--item-inset);
     flex-wrap: wrap;
     margin-block: 0 var(--item-inset);
@@ -1001,8 +1002,8 @@
     min-width: 0;
     max-width: 100%;
   }
-  #sheet-detail .detail-summary .detail-providers {
-    margin-left: auto;
+  .detail-summary .detail-providers:empty {
+    display: none;
   }
   .detail-summary [data-provider-icon] {
     width: 20px;

@@ -424,6 +424,10 @@ def check_profile_layout(app_page, card, facts, links):
     name_box = card.locator("h1").bounding_box()
     if app_page.viewport_size["width"] <= 850:
         assert links_box["y"] >= name_box["y"] + name_box["height"]
+        bio = card.locator(".profile-biography")
+        more = bio.get_by_role("button", name="Read more").bounding_box()
+        assert abs(links_box["x"] - bio.bounding_box()["x"]) < 1
+        assert links_box["x"] + links_box["width"] <= more["x"]
     else:
         assert links_box["y"] + links_box["height"] <= name_box["y"]
     next_search = facts.locator("dl > div").last

@@ -792,8 +792,10 @@ appear in History. Ordinary reads stay cache-only.
 
 Listen contains the New and Reviewed tabs. On phones, tap a playable track card to
 start or resume playback in Now Playing. Tap the current track or the mini-player
-to reopen Now Playing. Swipe up or tap the up arrow to see details that follow
-playback. The controls stay at the top as you scroll. Tap the cover or swipe down
+to reopen Now Playing. Below the artist, provider links are on the left and
+Play queue is on the right. Swipe up or tap the up arrow to see Track details,
+where the genre appears beside the provider links. These details follow playback.
+The controls stay at the top as you scroll. Tap the cover or swipe down
 at the top to return to Now Playing.
 
 Tap a card’s right chevron to inspect a track without changing playback. For tracks

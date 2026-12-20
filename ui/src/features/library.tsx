@@ -1062,8 +1062,8 @@ export function TrackHeading({
           {identity}
         </DetailDock>
         <div className="detail-summary">
-          {genre}
           {renderProviderLinks()}
+          {genre}
         </div>
       </>
     );

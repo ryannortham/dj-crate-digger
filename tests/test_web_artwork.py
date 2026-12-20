@@ -233,6 +233,10 @@ def _check_artwork_bounds(page, width, url, sets):
         genre = page.locator(".detail-summary [data-genre-tag]")
         expect(genre).to_have_text("House")
         expect(genre).to_have_attribute("data-variant", "secondary")
+        summary = page.locator(".detail-summary")
+        provider = summary.get_by_role("link").bounding_box()
+        assert abs(provider["x"] - summary.bounding_box()["x"]) < 1
+        assert provider["x"] + provider["width"] <= genre.bounding_box()["x"]
         assert cover.bounding_box()["width"] < bounds["width"]
         related = page.get_by_role("button", name="Sets · 4")
         expect(related).to_contain_text("Sets · 4")
