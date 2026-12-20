@@ -214,11 +214,7 @@
     color: var(--player-ink);
   }
   .now-playing-sheet[data-player-page="player"]
-    :is(
-      .mobile-brand-mark,
-      .detail-identity p,
-      .detail-identity .player-artist
-    ) {
+    :is(.detail-identity p, .detail-identity .player-artist) {
     color: var(--player-muted);
   }
   .now-playing-sheet[data-player-page="player"] .detail-identity {

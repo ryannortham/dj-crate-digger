@@ -96,8 +96,10 @@ def _check_sheet_palette(page, *, grey):
         );
         const colours = [...controls].map(el => getComputedStyle(el).backgroundColor);
         if (colours.length !== 3 || new Set(colours).size !== 1) return false;
-        const brand = document.querySelector('.brand-logo');
-        if (!brand || getComputedStyle(brand).color !== colours[0]) return false;
+        for (const scope of ['.workspace-header', '.now-playing-sheet']) {
+            const brand = document.querySelector(`${scope} .brand-logo`);
+            if (!brand || getComputedStyle(brand).color !== colours[0]) return false;
+        }
         const stops = (style || '').match(/rgb\([^)]+\)/g);
         if (stops?.length !== 4) return false;
         const channels = colour => colour.match(/[\d.]+/g).map(Number);
@@ -189,6 +191,9 @@ def _check_artwork_bounds(page, width, url, sets):
         # A fixed accent replaces the pink controls but keeps the cover colours.
         gradient = backdrop.evaluate("el => el.style.backgroundImage")
         page.evaluate("document.documentElement.dataset.highlight = 'violet'")
+        expect(page.locator(".now-playing-sheet .brand-logo")).to_have_css(
+            "color", "rgb(163, 138, 239)"
+        )
         for selector in (
             "[data-playback-toggle]",
             "[data-slot=slider-range]",
