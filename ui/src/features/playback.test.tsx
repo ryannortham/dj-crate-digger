@@ -17,12 +17,8 @@ import {
   providerKey,
 } from "./playback-source";
 import { readPlaybackSession } from "./playback-session";
-import {
-  adjacentPlayableTrack,
-  PlayerBackdrop,
-  PlaybackControls,
-  PlaybackProvider,
-} from "./playback";
+import { adjacentPlayableTrack } from "./playback-tracks";
+import { PlayerBackdrop, PlaybackControls, PlaybackProvider } from "./playback";
 import { Toaster, toast } from "@/components/ui/toast";
 
 vi.mock("./player-backdrop", () => ({

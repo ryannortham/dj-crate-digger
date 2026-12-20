@@ -12,12 +12,8 @@ import { TrackIdentity, TrackTitle } from "@/components/track-title";
 import { TrackGenreLabel } from "@/components/track-genre";
 import { ProviderIcon } from "@/components/provider-icon";
 import { ExternalLink } from "@/components/shared";
-import {
-  isPlayable,
-  primaryProviderLink,
-  TrackPlaybackButton,
-  useTrackPlayback,
-} from "@/features/playback";
+import { isPlayable, primaryProviderLink } from "@/features/playback-tracks";
+import { TrackPlaybackButton, useTrackPlayback } from "@/features/playback";
 
 type LibraryTrackRowProps = {
   track: Track;

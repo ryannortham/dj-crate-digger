@@ -26,8 +26,8 @@ import {
   isPlayable,
   isQueuedTrack,
   primaryProviderLink,
-  usePlayerLink,
-} from "./playback";
+} from "./playback-tracks";
+import { usePlayerLink } from "./playback";
 
 type QueueProps = {
   tracks: Track[];

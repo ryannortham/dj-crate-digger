@@ -16,24 +16,28 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { Volume, Volume1, Volume2, VolumeX } from "lucide-react";
+import { VolumeX } from "lucide-react";
 import { readStorage, writeStorage } from "@/lib/api";
 import type { Link, Track } from "@/lib/types";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
-import { Slider } from "@/components/ui/slider";
+import { PlaybackTransport, VolumeControl } from "./playback-controls";
+import {
+  adjacentPlayableTrack,
+  isPlayable,
+  primaryProviderLink,
+} from "./playback-tracks";
 import { ExternalLink } from "@/components/shared";
 import { PlayerTrackTransition } from "@/components/track-transition";
-import { TrackSteps, useTrackSteps } from "@/hooks/use-track-steps";
+import { TrackSteps } from "@/hooks/use-track-steps";
 import { ReviewActions, type LibraryState } from "./library";
 import { ProviderIcon } from "@/components/provider-icon";
-import { PlaybackIcon, Transport } from "@/components/transport";
+import { PlaybackIcon } from "@/components/transport";
 import { MiniPlayer } from "@/components/mini-player";
 import { Cover } from "@/components/artwork";
 import { PlayerPaletteProvider } from "./player-colours";
@@ -54,36 +58,6 @@ import {
 import { showAutoplayToast } from "./autoplay-toast";
 import { useScreenWakeLock } from "@/hooks/use-screen-wake-lock";
 import { useMediaSession } from "./media-session";
-
-export const isPlayable = (track: Track) => !!track.links?.some(canPlay);
-export const isQueuedTrack = (track: Track, includeReviewed = false) =>
-  isPlayable(track) &&
-  (includeReviewed ||
-    !(track.verdict !== undefined ? track.verdict : track.review));
-export const primaryProviderLink = (track: Track) =>
-  track.links?.find(canPlay) || track.links?.[0];
-
-export function adjacentPlayableTrack(
-  tracks: Track[],
-  trackId: number | undefined,
-  direction: -1 | 1,
-  includeReviewed = false,
-) {
-  const current = tracks.findIndex((track) => track.track_id === trackId);
-  if (current < 0) return;
-  for (
-    let index = current + direction;
-    index >= 0 && index < tracks.length;
-    index += direction
-  ) {
-    if (
-      direction === 1
-        ? isQueuedTrack(tracks[index], includeReviewed)
-        : isPlayable(tracks[index])
-    )
-      return tracks[index];
-  }
-}
 
 function restoredPosition(session: PlaybackSession | null, id?: number) {
   return session && session.trackId === id ? session.time : -1;
@@ -692,7 +666,7 @@ function usePlayback(
     toggleMute,
   };
 }
-type PlaybackState = ReturnType<typeof usePlayback>;
+export type PlaybackState = ReturnType<typeof usePlayback>;
 const PlaybackContext = createContext<PlaybackState | null>(null);
 // The optional visual layer must never prevent playback controls from opening.
 const Mesh = lazy(() =>
@@ -1002,151 +976,6 @@ export function PlaybackProvider({
   );
 }
 
-const stamp = (value: number) =>
-  `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
-
-function PlaybackSlider({
-  trackId,
-  label,
-  value,
-  max,
-  step,
-  disabled = false,
-  formatValue,
-  onValueChange,
-  commitOnRelease = false,
-}: {
-  trackId?: number;
-  label: string;
-  value: number;
-  max: number;
-  step: number;
-  disabled?: boolean;
-  formatValue: (value: number) => string;
-  onValueChange: (value: number) => void;
-  commitOnRelease?: boolean;
-}) {
-  const [drag, setDrag] = useState<number | null>(null);
-  const position = drag ?? value;
-  const [preview, setPreview] = useState<number | null>(null);
-  const capture = useRef<{ target: Element; pointerId: number } | null>(null);
-  // Keep the rail mounted between tracks, but never commit an old scrub
-  // against the new recording if the listener releases after a skip.
-  useLayoutEffect(() => {
-    const pointer = capture.current;
-    if (pointer?.target.hasPointerCapture(pointer.pointerId))
-      pointer.target.releasePointerCapture(pointer.pointerId);
-    capture.current = null;
-    setDrag(null);
-    setPreview(null);
-  }, [trackId]);
-  return (
-    <div className="playback-seek">
-      <Slider
-        className="playback-slider"
-        aria-label={label}
-        aria-valuetext={formatValue(position)}
-        value={[position]}
-        min={0}
-        max={max}
-        step={step}
-        disabled={disabled}
-        style={
-          {
-            "--seek-preview": `${(preview ?? 0) * 100}%`,
-            "--seek-position": Math.min(1, position / max),
-          } as React.CSSProperties
-        }
-        onPointerDown={(event) => {
-          if (disabled) return event.preventDefault();
-          const { target, pointerId } = event;
-          if (target instanceof Element)
-            capture.current = { target, pointerId };
-        }}
-        onPointerMove={(event) => {
-          if (disabled || event.pointerType === "touch") return;
-          const bar = event.currentTarget.getBoundingClientRect();
-          setPreview(
-            Math.max(0, Math.min(1, (event.clientX - bar.left) / bar.width)),
-          );
-        }}
-        onPointerLeave={() => setPreview(null)}
-        onPointerCancel={() => {
-          setPreview(null);
-          setDrag(null);
-        }}
-        onLostPointerCapture={() => {
-          capture.current = null;
-          setDrag(null);
-        }}
-        onValueChange={([next]) => {
-          if (commitOnRelease) setDrag(next);
-          else onValueChange(next);
-        }}
-        onValueCommit={([next]) => {
-          if (commitOnRelease) onValueChange(next);
-        }}
-        onKeyUp={() => setDrag(null)}
-        onBlur={() => setDrag(null)}
-      />
-      {preview !== null && !disabled && (
-        <span
-          className="playback-seek-time"
-          style={{ left: `${preview * 100}%` }}
-          aria-hidden="true"
-        >
-          {formatValue(preview * max)}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function VolumeControl({
-  playback,
-  available = true,
-}: {
-  playback: PlaybackState;
-  available?: boolean;
-}) {
-  const volume = playback.sound.muted ? 0 : playback.sound.volume;
-  const Icon =
-    volume === 0
-      ? VolumeX
-      : volume <= 1 / 3
-        ? Volume
-        : volume <= 2 / 3
-          ? Volume1
-          : Volume2;
-  return (
-    <div
-      className={`volume-control ${available ? "" : "invisible"}`}
-      role="group"
-      aria-label="Volume control"
-      aria-hidden={!available}
-      inert={!available}
-    >
-      <Button
-        variant="ghost"
-        size="icon"
-        className="rounded-full"
-        aria-label={volume === 0 ? "Unmute" : "Mute"}
-        tooltip={volume === 0 ? "Unmute" : "Mute"}
-        onClick={playback.toggleMute}
-      >
-        <Icon aria-hidden="true" />
-      </Button>
-      <PlaybackSlider
-        label="Volume"
-        value={volume}
-        max={1}
-        step={0.01}
-        formatValue={(value) => `${Math.round(value * 100)}%`}
-        onValueChange={playback.changeVolume}
-      />
-    </div>
-  );
-}
 type PlaybackControlsProps = {
   library: LibraryState;
   nowPlaying?: boolean;
@@ -1159,67 +988,19 @@ export function PlaybackControls({
   trailing,
 }: PlaybackControlsProps) {
   const playback = useContext(PlaybackContext);
-  const steps = useTrackSteps();
   const { preview } = usePlayerLink(library.playbackTrack);
   if (!playback) throw new Error("Playback controls require PlaybackProvider");
-  const state = playback.state;
-  const duration = state.syncedId === playback.trackId ? state.duration : 0;
-  const time = duration ? state.time : 0;
-  // Fade the old duration while the new metadata arrives. Only the live
-  // duration can enable seeking or supply an accessible value.
-  const [lastDuration, setLastDuration] = useState(0);
-  if (nowPlaying && duration && duration !== lastDuration)
-    setLastDuration(duration);
-  const displayDuration = duration || lastDuration;
   return (
-    <section
-      className="audio-player"
-      aria-label="Track playback"
-      data-error={!!state.message}
-      data-playing={state.playing}
-    >
-      <span className="sr-only">
-        {playback.source?.label ||
-          playback.sources[0]?.label ||
-          playback.sources[0]?.provider}{" "}
-        · {library.playbackTrack?.title}
-      </span>
-      <Transport
-        nowPlaying={nowPlaying}
-        preview={preview}
-        loading={state.loading}
-        showSpinner={state.loading && state.showSpinner}
-        playing={playback.animating}
-        previous={steps.previous}
-        next={steps.next}
-        play={playback.available ? () => void playback.play() : undefined}
-        trailing={trailing}
-      />
-      <div className="playback-progress flex items-center gap-3">
-        <span className="elapsed text-xs tabular-nums text-muted-foreground">
-          {displayDuration ? stamp(time) : null}
-        </span>
-        <PlaybackSlider
-          trackId={playback.trackId}
-          label="Playback position"
-          commitOnRelease
-          value={time}
-          max={duration || 1}
-          step={0.1}
-          disabled={!duration}
-          formatValue={stamp}
-          onValueChange={playback.seek}
-        />
-        <span
-          className="duration text-xs tabular-nums text-muted-foreground"
-          aria-hidden={!duration}
-        >
-          {displayDuration ? stamp(displayDuration) : null}
-        </span>
-      </div>
-    </section>
+    <PlaybackTransport
+      playback={playback}
+      title={library.playbackTrack?.title}
+      preview={preview}
+      nowPlaying={nowPlaying}
+      trailing={trailing}
+    />
   );
 }
+
 export function usePlayerLink(track: Track | null) {
   const source = useContext(PlayingProviderContext);
   const link =

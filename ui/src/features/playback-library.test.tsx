@@ -4,7 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "@/lib/api";
 import { useLibrary } from "./library";
 import { savePlaybackSession } from "./playback-session";
-import { adjacentPlayableTrack, usePlaybackActions } from "./playback";
+import { adjacentPlayableTrack } from "./playback-tracks";
+import { usePlaybackActions } from "./playback";
 
 afterEach(() => {
   cleanup();
@@ -19,6 +20,14 @@ const tracks = [1, 2, 3].map((track_id) => ({
   title: "Track " + track_id,
   links: [{ provider: "tidal" }],
 }));
+
+function reviewedPage() {
+  return Array.from({ length: 15 }, (_, i) => ({
+    ...tracks[0],
+    track_id: i + 1,
+    verdict: "up" as const,
+  }));
+}
 
 function library(view: "queue" | "downloads" | "reviewed") {
   return renderHook(
@@ -89,11 +98,7 @@ it("refills below ten playable tracks, preserving a jump and manual order across
 });
 
 it("pages ahead through Reviewed and New without advancing or losing a manual order", async () => {
-  const reviewed = Array.from({ length: 15 }, (_, i) => ({
-    ...tracks[0],
-    track_id: i + 1,
-    verdict: "up" as const,
-  }));
+  const reviewed = reviewedPage();
   queryClient.setQueryData(["library", "reviewed"], {
     items: reviewed,
     total: 16,
@@ -125,7 +130,8 @@ it("pages ahead through Reviewed and New without advancing or losing a manual or
     return new Promise<Response>(() => {});
   });
   const { result } = library("reviewed");
-  act(() => result.current.actions.playTrack(1));
+  expect(result.current.actions.nextTrack?.track_id).toBe(2);
+  expect(result.current.continuation?.refill).toBeUndefined();
   act(() => result.current.reorderPlayback(15, 2));
   const scroll = () =>
     act(() => {
@@ -206,6 +212,33 @@ it.each(["reviewed", "downloads", "artist"] as const)(
     ).toHaveLength(1);
   },
 );
+
+it("waits for Reviewed before refilling a restored queue from New", async () => {
+  const reviewed = reviewedPage();
+  savePlaybackSession({ trackId: 2, time: 12, playing: true });
+  queryClient.setQueryData(["track", 2], reviewed[1]);
+  let respond!: (response: Response) => void;
+  const page = new Promise<Response>((resolve) => {
+    respond = resolve;
+  });
+  const fetch = vi.fn((url: string) =>
+    url.startsWith("/api/tracks/reviewed?")
+      ? page
+      : new Promise<Response>(() => {}),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const { result } = library("reviewed");
+  expect(result.current.playbackTrack?.track_id).toBe(2);
+  expect(result.current.continuation?.refill).toBeUndefined();
+
+  respond(Response.json({ items: reviewed, total: 65 }));
+  await waitFor(() => expect(result.current.playbackTracks).toHaveLength(15));
+  expect(result.current.actions.nextTrack?.track_id).toBe(3);
+  expect(result.current.continuation?.refill).toBeUndefined();
+  expect(fetch.mock.calls.some(([url]) => url.startsWith("/api/queue?"))).toBe(
+    false,
+  );
+});
 
 it("selects the first playable recommendation when the saved recording is gone", async () => {
   savePlaybackSession({ trackId: 99, time: 12, playing: true });

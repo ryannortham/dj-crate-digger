@@ -1,4 +1,12 @@
-import { arrayMove } from "@dnd-kit/sortable";
+import { usePlaybackQueue, type PlaybackSelection } from "./playback-queue";
+import {
+  hasNextPage,
+  initialQueueSize,
+  initialReviewedSize,
+  libraryQuery,
+  useLibraryPages,
+  type LibraryPage,
+} from "./library-pages";
 import { useTrackDetail } from "@/hooks/use-track-detail";
 import { MobilePanel } from "@/components/screen";
 import { LoadingTransition } from "@/components/loading-transition";
@@ -27,13 +35,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { useQuery, type InfiniteData } from "@tanstack/react-query";
+import type { InfiniteData } from "@tanstack/react-query";
+import { isPlayable, primaryProviderLink } from "./playback-tracks";
 import {
-  isPlayable,
-  isQueuedTrack,
   PlayerProviderLink,
   PlaybackControls,
-  primaryProviderLink,
   usePlayerLink,
 } from "./playback";
 import { DownloadShortcut } from "@/components/download-shortcut";
@@ -45,7 +51,6 @@ import type {
   Page,
   Person,
   PersonProfile,
-  Queue,
   Track,
   Verdict,
   View,
@@ -92,59 +97,6 @@ export async function saveReview(id: number, verdict: Verdict | "clear") {
     }
   }
 }
-function randomId() {
-  return (
-    crypto.randomUUID?.() ||
-    `${Date.now()}-${Math.random().toString(36).slice(2)}`
-  );
-}
-function sessionId() {
-  try {
-    const key = "crate-digger-presentation-session";
-    let value = sessionStorage.getItem(key);
-    if (!value) {
-      value = randomId();
-      sessionStorage.setItem(key, value);
-    }
-    return value;
-  } catch {
-    return randomId();
-  }
-}
-const presentationSession = sessionId();
-const initialQueueSize = 12;
-const initialReviewedSize = 15;
-const continuationLibrarySize = 25;
-const newScope = "queue::all";
-const refillBelow = 10;
-type LibraryPage = Queue & {
-  scanned: number;
-  exhausted: boolean;
-  hidden?: number[];
-  recheckOnReturn?: boolean;
-};
-function libraryQuery(view: View, search = "", genreId: number | null = null) {
-  const queryKey = search ? ["library", view, search] : ["library", view];
-  if (genreId != null) queryKey.push(`genre:${genreId}`);
-  return {
-    queryKey,
-    queryFn: () => {
-      const previous = queryClient.getQueryData<LibraryPage>(queryKey);
-      return readLibraryPage(
-        view,
-        0,
-        search,
-        genreId,
-        view === "queue" ? initialQueueSize : initialReviewedSize,
-        previous?.recheckOnReturn ? undefined : previous,
-      );
-    },
-  };
-}
-function hasLink(track: Track) {
-  return !!(track?.links ?? track?.facts?.links)?.length;
-}
-
 function useSelectedTrack(
   tracks: Track[],
   selection: Track | null,
@@ -163,214 +115,20 @@ function useSelectedTrack(
   return { selected, detail };
 }
 
-async function readLibraryPage(
-  view: View,
-  offset: number,
-  search = "",
-  genreId: number | null = null,
-  limit = continuationLibrarySize,
-  previous?: LibraryPage,
-): Promise<LibraryPage> {
-  const filter =
-    (search ? `&${search}` : "") +
-    (view === "queue" && genreId != null ? `&genre_id=${genreId}` : "");
-  const hidden: number[] = [];
-  const now = Date.now();
-  for (;;) {
-    const data = await api<Queue>(
-      view === "reviewed"
-        ? `/api/tracks/reviewed?limit=${limit}&offset=${offset}${filter}`
-        : `/api/queue?limit=${limit}&offset=${offset}${filter}`,
-      view === "queue"
-        ? { headers: { "X-Presentation-Session": presentationSession } }
-        : {},
-    );
-    // Only decide visibility on admission. A lookup finishing in this visit
-    // can update links and placeholders but must never remove a loaded row.
-    if (view === "queue" && previous && previous.order_key === data.order_key) {
-      // A background refetch (e.g. reconnecting) must also keep appended pages.
-      const fresh = new Map(data.items.map((track) => [track.track_id, track]));
-      return {
-        ...previous,
-        items: previous.items.map(
-          (track) => fresh.get(track.track_id) ?? track,
-        ),
-      };
-    }
-    const items =
-      view === "queue"
-        ? data.items.filter((track) => {
-            if (
-              track?.artwork_retry_at &&
-              Date.parse(track.artwork_retry_at) > now &&
-              !hasLink(track)
-            ) {
-              hidden.push(track.track_id);
-              return false;
-            }
-            return true;
-          })
-        : data.items;
-    // Offsets count the server's rows, including hidden recommendations.
-    const scanned = offset + data.items.length;
-    const exhausted = !data.items.length || scanned >= (data.total ?? scanned);
-    if (items.length || exhausted)
-      return { ...data, items, scanned, exhausted, hidden };
-    offset = scanned;
-    limit = continuationLibrarySize;
-  }
-}
-async function nextLibraryPage(
-  current: LibraryPage,
-  listView: View,
-  search: string,
-  genre: number | null,
-) {
-  const offset =
-    listView === "reviewed"
-      ? current.items.length
-      : current.order_key
-        ? current.scanned
-        : 0;
-  const rescanLimit = Math.min(
-    200,
-    current.items.length + continuationLibrarySize,
-  );
-  let data = await readLibraryPage(
-    listView,
-    offset,
-    search,
-    genre,
-    offset ? continuationLibrarySize : rescanLimit,
-  );
-  // A review or new dig can reorder the entire queue. Start from its new top
-  // so an unseen recommendation cannot move behind our cursor and be skipped.
-  if (listView === "queue" && offset && data.order_key !== current.order_key) {
-    data = await readLibraryPage(listView, 0, search, genre, rescanLimit);
-  }
-  const existing = new Set(current.items.map((track) => track.track_id));
-  const hidden = new Set(current.hidden);
-  const additions = new Map<number, Track>();
-  for (;;) {
-    for (const id of data.hidden ?? []) {
-      if (!existing.has(id)) hidden.add(id);
-    }
-    for (const track of data.items) {
-      hidden.delete(track.track_id);
-      if (!existing.has(track.track_id)) additions.set(track.track_id, track);
-    }
-    if (listView !== "queue" || data.exhausted || additions.size > 0) break;
-    const next = await readLibraryPage(listView, data.scanned, search, genre);
-    if (data.order_key && next.order_key !== data.order_key) {
-      // Publish the progress already made. The next scroll will reconcile the new order.
-      break;
-    }
-    data = next;
-  }
-  return { data: { ...data, hidden: [...hidden] }, additions };
-}
-type PlaybackSelection = {
-  track: Track;
-  tracks: Track[];
-  related: boolean;
-  includeReviewed?: boolean;
-  orderedScope?: string;
-  skipped?: Set<number>;
-  // Reviewed downloads and other source tracks keep their original eligibility.
-  backfill?: { scope: string; sourceIds: Set<number> };
-};
-
-function hasNextPage(page?: LibraryPage) {
-  return (
-    !!page && !page.exhausted && page.scanned < (page.total ?? page.scanned)
-  );
-}
-
-function needsRefill(tracks: Track[], selection: PlaybackSelection) {
-  const index = tracks.findIndex(
-    (t) => t.track_id === selection.track.track_id,
-  );
-  let remaining = 0;
-  for (let i = index + 1; i < tracks.length; i++) {
-    if (
-      isQueuedTrack(tracks[i], selection.includeReviewed) &&
-      ++remaining >= refillBelow
-    )
-      return false;
-  }
-  return true;
-}
-
-// A manual play order belongs to this playback session. Keep fresh metadata
-// and append later pages without changing the library's ranked rows.
-function inPlaybackOrder(ordered: Track[], tracks: Track[]) {
-  const fresh = new Map(tracks.map((track) => [track.track_id, track]));
-  const result = ordered.map((track) => {
-    const current = fresh.get(track.track_id);
-    fresh.delete(track.track_id);
-    return current ?? track;
-  });
-  return result.concat([...fresh.values()]);
-}
-
-function usePlaybackTracks(
+function resolvePlaybackTrack(
   selection: PlaybackSelection | null,
   tracks: Track[],
-  scope: string,
-  page?: LibraryPage,
+  detail?: Track,
 ) {
-  const listScope = tracks === page?.items ? scope : undefined;
-  const orderedScope = selection?.orderedScope;
-  const detached = !!orderedScope && orderedScope !== listScope;
-  const contextTracks = useMemo(() => {
-    if (!selection) return tracks;
-    if (selection.related || detached || selection.backfill)
-      return selection.tracks;
-    return orderedScope ? inPlaybackOrder(selection.tracks, tracks) : tracks;
-  }, [selection, tracks, orderedScope, detached]);
-  const lostPlaybackContext =
-    !!selection &&
-    !contextTracks.some((track) => track.track_id === selection.track.track_id);
-  const recommendations = useQuery({
-    ...libraryQuery("queue"),
-    enabled: lostPlaybackContext || !!selection?.backfill,
-    staleTime: 30_000,
-  });
-  const newTracks = recommendations.data?.items;
-  const playbackTracks = useMemo(() => {
-    if (!selection) return contextTracks;
-    let items = contextTracks;
-    if (lostPlaybackContext || selection.backfill) {
-      const source = lostPlaybackContext ? [selection.track] : contextTracks;
-      const seen = new Set(source.map((item) => item.track_id));
-      items = source.concat(
-        (newTracks ?? []).filter(
-          (item) => !seen.has(item.track_id) && isQueuedTrack(item),
-        ),
-      );
-    }
-    if (!selection.skipped && !selection.backfill) return items;
-    return items.filter(
-      (item) =>
-        !selection.skipped?.has(item.track_id) &&
-        (!selection.backfill ||
-          selection.backfill.sourceIds.has(item.track_id) ||
-          item.track_id === selection.track.track_id ||
-          isQueuedTrack(item)),
-    );
-  }, [contextTracks, lostPlaybackContext, newTracks, selection]);
-  const playingRelated =
-    lostPlaybackContext ||
-    detached ||
-    !!selection?.related ||
-    !!selection?.backfill;
-  return {
-    playbackTracks,
-    playingRelated,
-    playbackScope: playingRelated ? undefined : listScope,
-    recommendations,
-  };
+  if (!selection) return null;
+  const { track, related } = selection;
+  if (!related)
+    return tracks.find((item) => item.track_id === track.track_id) ?? track;
+  // An artist card can have a newer listening link than its cached detail.
+  const links = detail?.links ?? detail?.facts?.links;
+  return { ...track, ...detail, links: links?.length ? links : track.links };
 }
+
 export function useLibrary(view: View, detailTrack?: number | "playing") {
   const mobile = useMobile();
   const [savedPlayback] = useState(readPlaybackSession);
@@ -389,88 +147,43 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
   const [playbackSelection, setPlaybackSelection] =
     useState<PlaybackSelection | null>(() =>
       view === "people" && selection && !savedPlayback
-        ? { track: selection, tracks: [selection], related: false }
+        ? {
+            track: selection,
+            tracks: [selection],
+            related: false,
+            includeReviewed: false,
+          }
         : null,
     );
   const [pending, setPending] = useState(new Set<number>());
   const [uncertain, setUncertain] = useState(new Set<number>());
-  const [append, setAppend] = useState({
-    scope: "",
-    loading: false,
-    error: "",
-  });
   const locks = useRef(new Set<number>());
-  const fetching = useRef(new Set<string>());
   const listening = view === "queue" || view === "reviewed";
   const lastView = useRef<"queue" | "reviewed">("queue");
   if (listening) lastView.current = view;
   const listView = lastView.current;
+  const includeReviewed = listView === "reviewed";
   const workflow = useTrackFilterWorkflow(listView);
   const { filters, setFilters } = workflow;
   const genre = null;
   const search = trackFilterParams(workflow.appliedFilters);
-  const scope = `${listView}:${search}:${genre ?? "all"}`;
-  const query = useQuery({
-    ...libraryQuery(listView, search, genre),
-    enabled: listening,
-    staleTime: (query) => (query.state.data?.recheckOnReturn ? 0 : 30_000),
-    select: (page) => (page.recheckOnReturn ? undefined : page),
-  });
-  useEffect(() => {
-    if (view !== "queue") return;
-    const { queryKey } = libraryQuery(view, search, genre);
-    return () => {
-      // Keep the player's queue available, but don't flash unresolved rows on return.
-      const page = queryClient.getQueryData<LibraryPage>(queryKey);
-      if (page?.hidden?.length || page?.items.some((track) => !hasLink(track)))
-        queryClient.setQueryData(queryKey, { ...page, recheckOnReturn: true });
-    };
-  }, [view, search, genre]);
+  const pages = useLibraryPages(listView, search, genre, listening);
+  const { scope, query, append, loadMore } = pages;
   const tracks =
     !listening && history.length ? history : (query.data?.items ?? []);
-  const { playbackTracks, playingRelated, playbackScope, recommendations } =
-    usePlaybackTracks(playbackSelection, tracks, scope, query.data);
-  function reorderPlayback(fromId: number, toId: number) {
-    if (!playbackSelection) return;
-    const index = (id: number) =>
-      playbackTracks.findIndex((item) => item.track_id === id);
-    const current = index(playbackSelection.track.track_id);
-    const from = index(fromId);
-    const to = index(toId);
-    if (current < 0 || from <= current || to <= current || from === to) return;
-    const orderedScope = playbackSelection.orderedScope ?? playbackScope;
-    setPlaybackSelection({
-      ...playbackSelection,
-      tracks: arrayMove(playbackTracks, from, to),
-      orderedScope,
-      related: !orderedScope,
-    });
-  }
-  function playFromQueue(track: Track) {
-    if (!playbackSelection) return;
-    const index = (id: number) =>
-      playbackTracks.findIndex((item) => item.track_id === id);
-    const from = index(playbackSelection.track.track_id);
-    const to = index(track.track_id);
-    if (to < from || to < 0) return;
-    const skipped = new Set(playbackSelection.skipped);
-    for (const item of playbackTracks.slice(from + 1, to))
-      skipped.add(item.track_id);
-    const orderedScope = playbackSelection.orderedScope ?? playbackScope;
-    if (!pinned && !playingRelated) {
+  const playbackQueue = usePlaybackQueue({
+    selection: playbackSelection,
+    setSelection: setPlaybackSelection,
+    tracks,
+    pages,
+    followTrack(track) {
+      if (pinned) return;
       setSelection({ track, pinned: false });
       if (listening)
         saveLibraryLocation(listView, { selected: track, sections: undefined });
-    }
-    setPlaybackSelection({
-      ...playbackSelection,
-      track,
-      tracks: playbackTracks,
-      skipped,
-      orderedScope,
-      related: !orderedScope,
-    });
-  }
+    },
+  });
+  const { playbackTracks } = playbackQueue;
   useEffect(() => {
     if (view === "queue" && genre == null && query.data && !query.isFetching)
       void requestArtwork(query.data.items);
@@ -513,30 +226,26 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
   }, [listening, listView, search]);
   useEffect(() => {
     if (savedPlayback && restoredTrack.isPending) return;
-    const restored = restoredTrack.data;
-    if (restored && !playbackSelection) {
-      if (!selection) setSelection({ track: restored, pinned: false });
-      setPlaybackSelection({
-        track: { ...restored, links: restored.links ?? restored.facts?.links },
-        tracks: [restored],
-        related: false,
-      });
-      return;
-    }
-    const first = query.data?.items[0];
-    if (!first) return;
+    const restored = !playbackSelection && restoredTrack.data;
+    const items = restored ? [restored] : query.data?.items;
+    if (!items?.length) return;
+    const first = items[0];
     if (!selection) setSelection({ track: first, pinned: false });
     if (!playbackSelection)
       setPlaybackSelection({
-        track: first,
-        tracks: query.data!.items,
+        track: restored
+          ? { ...restored, links: restored.links ?? restored.facts?.links }
+          : first,
+        tracks: items,
         related: false,
+        includeReviewed,
       });
   }, [
     selection,
     playbackSelection,
     query.data,
     savedPlayback,
+    includeReviewed,
     restoredTrack.isPending,
     restoredTrack.data,
   ]);
@@ -569,8 +278,8 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
       skipped: source === "transport" ? playbackSelection?.skipped : undefined,
       related: false,
       includeReviewed: listening
-        ? view === "reviewed"
-        : playbackSelection?.includeReviewed,
+        ? includeReviewed
+        : (playbackSelection?.includeReviewed ?? false),
     });
   };
   const prefetch = useCallback(
@@ -580,48 +289,15 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
     },
     [view],
   );
-  const appendPage = useCallback(
-    async (
-      scope: string,
-      listView: "queue" | "reviewed",
-      search: string,
-      genre: number | null,
-    ) => {
-      const { queryKey } = libraryQuery(listView, search, genre);
-      if (fetching.current.has(scope)) return;
-      const current = queryClient.getQueryData<LibraryPage>(queryKey);
-      if (!current || !hasNextPage(current)) return;
-      fetching.current.add(scope);
-      setAppend({ scope, loading: true, error: "" });
-      try {
-        const { data, additions } = await nextLibraryPage(
-          current,
-          listView,
-          search,
-          genre,
-        );
-        queryClient.setQueryData<LibraryPage>(queryKey, (latest) => ({
-          ...data,
-          items: [...(latest?.items ?? current.items), ...additions.values()],
-        }));
-        setAppend({ scope, loading: false, error: "" });
-      } catch (error) {
-        setAppend({ scope, loading: false, error: (error as Error).message });
-      } finally {
-        fetching.current.delete(scope);
-      }
-    },
-    [],
-  );
   const load = useCallback(
     async (more = false) => {
-      if (more) return appendPage(scope, listView, search, genre);
+      if (more) return loadMore();
       if (!listening) return;
       const { queryKey } = libraryQuery(listView, search, genre);
       setUncertain(new Set());
       await queryClient.resetQueries({ queryKey, exact: true });
     },
-    [listening, listView, scope, search, genre, appendPage],
+    [listening, listView, search, genre, loadMore],
   );
   const review = useCallback(
     async (track: Track, choice: Verdict | "clear") => {
@@ -750,92 +426,6 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
     },
     [uncertain, listening],
   );
-  function queueContinuation() {
-    if (!playbackSelection) return;
-    const backfill = playbackSelection.backfill;
-    const origin = backfill?.scope ?? playbackScope ?? newScope;
-    // Exhaust the original list first. A queue opened from another screen
-    // continues from the top of unfiltered Listen → New.
-    const originalList =
-      playbackScope && (playbackScope === newScope || hasNextPage(query.data));
-    if (!backfill && !originalList) {
-      // Keep the same cursor if the last source page arrives after audio ends.
-      const start = () =>
-        setPlaybackSelection((current) =>
-          current !== playbackSelection
-            ? current
-            : {
-                ...current,
-                tracks: playbackTracks,
-                backfill: {
-                  scope: origin,
-                  sourceIds: new Set(
-                    playbackTracks.map((track) => track.track_id),
-                  ),
-                },
-              },
-        );
-      return {
-        scope: origin,
-        more: true,
-        loading: false,
-        failed: false,
-        loadMore: start,
-      };
-    }
-    const source = backfill ? recommendations : query;
-    const pageScope = backfill ? newScope : origin;
-    const loading =
-      source.isFetching || (append.scope === pageScope && append.loading);
-    const failed =
-      source.isError || (append.scope === pageScope && !!append.error);
-    return {
-      scope: origin,
-      more: !failed && (loading || hasNextPage(source.data)),
-      loading,
-      failed,
-      loadMore: () => {
-        if (source.isError) return source.refetch();
-        return backfill ? appendPage(newScope, "queue", "", null) : load(true);
-      },
-    };
-  }
-  function playbackState() {
-    const page = queueContinuation();
-    // Scrolling can request any remaining page. Unattended playback only
-    // needs to fetch when there are fewer than ten playable tracks ahead.
-    const refill =
-      page?.more &&
-      !page.loading &&
-      playbackSelection &&
-      needsRefill(playbackTracks, playbackSelection)
-        ? page.loadMore
-        : undefined;
-    const detailLinks =
-      playbackDetail.data?.links ?? playbackDetail.data?.facts?.links;
-    return {
-      playbackTrack: playbackSelection?.related
-        ? {
-            ...playbackSelection.track,
-            ...playbackDetail.data,
-            // An artist card can have a newer listening link than its cached detail.
-            links: detailLinks?.length
-              ? detailLinks
-              : playbackSelection.track.links,
-          }
-        : (tracks.find(
-            (track) => track.track_id === playbackSelection?.track.track_id,
-          ) ??
-          playbackSelection?.track ??
-          null),
-      playbackTracks,
-      reorderPlayback,
-      playFromQueue,
-      continuation: page && { ...page, refill },
-      playbackScope,
-      playbackIncludesReviewed: playbackSelection?.includeReviewed ?? false,
-    };
-  }
   function listState() {
     const page = query.data;
     return {
@@ -901,9 +491,13 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
     tracks,
     selected,
     detail,
-    ...playbackState(),
+    playbackTrack: resolvePlaybackTrack(
+      playbackSelection,
+      tracks,
+      playbackDetail.data,
+    ),
+    ...playbackQueue,
     playbackDetail,
-    playingRelated,
     ...listState(),
     load,
     prefetch,
@@ -942,7 +536,7 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
         orderedScope,
         related: !orderedScope,
         includeReviewed:
-          items === playbackTracks && playbackSelection?.includeReviewed,
+          items === playbackTracks && !!playbackSelection?.includeReviewed,
       });
     },
   };

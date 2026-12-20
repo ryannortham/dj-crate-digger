@@ -13,11 +13,8 @@ import { queryClient } from "@/lib/api";
 import type { Track } from "@/lib/types";
 import { TrackList, useLibrary } from "./library";
 import { applyArtwork } from "./artwork-loader";
-import {
-  adjacentPlayableTrack,
-  isQueuedTrack,
-  usePlaybackActions,
-} from "./playback";
+import { adjacentPlayableTrack, isQueuedTrack } from "./playback-tracks";
+import { usePlaybackActions } from "./playback";
 
 afterEach(() => {
   cleanup();
