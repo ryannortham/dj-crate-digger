@@ -1,5 +1,5 @@
 .dig-selector {
-  --deck-choice-width: 6rem;
+  --deck-choice-width: clamp(5rem, 25vw, 6rem);
 }
 .setting-choices.deck-choice {
   width: fit-content;
@@ -16,9 +16,22 @@
   border: 3px solid transparent;
   background-clip: padding-box;
   border-radius: var(--radius-lg);
-}
-.deck-choice .setting-choice[data-state="checked"] {
-  color: var(--primary);
+  gap: 6px;
+  font-size: var(--item-subtitle);
+  color: var(--foreground);
+  span {
+    min-width: 2.25rem;
+    text-align: start;
+  }
+  svg {
+    width: 18px;
+    height: 18px;
+  }
+  &[data-state="checked"],
+  &:active {
+    background-color: var(--secondary);
+    color: var(--primary);
+  }
 }
 .deck-choice[aria-busy="true"] {
   cursor: wait;
@@ -30,32 +43,22 @@
     margin-right: 0;
   }
 }
-@media (width < 600px) {
+/* Leave room for a genre and its overflow button on the narrowest phones. */
+@media (width < 360px) {
   .dig-selector {
-    --deck-choice-width: var(--touch-target);
-  }
-  .deck-choice .setting-choice span {
-    display: none;
-  }
-}
-@media (min-width: 600px) {
-  /* Use the same icon, label and selection treatment as Now Playing. */
-  .setting-choices.deck-choice .setting-choice {
-    gap: 6px;
-    font-size: var(--item-subtitle);
-    color: var(--foreground);
-    span {
-      min-width: 2.25rem;
-      text-align: start;
+    .portrait-card-row {
+      grid-template-columns: min(30vw, 104px) minmax(0, 1fr);
     }
-    svg {
-      width: 18px;
-      height: 18px;
+    .person-genre-overflow {
+      margin-inline-end: calc(-1 * var(--portrait-button-inset));
     }
-    &[data-state="checked"],
-    &:active {
-      background-color: var(--secondary);
-      color: var(--primary);
+    .deck-choice .setting-choice,
+    .profile-genre-tags {
+      gap: 4px;
+    }
+    [data-genre-tag] {
+      padding-inline: 4px;
+      font-size: 12px;
     }
   }
 }

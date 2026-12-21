@@ -211,12 +211,10 @@ def _check_phone_deck_layout(page, genres):
     passed = group.get_by_role("radio", name="Pass on Selector 2")
     expect(passed.locator(".lucide-hand")).to_be_visible()
     expect(passed).not_to_be_checked()
-    expect(toggle.get_by_text("Dig", exact=True)).to_be_hidden()
-    expect(passed.get_by_text("Pass", exact=True)).to_be_hidden()
     for width in (390, 320, 430):
         resize_and_settle(page, width, 844)
         expect(start).to_be_in_viewport(ratio=1)
-        expect(toggle).to_be_in_viewport(ratio=1)
+        _assert_labelled_deck_choice(row)
         portrait = row.locator(".portrait").bounding_box()
         card = row.bounding_box()
         name = row.locator(".dig-person-name").bounding_box()
@@ -250,8 +248,6 @@ def _check_phone_deck_layout(page, genres):
         assert bounds["x"] >= 10 and bounds["x"] + bounds["width"] <= width - 10
         page.keyboard.press("Escape")
         expect(popover).to_be_hidden()
-        for choice in (toggle, passed):
-            assert min(choice.bounding_box()[side] for side in ("width", "height")) >= 44
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -263,7 +259,7 @@ def _assert_labelled_deck_choice(card):
         expect(choice.locator("svg")).to_be_visible()
         expect(choice).to_be_in_viewport(ratio=1)
     dig, passed = [choice.bounding_box() for choice in choices.all()]
-    assert dig["height"] >= 44 and passed["height"] >= 44
+    assert min(box[side] for box in (dig, passed) for side in ("width", "height")) >= 44
     assert dig["x"] == passed["x"] and dig["y"] + dig["height"] <= passed["y"]
 
 
