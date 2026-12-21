@@ -648,6 +648,8 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page):
     cards = app_page.locator(".people-grid[aria-label=Artists] .person-row")
     expect(cards).to_have_count(6)
     check_artist_card_layout(app_page, cards, 2700)
+    # Leave the genre tooltip before resizing. A card under the pointer prefetches its profile.
+    app_page.mouse.move(0, 0)
     resize_and_settle(app_page, 390, 620)
     check_artist_card_layout(app_page, cards, 390)
     for width, height in ((320, 568), (430, 932), (844, 390), (390, 620)):
