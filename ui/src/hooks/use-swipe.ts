@@ -16,6 +16,12 @@ function axisFor(x: number, y: number): Axis | undefined {
   if (Math.abs(y) > Math.abs(x) * 1.25) return "vertical";
 }
 
+// A diagonal drag is no longer a tap, but hasn't picked a direction yet.
+export function touchIntent(dx: number, dy: number) {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return "tap";
+  return axisFor(dx, dy);
+}
+
 function direction(axis: Axis, distance: number): Direction {
   if (axis === "horizontal") return distance < 0 ? "left" : "right";
   return distance < 0 ? "up" : "down";
@@ -94,8 +100,9 @@ export function useSwipe(
         const dy = move.touches[0].clientY - y;
         if (axis !== "horizontal") pull?.move(sign * dy, move.timeStamp);
         if (!axis) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
-          axis = axisFor(dx, dy);
+          const intent = touchIntent(dx, dy);
+          if (intent === "tap") return;
+          axis = intent;
           // Keep an ambiguous start alive until the finger picks an axis.
           if (!axis && pull) {
             move.preventDefault();

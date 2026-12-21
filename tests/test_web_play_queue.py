@@ -518,16 +518,40 @@ def check_player_gestures(page, player, details):
     )
     check_slide(1, -1, opacity)
     player.evaluate("el => el.style.removeProperty('--motion-content')")
-    player.get_by_role("button", name="Pause", exact=True).tap()
-    pull_player(page, (210, 300), (210, 145), cancel=True)
+    # A pull can start anywhere on the seek rail, with some sideways drift.
+    rail = player.locator(".playback-slider")
+    bar = rail.bounding_box()
+    x, y = bar["x"] + bar["width"] * 0.75, bar["y"] + bar["height"] / 2
+    audio = page.locator("audio")
+    page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    before = audio.evaluate("""el => {
+        el.addEventListener('seeking', () => window.jumped = true, {once:true});
+        return el.currentTime;
+    }""")
+    swipe(page, (x, y), (x - 30, y - 30))
+    pull_player(page, (x, y), (x - 25, y - 155), cancel=True)
     expect(player).to_be_visible()
-    pull_player(page, (210, 300), (210, 220))
+    pull_player(page, (x, y), (x + 12, y - 80))
     expect(details.locator("#detail-heading h2")).to_have_text("Discovery 1")
-    # Pull from the identity, leaving the seek bar to handle scrubbing.
+    assert audio.evaluate(
+        "(el, t) => !el.paused && !el.seeking && !window.jumped && el.currentTime > t", before
+    )
     pull_player(page, (130, 92), (130, 172))
     expect(player).to_be_visible()
     page.evaluate("document.documentElement.style.removeProperty('--motion-player')")
     page.emulate_media(reduced_motion="reduce")
+    player.get_by_role("button", name="Pause", exact=True).tap()
+    page.touchscreen.tap(x, y)
+    assert abs(audio.evaluate("el => el.currentTime / el.duration") - 0.75) < 0.01
+    tapped = audio.evaluate("el => el.currentTime")
+
+    def held_scrub():
+        expect(audio).to_have_js_property("currentTime", tapped)
+        assert rail.evaluate("el => parseFloat(el.style.getPropertyValue('--seek-position')) < 0.7")
+
+    # Starting on the thumb, keep scrubbing even when the finger drifts up.
+    swipe(page, (x, y), (x - bar["width"] / 2, y - 150), via=(x - 40, y), on_move=held_scrub)
+    assert abs(audio.evaluate("el => el.currentTime / el.duration") - 0.25) < 0.01
     # Scrolling and the existing header dismissal use the same navigation history.
     sleeve.hover()
     page.mouse.wheel(0, 100)

@@ -75,12 +75,15 @@ export function usePlayerGestures(
   useEffect(() => () => scroll.current?.abort(), [trackId]);
   const onTouchStart = useSwipe((view, target, event) => {
     scroll.current?.abort();
+    const seek =
+      !details && target.closest(".playback-progress .playback-slider");
     if (
       !trackId ||
-      target.closest("input, textarea, [role=slider], .playback-slider")
+      (!seek &&
+        target.closest("input, textarea, [role=slider], .playback-slider"))
     )
       return;
-    const horizontal = !details && !target.closest("a, button");
+    const horizontal = !details && !seek && !target.closest("a, button");
     const handle = target.closest(".inspector-bar, .detail-dock");
     if (details && vertical && !handle) {
       scroll.current = scrollToPlayer(view, event, beginPull, vertical);

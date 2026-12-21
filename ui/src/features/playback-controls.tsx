@@ -4,10 +4,60 @@ import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Transport } from "@/components/transport";
 import { useTrackSteps } from "@/hooks/use-track-steps";
+import { touchIntent } from "@/hooks/use-swipe";
 import type { PlaybackState } from "./playback";
 
 const stamp = (value: number) =>
   `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
+
+// Follow the same touch samples and direction lock as the player's pull.
+// Pointer events arrive earlier, before we know whether this is a seek.
+function startTouchSeek(
+  event: React.TouchEvent<HTMLElement>,
+  max: number,
+  step: number,
+  preview: (time: number | null) => void,
+  seek: (time: number) => void,
+) {
+  const rail = event.currentTarget;
+  const start = event.touches[0];
+  const thumb =
+    event.target instanceof Element && event.target.closest('[role="slider"]');
+  const { left, width } = rail.getBoundingClientRect();
+  const controller = new AbortController();
+  const { signal } = controller;
+  const cancel = () => controller.abort();
+  signal.addEventListener("abort", () => preview(null));
+  window.addEventListener("blur", cancel, { signal });
+  window.addEventListener("touchstart", cancel, { capture: true, signal });
+  rail.addEventListener("touchcancel", cancel, { signal });
+
+  let intent: ReturnType<typeof touchIntent> = "tap";
+  function update(move: TouchEvent) {
+    const end = move.type === "touchend";
+    const touch = end ? move.changedTouches[0] : move.touches[0];
+    if (touch.identifier !== start.identifier) return cancel();
+    if (intent !== "horizontal") {
+      const next = touchIntent(
+        touch.clientX - start.clientX,
+        touch.clientY - start.clientY,
+      );
+      if (next === "vertical") return cancel();
+      // Returning to the starting point cannot turn a diagonal drag into a tap.
+      if (next !== "tap") intent = next;
+    }
+    if (intent === "horizontal" || (end && intent === "tap" && !thumb)) {
+      const time = ((touch.clientX - left) / width) * max;
+      const value = Math.max(0, Math.min(max, Math.round(time / step) * step));
+      if (!end) return preview(value);
+      seek(value);
+    }
+    if (end) cancel();
+  }
+  rail.addEventListener("touchmove", update, { signal });
+  rail.addEventListener("touchend", update, { signal });
+  return controller;
+}
 
 function PlaybackSlider({
   trackId,
@@ -34,6 +84,9 @@ function PlaybackSlider({
   const position = drag ?? value;
   const [preview, setPreview] = useState<number | null>(null);
   const capture = useRef<{ target: Element; pointerId: number } | null>(null);
+  const touch = useRef<AbortController | undefined>(undefined);
+  const phoneSeek = (rail: HTMLElement) =>
+    commitOnRelease && rail.closest(".mobile-now-playing .player-sheet");
   // Keep the rail mounted between tracks, but never commit an old scrub
   // against the new recording if the listener releases after a skip.
   useLayoutEffect(() => {
@@ -43,7 +96,8 @@ function PlaybackSlider({
     capture.current = null;
     setDrag(null);
     setPreview(null);
-  }, [trackId]);
+    return () => touch.current?.abort();
+  }, [trackId, disabled]);
   return (
     <div className="playback-seek">
       <Slider
@@ -61,9 +115,35 @@ function PlaybackSlider({
             "--seek-position": Math.min(1, position / max),
           } as React.CSSProperties
         }
+        onTouchStart={(event) => {
+          if (
+            disabled ||
+            event.touches.length !== 1 ||
+            !phoneSeek(event.currentTarget)
+          )
+            return;
+          touch.current = startTouchSeek(
+            event,
+            max,
+            step,
+            setDrag,
+            onValueChange,
+          );
+        }}
         onPointerDown={(event) => {
           if (disabled) return event.preventDefault();
           const { target, pointerId } = event;
+          if (event.pointerType === "touch" && phoneSeek(event.currentTarget)) {
+            // Radix otherwise starts a scrub immediately on contact and
+            // continues it through the browser's implicit pointer capture.
+            event.preventDefault();
+            if (
+              target instanceof Element &&
+              target.hasPointerCapture(pointerId)
+            )
+              target.releasePointerCapture(pointerId);
+            return;
+          }
           if (target instanceof Element)
             capture.current = { target, pointerId };
         }}
