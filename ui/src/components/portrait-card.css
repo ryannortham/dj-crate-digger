@@ -52,8 +52,8 @@
 }
 .portrait-card-identity .portrait-card-name {
   width: 100%;
-  /* Match the badge's 3px interior inset and the larger name's 1px deeper baseline. */
-  padding: var(--item-inset) 0 calc(var(--item-inset) + 4px) var(--item-inset);
+  /* Align the artist name with the genre label's baseline. */
+  padding: var(--item-inset) 0 calc(var(--item-inset) + 6px) var(--item-inset);
   color: white;
   font-size: var(--item-subtitle);
   font-weight: 600;
@@ -126,7 +126,7 @@
 .portrait-card-details .profile-genre-tags {
   flex-wrap: nowrap;
   align-items: flex-end;
-  gap: 4px;
+  gap: var(--item-inset);
 }
 .portrait-card-details .profile-genre-tags button {
   align-items: flex-end;

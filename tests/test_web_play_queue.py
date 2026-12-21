@@ -673,7 +673,7 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(player.get_by_role("button", name="Close", exact=True)).to_have_count(0)
     swipe(page, (195, 30), (195, 130))
     current = page.locator(".track-select[data-current]")
-    expect(current.locator(".track-meter")).to_be_visible()
+    expect(page.locator(".cover-card").filter(has=current).locator(".track-meter")).to_be_visible()
     position = page.locator("audio").evaluate("el => el.currentTime")
     current.tap()
     expect(player.locator("#playing strong")).to_have_text("Discovery 3")

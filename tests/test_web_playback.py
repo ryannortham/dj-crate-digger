@@ -733,12 +733,20 @@ def check_mobile_playback_icons(page):
     page.emulate_media(reduced_motion="reduce")
     page.go_back()
     check_icon(mini, "pause")
-    expect(row.locator(".track-meter")).to_be_visible()
+    card = page.locator("#tracks .cover-card").first
+    meter = card.locator(".track-meter")
+    expect(meter).to_be_visible()
+    assert meter.bounding_box() == card.locator(".row-cover").bounding_box()
+    assert card.evaluate("""card => {
+        const cover = card.querySelector('.row-cover').getBoundingClientRect();
+        const title = card.querySelector('.track-title').getBoundingClientRect();
+        return title.left - cover.right === 12;
+    }""")
     expect(row).to_have_attribute("data-playing", "true")
     mini.click()
     check_icon(mini, "play")
     expect(row).to_have_attribute("data-playing", "false")
-    expect(row.locator(".track-meter")).to_be_visible()
+    expect(meter).to_be_visible()
     assert mini.bounding_box() == anchor
 
 

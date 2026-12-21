@@ -281,6 +281,8 @@ def test_related_tracks_use_song_cards_and_the_shared_player(web_browser):
     expect(page.locator(".audio-player")).not_to_contain_text("No listening link yet")
     page.evaluate("androidBack()")
     expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
+    expect(card.locator(".track-meter")).to_be_visible()
+    assert card.locator(".track-meter").bounding_box() == card.locator(".row-cover").bounding_box()
     card.evaluate("node => window.relatedCard = node")
     page.locator(".mobile-mini").get_by_role("button", name="Pause", exact=True).click()
     page.wait_for_function("document.querySelector('audio').paused")

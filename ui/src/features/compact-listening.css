@@ -38,7 +38,6 @@
     width: var(--touch-target);
     height: var(--touch-target);
     color: var(--muted-foreground);
-    margin-inline-end: -4px;
     padding: 0;
     &:is(button)::before {
       content: "";
@@ -56,15 +55,19 @@
     background: var(--muted);
   }
   .track-meter {
-    flex: none;
+    position: absolute;
+    inset: 0;
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 2px;
-    height: 16px;
-    color: var(--primary);
+    border-radius: inherit;
+    color: white;
+    background: rgb(0 0 0 / 52%);
+    pointer-events: none;
     i {
       width: 2px;
-      height: 100%;
+      height: 18px;
       border-radius: 2px;
       background: currentColor;
       transform: scaleY(0.45);
@@ -82,7 +85,7 @@
     }
   }
   @media (prefers-reduced-motion: no-preference) {
-    [data-playing="true"] .track-meter i {
+    .track-meter[data-playing="true"] i {
       animation-name: meter-pulse;
       animation-duration: calc(2 * var(--motion-player));
       animation-iteration-count: infinite;
@@ -368,6 +371,9 @@
     font-size: var(--section-title);
     letter-spacing: -0.025em;
   }
+  [data-player-page="queue"] .play-queue-scroll [data-mobile-panel="list"] {
+    padding-inline: var(--item-inset);
+  }
   [data-player-page="queue"] .play-queue-track {
     padding-block: var(--item-inset);
     border-radius: 0;
@@ -378,6 +384,9 @@
   }
   [data-player-page="queue"] .play-queue-track .track-title strong {
     font-size: var(--item-title);
+  }
+  [data-player-page="queue"] .play-queue-track[aria-current] strong {
+    color: var(--foreground);
   }
   [data-player-page="queue"] .play-queue-cover {
     border-radius: var(--radius-md);
@@ -393,8 +402,19 @@
     gap: 0;
   }
 
+  :is(.detail-summary, .profile-song-metadata, #genre-picker)
+    [data-genre-tag]
+    [data-slot="badge-label"] {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  #genre-picker button:has([data-genre-tag]) {
+    padding-block: var(--item-inset);
+  }
   #sheet-detail .genre-action {
-    height: var(--touch-target);
+    height: auto;
+    min-height: var(--touch-target);
     max-width: 100%;
     padding: 0;
     background: transparent;
@@ -746,16 +766,17 @@
     color: var(--muted-foreground);
   }
   .downloads-view .download-status {
-    justify-content: end;
-    max-width: 6.5rem;
+    width: 100%;
+    justify-content: space-between;
     white-space: normal;
-    text-align: right;
+    text-align: left;
     font-size: var(--item-subtitle);
     min-height: var(--touch-target);
     height: auto;
     line-height: 1.25;
     gap: var(--item-inset);
-    padding-inline: 0;
+    padding-inline: calc(var(--cover-size) + var(--item-gap))
+      calc((var(--touch-target) - 1rem) / 2);
     color: var(--muted-foreground);
   }
   .downloads-view .download-status[data-attention="true"] {
@@ -779,43 +800,51 @@
     align-items: center;
   }
   .download-details {
-    margin-top: var(--item-inset);
-    padding: var(--item-gap) 4px 0;
+    padding-top: var(--item-inset);
     overflow-wrap: anywhere;
   }
 }
 /* Artist and dig rows use the same card within an inset list. */
 @media (max-width: 850px),
   (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
-  .phone-song {
+  /* Keep the list inset equal on the sides and below the final card. */
+  .track-list-panel > [data-slot="accordion-content"] {
+    margin-inline: calc(var(--item-inset) - var(--item-gap));
+  }
+  .track-list-panel :is(.dig-recommendations, .related-track-cards) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--item-inset);
+  }
+  .phone-song {
     min-width: 0;
-    padding: var(--item-inset) 0;
-  }
-  .phone-track-dates {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px var(--item-gap);
-    margin-left: calc(var(--touch-target) + var(--item-gap));
-    color: var(--muted-foreground);
-    font-size: 12px;
-  }
-  .phone-song .row-details {
-    margin-inline-end: 0;
   }
   .phone-song .cover-card {
     --cover-size: var(--touch-target);
-    padding: 0;
+    row-gap: var(--item-inset);
+  }
+  .phone-song .cover-card,
+  .track-list-panel .related-track {
+    padding: var(--item-inset);
+    border-radius: var(--radius-md);
+  }
+  .related-track .row-cover,
+  .related-track .profile-playback-artwork,
+  .phone-song .cover-card-artwork,
+  .phone-song .row-details {
+    align-self: start;
+  }
+  .related-track .profile-playback-artwork {
+    position: relative;
   }
   .related-track .profile-playback-overlay {
     display: none;
   }
-  .cover-card:has(button[data-current="true"]) {
+  :is(.cover-card, .related-track):has(button[data-current="true"]) {
     background: var(--card-selected);
   }
-  :is(.cover-card, .phone-song):has([data-current="true"]) .track-title strong {
-    color: var(--primary);
+  :is(.cover-card, .related-track, .play-queue-track) .track-title strong {
+    text-wrap: balance;
   }
 
   .mobile-body .nav-button {
@@ -942,6 +971,7 @@
   }
   .dock-identity h2 {
     font-size: var(--item-title);
+    text-wrap: balance;
     font-weight: 700;
     line-height: 1.25;
     overflow-wrap: anywhere;
@@ -1011,7 +1041,7 @@
   @container (max-width: 370px) {
     .dock-row {
       --cover-size: 48px;
-      column-gap: 8px;
+      column-gap: var(--item-inset);
     }
     .dock-identity h2 {
       font-size: 15px;
@@ -1023,7 +1053,6 @@
   @container (max-width: 320px) {
     .dock-row {
       --cover-size: 44px;
-      column-gap: 5px;
     }
     .dock-identity p {
       -webkit-line-clamp: 1;

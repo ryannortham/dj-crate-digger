@@ -39,6 +39,14 @@
   .dig-search[data-state="open"] > button {
     display: none;
   }
+  .dig-page-header .page-heading:has(> button) {
+    margin-inline-start: calc(-1 * var(--item-inset));
+    gap: 0;
+  }
+  .dig-page-header .page-heading > button {
+    width: var(--touch-target);
+    height: var(--touch-target);
+  }
   @media (max-width: 359px) {
     .workspace-header > .dig-page-header:has(.dig-search) {
       column-gap: 0;
@@ -356,23 +364,39 @@
   }
   .person-profile .profile-rows {
     padding: 0;
-    gap: 0;
+    gap: var(--item-inset);
   }
-  .profile-rows .phone-track-dates.profile-track-facts {
-    gap: 2px var(--item-inset);
+  .profile-rows .cover-card-copy:not(:has(+ .cover-card-action)),
+  .profile-rows .cover-card .cover-card-footer {
+    grid-column: 2 / -1;
+  }
+  .profile-rows .cover-card .cover-card-footer {
+    /* Keep the playback button's stretched hit area above the facts. */
+    position: static;
+  }
+  .profile-track-facts {
+    display: grid;
+    gap: var(--item-inset);
+    color: var(--muted-foreground);
     font-size: var(--caption);
+    line-height: 1.4;
   }
-  .profile-song-metadata {
+  .profile-song-metadata,
+  .profile-mix,
+  .profile-track-activity {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 4px var(--item-inset);
-    flex-basis: 100%;
+    flex-wrap: wrap;
+    gap: var(--item-inset) var(--item-gap);
   }
-  .profile-song-metadata .profile-genre-tags li {
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .profile-song-metadata .profile-genre-tags {
+    min-width: 0;
+  }
+  .profile-mix {
+    font-variant-numeric: tabular-nums;
+  }
+  .profile-track-activity {
+    gap: 2px var(--item-gap);
   }
   .mobile-body .dig-membership-toggle[aria-pressed="false"] {
     background-color: var(--button);

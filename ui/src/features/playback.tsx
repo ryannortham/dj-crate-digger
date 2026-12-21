@@ -37,7 +37,7 @@ import { PlayerTrackTransition } from "@/components/track-transition";
 import { TrackSteps } from "@/hooks/use-track-steps";
 import { ReviewActions, type LibraryState } from "./library";
 import { ProviderIcon } from "@/components/provider-icon";
-import { PlaybackIcon } from "@/components/transport";
+import { PlaybackIcon, TrackMeter } from "@/components/transport";
 import { MiniPlayer } from "@/components/mini-player";
 import { Cover } from "@/components/artwork";
 import { PlayerPaletteProvider } from "./player-colours";
@@ -795,6 +795,7 @@ export function TrackPlaybackButton({
         <span className="profile-playback-artwork">
           <Cover track={track} className="row-cover" />
           <span className="profile-playback-overlay">{icon}</span>
+          {showCurrent && <TrackMeter playing={playing} />}
         </span>
       ) : (
         <>

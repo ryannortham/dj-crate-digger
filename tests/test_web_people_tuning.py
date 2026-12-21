@@ -1527,7 +1527,8 @@ def test_artist_collection_lookup_updates_covers_and_plays_in_shared_player(app_
     expect(cards.nth(2).locator(".row-cover")).to_have_attribute("data-artwork", "missing")
     expect(cards.nth(2).get_by_role("button", name=re.compile("^Play "))).to_have_count(0)
     expect(cards.nth(2).get_by_role("button", name=re.compile("^Track details"))).to_be_visible()
-    expect(cards.first).to_contain_text("Plays 3")
+    expect(cards.first.locator(".cover-card")).to_contain_text("Plays 3")
+    expect(cards.first.locator(".cover-card")).not_to_have_attribute("data-selected", "true")
     expect(cards.first).to_contain_text("House")
     assert not calls
     play.click()
@@ -1552,6 +1553,13 @@ def test_artist_collection_lookup_updates_covers_and_plays_in_shared_player(app_
     app_page.evaluate("window.collectionAudio = document.querySelector('audio')")
     app_page.locator(".mobile-mini").get_by_role("button", name="Pause", exact=True).click()
     app_page.wait_for_function("document.querySelector('audio').paused")
+    assert cards.first.evaluate("""row => {
+        const rect = selector => row.querySelector(selector).getBoundingClientRect();
+        const card = rect('.cover-card'), cover = rect('.row-cover'), meter = rect('.track-meter');
+        const facts = rect('.profile-track-facts');
+        return meter.left === cover.left && meter.top === cover.top &&
+            facts.left === rect('.track-title').left && facts.bottom < card.bottom;
+    }""")
     collection.get_by_role("button", name="Play Collection song 501", exact=True).click()
     app_page.wait_for_function("!document.querySelector('audio').paused")
     player.get_by_role("button", name="Next track", exact=True).click()

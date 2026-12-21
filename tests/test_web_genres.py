@@ -317,6 +317,9 @@ def test_long_genre_pills_truncate_and_reveal_the_full_label(browser_page):
     expect(edit).to_be_in_viewport(ratio=1)
     tag = edit.locator("[data-genre-tag]")
     expect(tag).to_have_text(label)
+    assert tag.locator('[data-slot="badge-label"]').evaluate(
+        "text => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight"
+    )
     assert edit.evaluate("button => button.scrollWidth <= button.clientWidth")
     assert sheet.evaluate("node => node.scrollWidth <= node.clientWidth")
     edit.press("Enter")

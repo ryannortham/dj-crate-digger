@@ -2,6 +2,17 @@ import { LoaderCircle, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
+export function TrackMeter({ playing }: { playing: boolean }) {
+  return (
+    <span className="track-meter hidden" data-playing={playing} aria-hidden>
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
 export function PlaybackIcon({
   loading,
   playing,

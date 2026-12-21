@@ -138,22 +138,26 @@ function profileTrackFacts(
             value: item.date_added && dateLabel(item.date_added),
           },
         ];
-  const metadata: CardFact[] = [
-    {
-      label: "Genre",
-      value: item.genre && (
-        <ul className="profile-genre-tags" aria-label="Genre">
-          <GenreTag asChild>
-            <li>{item.genre}</li>
-          </GenreTag>
-        </ul>
-      ),
-    },
+  const genre: CardFact = {
+    label: "Genre",
+    value: item.genre && (
+      <ul className="profile-genre-tags" aria-label="Genre">
+        <GenreTag asChild>
+          <li>{item.genre}</li>
+        </GenreTag>
+      </ul>
+    ),
+  };
+  const mix: CardFact[] = [
     { label: "BPM", value: item.bpm || null },
     { label: "Key", value: item.musical_key },
   ];
   const visible = (row: CardFact) => row.value != null && row.value !== "";
-  return { facts: facts.filter(visible), metadata: metadata.filter(visible) };
+  return {
+    facts: facts.filter(visible),
+    genre: visible(genre) ? genre : null,
+    mix: mix.filter(visible),
+  };
 }
 function CollectionCount({ total }: { total: number }) {
   return (
@@ -349,34 +353,38 @@ function getProfileRecommendations(id: number, role?: Role, offset = 0) {
     `/api/people/${id}/recommendations?${new URLSearchParams({ ...(role ? { role } : {}), limit: String(profilePageSize), offset: String(offset) })}`,
   );
 }
-function PhoneTrackFacts({
-  section,
-  item,
-}: {
-  section: "recommendations" | "collection";
-  item: Track;
-}) {
-  const { facts, metadata } = profileTrackFacts(section, item);
+function phoneTrackFacts(
+  section: "recommendations" | "collection",
+  item: Track,
+) {
+  const { facts, genre, mix } = profileTrackFacts(section, item);
+  const hasMetadata = !!genre || mix.length > 0;
+  if (!facts.length && !hasMetadata) return null;
   return (
-    <div className="phone-track-dates profile-track-facts">
-      {metadata.length > 0 && (
+    <div className="profile-track-facts">
+      {hasMetadata && (
         <div className="profile-song-metadata">
-          {metadata.map(({ label, value }) =>
-            label === "Genre" ? (
-              <div key={label}>{value}</div>
-            ) : (
-              <span key={label}>
-                {label} {value}
-              </span>
-            ),
+          {genre?.value}
+          {mix.length > 0 && (
+            <span className="profile-mix">
+              {mix.map(({ label, value }) => (
+                <span key={label}>
+                  {label} {value}
+                </span>
+              ))}
+            </span>
           )}
         </div>
       )}
-      {facts.map(({ label, value }) => (
-        <span key={label}>
-          {label} {value}
-        </span>
-      ))}
+      {facts.length > 0 && (
+        <div className="profile-track-activity">
+          {facts.map(({ label, value }) => (
+            <span key={label}>
+              {label} {value}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -587,15 +595,21 @@ function ProfileTracks({
       tracks={tracks}
       total={query.data?.pages[0]?.total}
       play={play}
-      card={(track) => ({
-        ...profileTrackFacts(section, track),
-        actions: () =>
-          recommendations && <ReviewActions track={track} library={library} />,
-        footer: recommendations && track.verdict && (
-          <span className="sr-only">{labels[track.verdict]}</span>
-        ),
-      })}
-      phoneFacts={(item) => <PhoneTrackFacts section={section} item={item} />}
+      card={(track) => {
+        const { facts, genre, mix } = profileTrackFacts(section, track);
+        return {
+          facts,
+          metadata: genre ? [genre, ...mix] : mix,
+          actions: () =>
+            recommendations && (
+              <ReviewActions track={track} library={library} />
+            ),
+          footer: recommendations && track.verdict && (
+            <span className="sr-only">{labels[track.verdict]}</span>
+          ),
+        };
+      }}
+      phoneFacts={(item) => phoneTrackFacts(section, item)}
       emptyMessage={
         recommendations
           ? "No recommendations or reviewed tracks."

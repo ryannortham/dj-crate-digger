@@ -9,6 +9,7 @@ import { Cover, Portrait } from "@/components/artwork";
 import { ReviewIcon } from "@/components/feedback-actions";
 import { MediaCard } from "@/components/media-card";
 
+import { TrackMeter } from "@/components/transport";
 import { TrackIdentity, TrackTitle } from "@/components/track-title";
 import { TrackGenreLabel } from "@/components/track-genre";
 import { ProviderIcon } from "@/components/provider-icon";
@@ -34,6 +35,7 @@ type LibraryTrackRowProps = {
 function MobileTrackCard({
   track,
   selected,
+  expanded,
   onSelect,
   footer,
   showVerdict = true,
@@ -42,7 +44,7 @@ function MobileTrackCard({
 }: Pick<
   LibraryTrackRowProps,
   "track" | "onSelect" | "onPlay" | "footer" | "showVerdict"
-> & { selected?: boolean; actions?: ReactNode }) {
+> & { selected?: boolean; expanded?: boolean; actions?: ReactNode }) {
   const verdict = showVerdict && track.verdict;
   const { toggle, showCurrent, playing, loading, preview, action } =
     useTrackPlayback(track, onPlay);
@@ -53,8 +55,13 @@ function MobileTrackCard({
       layout="cover"
       className={selected ? "track-row selected" : "track-row"}
       data-outcome-track-id={track.track_id}
-      data-selected={!!footer || undefined}
-      artwork={<Cover track={track} className="row-cover" />}
+      data-selected={expanded || undefined}
+      artwork={
+        <>
+          <Cover track={track} className="row-cover" />
+          {showCurrent && <TrackMeter playing={playing} />}
+        </>
+      }
       identity={
         <Button
           variant="ghost"
@@ -69,14 +76,6 @@ function MobileTrackCard({
           data-playing={playing}
           onClick={playable ? toggle : onSelect}
         >
-          {showCurrent && (
-            <span className="track-meter" aria-hidden>
-              <i />
-              <i />
-              <i />
-              <i />
-            </span>
-          )}
           <TrackTitle track={track} />
           {verdict && (
             <span
@@ -121,7 +120,8 @@ function MobileTrackCard({
   );
 }
 export function LibraryTrackRow(props: LibraryTrackRowProps) {
-  if (props.mobile) return <MobileTrackCard {...props} />;
+  if (props.mobile)
+    return <MobileTrackCard {...props} expanded={!!props.footer} />;
   const {
     track,
     index,
@@ -311,8 +311,12 @@ export function PhoneTrackRow({
 }) {
   return (
     <div className="phone-song">
-      <MobileTrackCard track={track} onPlay={play} onSelect={inspect} />
-      {children}
+      <MobileTrackCard
+        track={track}
+        onPlay={play}
+        onSelect={inspect}
+        footer={children}
+      />
     </div>
   );
 }

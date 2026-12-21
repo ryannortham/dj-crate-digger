@@ -5,23 +5,47 @@ from test_web_people_tuning import mock_app
 from web_helpers import check_phone_brand, resize_and_settle, settle
 
 
-def _check_phone_row(page, row):
+def _check_phone_row(page, row, *, check_genre=False):
     """Profile tracks and Last dig results share artwork, title and disclosure edges."""
+    inset = 8
     for width in (320, 430, 390):
         resize_and_settle(page, width, 1000)
         check_phone_brand(page)
+        assert page.locator("#heading").evaluate("el => el.scrollWidth <= el.clientWidth")
         card = row.locator(".cover-card")
         bounds = card.bounding_box()
         image = card.locator(".row-cover").bounding_box()
         title = card.locator("strong").bounding_box()
         arrow = card.locator(".row-details").bounding_box()
         assert bounds["height"] >= 44
-        assert image["x"] == bounds["x"]
+        assert image["x"] == bounds["x"] + inset
         assert title["x"] - image["x"] - image["width"] == 12
         assert title["x"] + title["width"] <= arrow["x"]
         assert arrow["width"] >= 44 and arrow["height"] >= 44
-        assert abs(arrow["x"] + arrow["width"] - bounds["x"] - bounds["width"]) <= 1
+        assert abs(arrow["x"] + arrow["width"] + inset - bounds["x"] - bounds["width"]) <= 1
         assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
+        assert image["y"] == arrow["y"] == bounds["y"] + inset
+        assert card.evaluate(
+            """(card, inset) => {
+                const panel = card.closest('.track-list-panel').getBoundingClientRect();
+                const row = card.getBoundingClientRect();
+                return row.left - panel.left === inset && panel.right - row.right === inset &&
+                    Math.abs(panel.bottom - row.bottom - inset) < 1;
+            }""",
+            inset,
+        )
+        if check_genre:
+            assert card.evaluate("""card => {
+                const tag = card.querySelector('[data-genre-tag]');
+                const label = tag.querySelector('[data-slot="badge-label"]');
+                const [tempo, key] = card.querySelectorAll('.profile-mix > span');
+                const title = card.querySelector('.track-title').getBoundingClientRect();
+                const badge = tag.getBoundingClientRect();
+                const activity = card.querySelector('.profile-track-activity').getBoundingClientRect();
+                return label.scrollWidth <= label.clientWidth && badge.left === title.left &&
+                    badge.top >= title.bottom + 8 && activity.top >= badge.bottom + 8 &&
+                    tempo.getBoundingClientRect().top === key.getBoundingClientRect().top;
+            }""")
         assert card.locator(".row-cover").evaluate("""el => {
             const {x, y} = el.getBoundingClientRect()
             return !!document.elementFromPoint(x+10, y+10)?.closest('.track-select')
@@ -107,7 +131,19 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
             json={
                 **person,
                 "recommendations": {"items": [song], "total": 1},
-                "collection": {"items": [{**song, "owned": True}], "total": 1},
+                "collection": {
+                    "items": [
+                        {
+                            **song,
+                            "owned": True,
+                            "genre": "Atmospheric Drum & Bass and Melodic Breakbeat",
+                            "bpm": 175,
+                            "musical_key": "9A",
+                            "play_count": 0,
+                        }
+                    ],
+                    "total": 1,
+                },
                 "tracklists": {"items": sets, "total": len(sets)},
             }
         ),
@@ -157,7 +193,7 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
     for section in ("recommendations", "collection"):
         row = page.locator(f".profile-section-{section} .phone-song").first
         check_thumbnail(row.locator(".row-cover"))
-        _check_phone_row(page, row)
+        _check_phone_row(page, row, check_genre=section == "collection")
     profile_sets = set_layout(page.locator(".profile-section-tracklists"))
     page.get_by_role("button", name="New Dig", exact=True).click()
     portrait = page.locator(".dig-selector .person-card-image").first

@@ -3273,6 +3273,7 @@ main:has(#workspace[data-view="dig"]) {
     --review-actions-width: 6rem;
   }
   [data-genre-tag] {
+    padding: 4px 10px;
     font-size: var(--caption);
     line-height: var(--genre-label-line);
   }
