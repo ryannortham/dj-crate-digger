@@ -946,7 +946,11 @@ function Profile({
         <MediaCard
           layout="portrait"
           person={cardPerson}
-          identity={<h1 id="person-heading">{headerPerson.name}</h1>}
+          identity={
+            <h1 id="person-heading" title={headerPerson.name}>
+              {headerPerson.name}
+            </h1>
+          }
           summary={
             collectionTotal != null ? (
               <CollectionCount total={collectionTotal} />
@@ -996,7 +1000,11 @@ function Profile({
           </Button>
           <div className="profile-hero-identity">
             {profiles}
-            <h1 id="person-heading" className="min-w-0 break-words">
+            <h1
+              id="person-heading"
+              className="truncate"
+              title={headerPerson.name}
+            >
               {headerPerson.name}
             </h1>
           </div>

@@ -1214,7 +1214,7 @@ function Workspace({
           {!(mobile && sheet) &&
             (player ||
               (mobile && playerLoading ? (
-                <div className="mobile-mini" aria-hidden="true">
+                <MobilePanel className="mobile-mini" aria-hidden="true">
                   <div className="mini-identity">
                     <Skeleton className="player-cover size-11 shrink-0 rounded-md" />
                     <span className="mini-text space-y-1">
@@ -1223,7 +1223,7 @@ function Workspace({
                     </span>
                   </div>
                   <Skeleton className="size-11 rounded-full" />
-                </div>
+                </MobilePanel>
               ) : null) ||
               (playerLoading && (
                 <div className="player-content" aria-hidden="true">

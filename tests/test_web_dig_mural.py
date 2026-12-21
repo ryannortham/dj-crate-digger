@@ -141,13 +141,22 @@ def test_dig_mural_matches_history_and_survives_edits_navigation_and_resize(brow
     stamp["value"] = "2026-10-28T05:00:00+00:00"
     page.reload()
     expect(mural).not_to_have_attribute("data-seed", seed)
-    page.set_viewport_size({"width": 390, "height": 844})
+    page.set_viewport_size({"width": 360, "height": 844})
     summary = page.get_by_role("region", name="Dig summary")
     expect(summary.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     expect(summary.locator(".dig-mural")).to_be_in_viewport(ratio=1)
     expect(summary.locator(".dig-mural [data-artwork=ready]")).to_have_count(4)
     expect(summary.locator(".dig-mural-portrait").first).to_have_css("mask-image", "none")
     expect(summary.locator("dd")).to_have_text(["13", "13"])
+    heading = page.get_by_role("heading", name="New Dig", exact=True)
+    expect(heading).to_be_visible()
+    assert heading.evaluate("el => el.scrollWidth <= el.clientWidth")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 568, "height": 320})
+    expect(summary.locator(".dig-mural")).to_be_in_viewport(ratio=1)
+    expect(page.locator(".dig-selector").nth(1)).to_be_in_viewport(ratio=1)
+    assert (
+        summary.bounding_box()["y"] < heading.bounding_box()["y"] + heading.bounding_box()["height"]
+    )
     assert not [path for method, path in calls if method == "POST" and path != "/api/runs"]
     assert errors == []
