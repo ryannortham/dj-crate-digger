@@ -5,6 +5,10 @@ import {
   MobilePanel,
 } from "@/components/screen";
 import { FieldActionButton } from "@/components/field-action-button";
+import {
+  Choice as IconChoice,
+  ChoiceGroup,
+} from "@/components/ui/choice-group";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { useMobile } from "@/hooks/use-mobile";
 import type { useDigVisit } from "@/hooks/use-dig-visit";
@@ -39,11 +43,8 @@ import {
   ArrowLeft,
   ChevronRight,
   ArrowUpRight,
-  RotateCw,
   Search,
   X,
-  Ellipsis,
-  ThumbsDown,
   Pickaxe,
   LoaderCircle,
 } from "lucide-react";
@@ -55,10 +56,9 @@ import {
   isOnDeck,
   personKey,
   profileUrl,
-  removeSelector,
   saveSelectorReview,
 } from "@/lib/digs";
-import { dateLabel, labels, sourceCheckMessage } from "@/lib/format";
+import { dateLabel, labels } from "@/lib/format";
 import type {
   DigSelector,
   HistoryPerson,
@@ -312,13 +312,9 @@ function VerificationNotice({
 function DeckDetails({
   person,
   verificationUrl,
-  frozen,
-  retry,
 }: {
   person: DigSelector;
   verificationUrl?: string | null;
-  frozen: boolean;
-  retry: () => void;
 }) {
   return (
     <>
@@ -338,19 +334,11 @@ function DeckDetails({
               <ExternalLink href={verificationUrl}>Restore access</ExternalLink>
             ) : (
               <span>
-                {person.status === "blocked" ? "Verify source" : "Check failed"}
+                {person.status === "blocked"
+                  ? "Waiting for access"
+                  : "Couldn’t check sets"}
               </span>
             )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Retry ${person.name}`}
-              tooltip={sourceCheckMessage(person.status, person.error)}
-              disabled={frozen}
-              onClick={retry}
-            >
-              <RotateCw />
-            </Button>
           </div>
         )}
         {!!person.sets.length && (
@@ -372,6 +360,7 @@ function DeckDetails({
 }
 
 function DeckStatus({ sets, status }: Pick<DigSelector, "sets" | "status">) {
+  if (status === "blocked") return <span>Waiting for access</span>;
   if (status === "failed")
     return <span role="status">Couldn’t check sets</span>;
   if (status === "queued" || status === "preparing")
@@ -379,95 +368,45 @@ function DeckStatus({ sets, status }: Pick<DigSelector, "sets" | "status">) {
   return <span>{sets.length === 1 ? "1 set" : `${sets.length} sets`}</span>;
 }
 
-function DeckArtist({
+function DeckChoice({
   person,
-  expanded,
-  onExpand,
-  onPerson,
-  frozen,
   pending,
-  retry,
-  remove,
+  onChange,
 }: {
   person: DigSelector;
-  expanded: boolean;
-  onExpand: (expanded: boolean) => void;
-  onPerson: (id: number) => void;
-  frozen: boolean;
   pending: boolean;
-  retry: () => void;
-  remove: (action: "remove" | "down") => void;
+  onChange: (action: "down" | "clear") => void;
 }) {
-  const { name, status } = person;
-  const problem = status === "failed" || status === "blocked";
+  const passed = person.verdict === "down";
   return (
-    <Collapsible asChild open={!frozen && expanded} onOpenChange={onExpand}>
-      <MediaCard
-        layout="portrait"
-        role="article"
-        className="dig-selector"
-        data-person-id={person.person_id}
-        person={person}
-        identity={<span className="dig-person-name">{person.name}</span>}
-        selection={<PersonLink person={person} onPerson={onPerson} overlay />}
-        summary={<DeckStatus sets={person.sets} status={status} />}
-        actions={(tileClass) =>
-          !frozen && (
-            <>
-              <CollapsibleTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-muted-foreground"
-                  aria-label={`Options for ${name}`}
-                >
-                  <Ellipsis />
-                </Button>
-              </CollapsibleTrigger>
-              <Button
-                variant="ghost"
-                size="icon"
-                className={`dig-membership-toggle ${tileClass}`}
-                aria-label={`Remove ${name} from this dig`}
-                aria-pressed="true"
-                tooltip="Remove from this dig"
-                disabled={pending}
-                onClick={() => remove("remove")}
-              >
-                <Pickaxe />
-              </Button>
-            </>
-          )
-        }
-        footer={
-          <CollapsibleContent className="deck-sets">
-            {!frozen && (
-              <div className="deck-actions">
-                {problem && (
-                  <Button
-                    variant="ghost"
-                    disabled={pending}
-                    aria-label={`Retry ${name}`}
-                    onClick={retry}
-                  >
-                    <RotateCw /> Retry
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  className="text-muted-foreground"
-                  disabled={pending}
-                  aria-label={`Dislike ${name}`}
-                  onClick={() => remove("down")}
-                >
-                  <ThumbsDown /> Dislike for future digs
-                </Button>
-              </div>
-            )}
-          </CollapsibleContent>
-        }
-      />
-    </Collapsible>
+    <ChoiceGroup
+      className="deck-choice"
+      orientation="vertical"
+      aria-label={`Selection for ${person.name}`}
+      value={passed ? "pass" : "dig"}
+      aria-busy={pending}
+      aria-disabled={pending}
+      onValueChange={(value) => {
+        if (!pending) onChange(value === "pass" ? "down" : "clear");
+      }}
+    >
+      <IconChoice
+        size="icon"
+        value="dig"
+        aria-label={`Dig for ${person.name}`}
+        tooltip={passed ? "Undo pass and restore DJ preference" : "Dig"}
+      >
+        <Pickaxe />
+      </IconChoice>
+      <IconChoice
+        size="icon"
+        value="pass"
+        aria-label={`Pass on ${person.name}`}
+        tooltip="Pass and lower DJ preference"
+      >
+        <ReviewIcon verdict="dismiss" />
+      </IconChoice>
+    </ChoiceGroup>
   );
 }
 
@@ -760,7 +699,6 @@ interface HistoryLocation {
   pages: number;
   sections?: string[];
   deckScroll?: number;
-  expandedArtists?: number[];
   artistQuery?: string;
 }
 function historyLocation(): HistoryLocation | null {
@@ -1151,12 +1089,16 @@ export function Dig({
   );
   const commitTab = useScreenTransition(tab, setActiveTab);
   const requestedTab = useRef(tab);
+  const { passedHere, setPassedHere } = visit;
   useTabBack("dig", "next", (value) => setTab(value, true));
   useLayoutEffect(() => {
     // The outgoing tab can render again while React prepares an animated transition.
     // Only reset restoration once History has actually committed.
-    if (tab !== "next") deckRestored.current = false;
-  }, [tab]);
+    if (tab !== "next") {
+      deckRestored.current = false;
+      setPassedHere(new Set());
+    }
+  }, [tab, setPassedHere]);
   function rememberTabScroll() {
     const main = document
       .querySelector<HTMLElement>('#workspace[data-view="dig"]')
@@ -1200,14 +1142,6 @@ export function Dig({
   const inHistoryDetail = historyDetailOpen(inlineControls, tab, lastDig);
   const [artistQuery, setArtistQuery] = useState(defaults.artistQuery);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [expandedArtists, setExpandedArtists] = useState(
-    () => historyState.current?.expandedArtists ?? [],
-  );
-  function expandArtist(id: number, expanded: boolean) {
-    setExpandedArtists((ids) =>
-      expanded ? [...ids, id] : ids.filter((other) => other !== id),
-    );
-  }
   const search = JSON.stringify(appliedFilters);
   const [pending, setPending] = useState<Set<number>>(new Set());
   const [preparing, setPreparing] = useState(false);
@@ -1216,16 +1150,6 @@ export function Dig({
   const initialised = useRef(new Set<string>());
   const selectorList = useRef<HTMLDivElement>(null);
   const addedPerson = useRef<number | null>(null);
-  const departures = useRef(new Map<number, Animation>());
-  const movements = useRef(new Set<Animation>());
-  useEffect(() => {
-    const active = departures.current;
-    const moving = movements.current;
-    return () => {
-      active.forEach((animation) => animation.cancel());
-      moving.forEach((animation) => animation.cancel());
-    };
-  }, []);
   const presets = useRef("");
   const { busy, run, start, restore, error: runError } = useRuns();
   const {
@@ -1247,7 +1171,6 @@ export function Dig({
       if (value) {
         clear();
         setArtistQuery("");
-        setExpandedArtists([]);
       }
     },
     [clear],
@@ -1319,21 +1242,26 @@ export function Dig({
     setActiveDraft,
     setSections,
   ]);
-  function includedSelectors() {
-    const selected =
-      data?.selectors.filter(
-        (p) => p.included && !p.removed && (p.manual || p.in_batch !== false),
-      ) || [];
-    return { selected };
-  }
-  const { selected } = includedSelectors();
+  const selected = data?.selectors.filter(isOnDeck) ?? [];
   const portraits = useQuery<Record<number, Person>>({
     queryKey: ["artwork-people"],
     enabled: false,
     initialData: {},
   });
   function deckPresentation() {
-    const displayed = selected.filter(isOnDeck);
+    const startLocked = foregroundBusy || !!data?.locked || !!activeDraft;
+    // A committed import freezes the selection but can still allow a retry.
+    const frozen = startLocked || !!data?.imported;
+    // Keep only passes made during this visit visible for undo.
+    const displayed = frozen
+      ? selected
+      : (data?.selectors.filter(
+          (person) =>
+            isOnDeck(person) ||
+            (passedHere.has(person.person_id) &&
+              !person.removed &&
+              person.verdict === "down"),
+        ) ?? []);
     const ready = selected.filter(
       (person) => person.status === "ready" && person.sets.length,
     );
@@ -1345,11 +1273,8 @@ export function Dig({
         ? { ...p, artwork: portraits.data[p.person_id].artwork }
         : p,
     );
-    const startLocked = foregroundBusy || !!data?.locked || !!activeDraft;
-    // A committed import freezes the selection but can still allow a retry.
-    const frozen = startLocked || !!data?.imported;
     const blocked = inlineControls
-      ? people.filter((person) => person.status === "blocked")
+      ? selected.filter((person) => person.status === "blocked")
       : [];
     return { ready, setCount, people, blocked, frozen, startLocked };
   }
@@ -1518,177 +1443,25 @@ export function Dig({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.source, preset]);
 
-  async function updateSelector(
-    personId: number,
-    action: "down" | "clear" | "remove",
-  ) {
-    if (!data?.source || pending.has(personId)) return;
-    setPending((rows) => new Set(rows).add(personId));
-    await queryClient.cancelQueries({ queryKey: ["dig"] });
-    const previous = queryClient.getQueryData<PreparedDig>(key);
-    if (previous)
-      cacheDig({
-        ...previous,
-        selectors: previous.selectors.map((p) =>
-          p.person_id === personId
-            ? {
-                ...p,
-                verdict:
-                  action === "remove"
-                    ? p.verdict
-                    : action === "clear"
-                      ? null
-                      : action,
-                included: action === "clear",
-                removed: action === "remove" || p.removed,
-              }
-            : p,
-        ),
-      });
+  async function reviewSelector(id: number, action: "down" | "clear") {
+    if (!data?.source || frozen || pending.has(id)) return;
+    if (action === "down") setPassedHere((ids) => new Set(ids).add(id));
+    setPending((rows) => new Set(rows).add(id));
     try {
-      const next =
-        action === "remove"
-          ? await removeSelector(data.source, personId)
-          : await saveSelectorReview(data.source, personId, action);
-      cacheDig(next);
-      expandArtist(personId, false);
+      await queryClient.cancelQueries({ queryKey: ["dig"] });
+      cacheDig(await saveSelectorReview(data.source, id, action));
       void queryClient.invalidateQueries({ queryKey: ["people"] });
       void queryClient.invalidateQueries({ queryKey: ["plan"] });
       void queryClient.invalidateQueries({ queryKey: ["library"] });
     } catch (error) {
-      if (previous) cacheDig(previous);
       showErrorToast(error as Error, { title: "Couldn’t update On Deck" });
     } finally {
       setPending((rows) => {
         const next = new Set(rows);
-        next.delete(personId);
+        next.delete(id);
         return next;
       });
       void queryClient.invalidateQueries({ queryKey: ["dig"] });
-    }
-  }
-  async function leave(personId: number, action: () => Promise<void>) {
-    if (departures.current.has(personId)) return;
-    const card = selectorList.current?.querySelector<HTMLElement>(
-      `[data-person-id="${personId}"]`,
-    );
-    if (!card || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      await action();
-      return;
-    }
-    const style = getComputedStyle(card);
-    const duration = style.getPropertyValue("--motion-panel").trim();
-    const easing = style.getPropertyValue("--ease-standard").trim();
-    const layout = getComputedStyle(selectorList.current!);
-    const gap = layout.rowGap;
-    // A flex stack retains the unresolved CSS grid track expression on mobile.
-    const grid =
-      layout.display === "grid" &&
-      layout.gridTemplateColumns.split(" ").length > 1;
-    const positions = new Map(
-      Array.from(
-        selectorList.current!.querySelectorAll<HTMLElement>(".dig-selector"),
-      ).map((element) => [element, element.getBoundingClientRect()] as const),
-    );
-    const height = `${card.getBoundingClientRect().height}px`;
-    const animation = card.animate(
-      grid
-        ? [
-            { opacity: 1, transform: "translateX(0)" },
-            { opacity: 0, transform: "translateX(-12px)" },
-          ]
-        : [
-            {
-              height,
-              minHeight: height,
-              paddingTop: style.paddingTop,
-              paddingBottom: style.paddingBottom,
-              marginBottom: "0px",
-              opacity: 1,
-              transform: "translateX(0)",
-            },
-            {
-              height: "0px",
-              minHeight: "0px",
-              paddingTop: "0px",
-              paddingBottom: "0px",
-              marginBottom: `-${gap}`,
-              opacity: 0,
-              transform: "translateX(-12px)",
-            },
-          ],
-      {
-        duration: parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000),
-        easing,
-        fill: "forwards",
-      },
-    );
-    animation.id = "dig-card-remove";
-    departures.current.set(personId, animation);
-    setPending((rows) => new Set(rows).add(personId));
-    card.inert = true;
-    let moved = false;
-    let observer: MutationObserver | undefined;
-    const moveCards = () => {
-      if (
-        selectorList.current &&
-        !card.isConnected &&
-        !moved &&
-        !matchMedia("(prefers-reduced-motion: reduce)").matches
-      ) {
-        moved = true;
-        observer?.disconnect();
-        for (const [element, previous] of positions) {
-          if (!element.isConnected || element === card || element.inert)
-            continue;
-          const current = element.getBoundingClientRect();
-          const x = previous.x - current.x;
-          const y = previous.y - current.y;
-          if (Math.abs(x) < 1 && Math.abs(y) < 1) continue;
-          const movement = element.animate(
-            [
-              { transform: `translate(${x}px, ${y}px)` },
-              { transform: "translate(0, 0)" },
-            ],
-            {
-              duration:
-                parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000),
-              easing,
-            },
-          );
-          movement.id = "dig-card-move";
-          movements.current.add(movement);
-          void movement.finished.then(
-            () => movements.current.delete(movement),
-            () => movements.current.delete(movement),
-          );
-        }
-      }
-    };
-    try {
-      // Cancellation on navigation still commits the requested action.
-      await animation.finished.catch(() => {});
-      if (grid && selectorList.current) {
-        // Animate at the DOM commit so an optimistic removal cannot jump while
-        // its HTTP response is still pending.
-        observer = new MutationObserver(moveCards);
-        observer.observe(selectorList.current, { childList: true });
-      }
-      await action();
-      if (grid) {
-        await new Promise(requestAnimationFrame);
-        moveCards();
-      }
-    } finally {
-      observer?.disconnect();
-      animation.cancel();
-      departures.current.delete(personId);
-      card.inert = false;
-      setPending((rows) => {
-        const next = new Set(rows);
-        next.delete(personId);
-        return next;
-      });
     }
   }
   function renderHeading() {
@@ -1830,7 +1603,7 @@ export function Dig({
   const mural = data ? (
     <DigMural
       compact={inlineControls}
-      people={people}
+      people={people.filter(isOnDeck)}
       seed={`${data.source}:${data.created_at ?? ""}`}
     />
   ) : null;
@@ -1966,22 +1739,36 @@ export function Dig({
       >
         {!resetting &&
           people.map((person) => {
-            const remove = (action: "remove" | "down") =>
-              void leave(person.person_id, () =>
-                updateSelector(person.person_id, action),
+            const saving = pending.has(person.person_id) || !!adding;
+            const actions = () =>
+              !frozen && (
+                <DeckChoice
+                  person={person}
+                  pending={saving}
+                  onChange={(action) =>
+                    void reviewSelector(person.person_id, action)
+                  }
+                />
               );
             if (inlineControls)
               return (
-                <DeckArtist
+                <MediaCard
                   key={person.person_id}
+                  layout="portrait"
+                  role="article"
+                  className="dig-selector"
+                  data-person-id={person.person_id}
                   person={person}
-                  expanded={expandedArtists.includes(person.person_id)}
-                  onExpand={(open) => expandArtist(person.person_id, open)}
-                  onPerson={onPerson}
-                  frozen={frozen}
-                  pending={pending.has(person.person_id) || !!adding}
-                  retry={() => void add(person, true)}
-                  remove={remove}
+                  identity={
+                    <span className="dig-person-name">{person.name}</span>
+                  }
+                  selection={
+                    <PersonLink person={person} onPerson={onPerson} overlay />
+                  }
+                  summary={
+                    <DeckStatus sets={person.sets} status={person.status} />
+                  }
+                  actions={actions}
                 />
               );
             return (
@@ -1998,60 +1785,17 @@ export function Dig({
                     className="dig-person-name"
                   >
                     <Hint content={person.name}>
-                      <span className="relative z-2 line-clamp-4">
+                      <span className="relative z-2 block truncate">
                         {person.name}
                       </span>
                     </Hint>
                   </PersonLink>
                 }
-                actions={() => (
-                  <>
-                    {!frozen && !!person.sets.length && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="text-muted-foreground"
-                        aria-label={`Dislike ${person.name}`}
-                        tooltip="Dislike for future digs"
-                        disabled={pending.has(person.person_id)}
-                        onClick={() => remove("down")}
-                      >
-                        <ThumbsDown />
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="dig-membership-toggle"
-                      aria-label={
-                        digging
-                          ? `Digging for ${person.name}`
-                          : `Remove ${person.name}`
-                      }
-                      aria-busy={digging}
-                      aria-pressed={!pending.has(person.person_id)}
-                      tooltip="Remove from next dig"
-                      disabled={frozen}
-                      aria-disabled={pending.has(person.person_id)}
-                      onClick={() => remove("remove")}
-                    >
-                      {digging ? (
-                        <LoaderCircle
-                          className="size-4 motion-safe:animate-spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Pickaxe className="size-4" />
-                      )}
-                    </Button>
-                  </>
-                )}
+                actions={actions}
                 supplementary={
                   <DeckDetails
                     person={person}
                     verificationUrl={data?.verification_url}
-                    frozen={frozen}
-                    retry={() => void add(person, true)}
                   />
                 }
               />
@@ -2092,7 +1836,6 @@ export function Dig({
         const saved = {
           ...state,
           deckScroll: deckScroll.current,
-          expandedArtists,
           artistQuery,
         };
         historyState.current = saved;
@@ -2133,9 +1876,9 @@ export function Dig({
           disabled={frozen || resetting}
           value={data.source}
           options={data.sources.map((s) => [s.name, s.label])}
-          onChange={(next) => {
-            setExpandedArtists([]);
-            setSource(next);
+          onChange={(value) => {
+            setPassedHere(new Set());
+            setSource(value);
           }}
         />
       )}

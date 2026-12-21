@@ -15,7 +15,7 @@ import {
 import { PlayerPaletteContext } from "./player-colours";
 import { useMedia } from "@/hooks/use-media";
 import type { Track } from "@/lib/types";
-import { blendPalette, preset, rgb } from "./player-palette";
+import { blendPalette, coverPalette, preset, rgb } from "./player-palette";
 import { followMidrange } from "./player-twist";
 
 const uniforms = {
@@ -131,7 +131,7 @@ export default function PlayerMesh({
   const reduced = useMedia("(prefers-reduced-motion: reduce)");
   const dark = useTheme().resolvedTheme !== "light";
   const palette = useContext(PlayerPaletteContext);
-  const colours = useRef(palette?.mesh ?? preset);
+  const colours = useRef(palette?.mesh ?? coverPalette(null, dark).mesh);
 
   useLayoutEffect(() => positionFade(layer.current!), [track.track_id]);
   useEffect(() => {
@@ -204,7 +204,11 @@ export default function PlayerMesh({
 
   useLayoutEffect(() => {
     const host = layer.current!;
-    if (!palette) return;
+    if (!palette) {
+      // While the first sleeve loads, use the same theme-aware palette as a missing cover.
+      host.style.backgroundImage = gradient(colours.current);
+      return;
+    }
     const { mesh: target, control } = palette;
     // Share the target once per cover. CSS handles the controls' transition
     // without invalidating the whole sheet on each mesh frame.

@@ -138,10 +138,6 @@ function mount(
   return { ...view, fetch, onPerson };
 }
 
-function revealOptions(name: string) {
-  fireEvent.click(screen.getByRole("button", { name: `Options for ${name}` }));
-}
-
 it("opens artist search in place and restores its trigger without losing a draft", async () => {
   mount(draft([selector(1, "Odd Mob")]), (url) =>
     url.startsWith("/api/people/search")
@@ -198,14 +194,14 @@ it.each([
     "Restore access",
   ],
 ])(
-  "allows immediate retry after %s despite an obsolete pause",
+  "shows access guidance for %s despite an obsolete pause",
   async (error, message, action) => {
     const state = {
       ...draft([{ ...selector(1, "Blocked selector", "blocked"), error }]),
       blocked_until: "2099-10-23T00:00:00+00:00",
       verification_url: "https://example.test/unblock",
     };
-    const { fetch } = mount(state);
+    mount(state);
     const status = await screen.findByText("Test source");
     expect(status).toHaveTextContent(message);
     expect(screen.getByText("1 artist waiting")).toBeVisible();
@@ -223,23 +219,13 @@ it.each([
     ).toBeNull();
     fireEvent.mouseOver(status);
     expect(screen.queryByRole("tooltip")).toBeNull();
-    revealOptions("Blocked selector");
-    const retry = screen.getByRole("button", {
-      name: "Retry Blocked selector",
-    });
-    expect(retry).toBeEnabled();
-    fireEvent.click(retry);
-    await waitFor(() =>
-      expect(fetch).toHaveBeenCalledWith(
-        "/api/digs/selectors",
-        expect.objectContaining({ method: "POST" }),
-      ),
-    );
+    expect(screen.getByText("Waiting for access")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Refresh sets" })).toBeNull();
   },
 );
 
-it("groups verification by source and retries one lookup before requesting more", async () => {
+it("groups verification by source and rechecks only the artist chosen in search", async () => {
   const blockedArtist = {
     ...selector(1, "A"),
     status: "blocked",
@@ -249,7 +235,14 @@ it("groups verification by source and retries one lookup before requesting more"
     ...draft([blockedArtist, selector(2, "B", "blocked"), selector(3, "C")]),
     verification_url: "https://example.test/unblock",
   };
-  const { fetch } = mount(state);
+  const { fetch } = mount(state, (url) => {
+    if (url.startsWith("/api/people/search"))
+      return Response.json({ items: [blockedArtist] });
+    if (url === "/api/digs/selectors") {
+      blockedArtist.manual = true;
+      return Response.json(state);
+    }
+  });
   await screen.findByText("Test source");
   expect(screen.getAllByRole("link", { name: "Verify access" })).toHaveLength(
     1,
@@ -259,34 +252,36 @@ it("groups verification by source and retries one lookup before requesting more"
     "Ready1Sets1",
   );
   expect(screen.getAllByText(/needs verification/i)).toHaveLength(1);
-  expect(screen.queryByRole("button", { name: /Retry|Dislike/ })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /Options for|Dislike/ }),
+  ).toBeNull();
   expect(
     within(screen.getByRole("list", { name: "Genres" }))
       .getByText("Bass House")
       .closest("[data-slot=badge]"),
   ).toBeVisible();
-  expect(
-    screen.getByRole("button", { name: "Remove B from this dig" }),
-  ).toBeVisible();
-  revealOptions("B");
-  expect(screen.getByRole("button", { name: "Retry B" })).toBeEnabled();
-  expect(
-    screen.getByRole("button", { name: "Remove B from this dig" }),
-  ).toBeEnabled();
-  expect(screen.getByRole("button", { name: "Dislike B" })).toBeEnabled();
-  revealOptions("A");
+  expect(screen.getAllByText("Waiting for access")).toHaveLength(2);
+  expect(screen.getByRole("radio", { name: "Dig for B" })).toBeEnabled();
   expect(screen.queryByText("Previously found sets")).toBeNull();
   expect(screen.queryByRole("link", { name: "A @ Club" })).toBeNull();
   expect(
     screen.getByRole("button", { name: "Start dig" }),
   ).toHaveAccessibleDescription("1 set");
-  fireEvent.click(screen.getByRole("button", { name: "Retry A" }));
-  await waitFor(() =>
-    expect(
-      fetch.mock.calls.find(([url]) => url === "/api/digs/selectors")?.[1]
-        ?.body,
-    ).toContain('"name":"A"'),
+  fireEvent.click(screen.getByRole("button", { name: "Search artists" }));
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "A" } });
+  fireEvent.click(
+    await screen.findByRole("option", { name: "Add A to this dig" }),
   );
+  await waitFor(() => {
+    const writes = fetch.mock.calls.filter(
+      ([url]) => url === "/api/digs/selectors",
+    );
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(writes[0][1]?.body as string)).toMatchObject({
+      name: "A",
+      refresh: true,
+    });
+  });
 });
 
 it("disables Start dig when all deck artists are blocked or failed while keeping actions available", async () => {
@@ -310,23 +305,13 @@ it("disables Start dig when all deck artists are blocked or failed while keeping
   ).toBeDisabled();
   expect(summary).toHaveTextContent("Ready0Sets0");
   expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
-
-  const remove = screen.getByRole("button", {
-    name: "Remove Artist 2 from this dig",
-  });
-  expect(remove).toHaveAttribute("aria-pressed", "true");
-  expect(remove).toBeEnabled();
-
-  revealOptions("Artist 2");
-  expect(screen.getByRole("button", { name: "Retry Artist 2" })).toBeEnabled();
-  expect(
-    screen.getByRole("button", { name: "Dislike Artist 2" }),
-  ).toBeEnabled();
-  expect(remove).toBeEnabled();
+  const toggle = screen.getByRole("radio", { name: "Dig for Artist 2" });
+  expect(toggle).toHaveAttribute("aria-checked", "true");
+  expect(toggle).toBeEnabled();
 });
 
 it.each([200, 500])(
-  "keeps empty manual results removable after a committed DELETE returns %i",
+  "keeps empty manual results reversible after a committed pass returns %i",
   async (status) => {
     const empty = selector(2, "Manual empty", "empty", true);
     const state = draft([
@@ -339,10 +324,10 @@ it.each([200, 500])(
     ]);
     const { container, fetch } = mount(state, (url, options) => {
       if (
-        url === "/api/digs/selectors/2?source=test" &&
-        options.method === "DELETE"
+        url === "/api/digs/selectors/2/review?source=test" &&
+        options.method === "POST"
       ) {
-        empty.removed = true;
+        empty.verdict = "down";
         empty.included = false;
         return Response.json(state, { status });
       }
@@ -355,27 +340,34 @@ it.each([200, 500])(
         (e) => e.textContent,
       );
     expect(names()).toEqual(["Manual empty", "Manual failed"]);
-    revealOptions("Manual failed");
     expect(
-      screen.getByRole("button", { name: "Retry Manual failed" }),
+      screen.getByRole("radio", { name: "Pass on Manual failed" }),
     ).toBeEnabled();
     expect(screen.getByRole("button", { name: "Start dig" })).toBeDisabled();
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     fetch.mockClear();
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Remove Manual empty from this dig" }),
+      screen.getByRole("radio", { name: "Pass on Manual empty" }),
     );
-    await waitFor(() => expect(names()).toEqual(["Manual failed"]));
-    expect(empty).toMatchObject({ removed: true, verdict: null });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("radio", { name: "Dig for Manual empty" }),
+      ).toHaveAttribute("aria-checked", "false"),
+    );
+    expect(names()).toEqual(["Manual empty", "Manual failed"]);
+    expect(empty).toMatchObject({ removed: false, verdict: "down" });
     const writes = fetch.mock.calls.filter(
       ([, options]) =>
         options?.method === "DELETE" || options?.method === "POST",
     );
     expect(writes).toEqual([
       [
-        "/api/digs/selectors/2?source=test",
-        expect.objectContaining({ method: "DELETE" }),
+        "/api/digs/selectors/2/review?source=test",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ verdict: "down" }),
+        }),
       ],
     ]);
     if (status === 500) {
@@ -391,31 +383,59 @@ it.each([200, 500])(
 );
 
 it.each([true, false])(
-  "removes a ready artist without submitting a review (inline controls %s)",
+  "passes and restores a ready artist in place (inline controls %s)",
   async (inlineControls) => {
     const artist = selector(1, "Odd Mob");
+    const earlierPass = {
+      ...selector(2, "Earlier pass"),
+      included: false,
+      verdict: "down",
+    };
+    const state = draft([artist, earlierPass]);
     const { fetch } = mount(
-      draft([artist]),
+      state,
       (url, options) => {
         if (
-          url === "/api/digs/selectors/1?source=test" &&
-          options.method === "DELETE"
+          url === "/api/digs/selectors/1/review?source=test" &&
+          options.method === "POST"
         ) {
-          artist.removed = true;
-          artist.included = false;
+          const { verdict } = JSON.parse(options.body as string) as {
+            verdict: string;
+          };
+          artist.verdict = verdict === "clear" ? null : verdict;
+          state.can_start = artist.included = verdict === "clear";
         }
         return undefined;
       },
       inlineControls,
     );
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: /^Remove Odd Mob/ }),
-    );
-    await waitFor(() => expect(artist.removed).toBe(true));
+    const toggle = await screen.findByRole("radio", {
+      name: "Dig for Odd Mob",
+    });
+    const start = screen.getByRole("button", { name: "Start dig" });
+    const pass = screen.getByRole("radio", { name: "Pass on Odd Mob" });
+    expect(screen.queryByText("Earlier pass")).toBeNull();
+    expect(toggle).toBeChecked();
+    expect(pass).not.toBeChecked();
+    fireEvent.click(toggle);
+    fireEvent.click(pass);
+    await waitFor(() => expect(pass).toBeChecked());
+    expect(artist.verdict).toBe("down");
+    expect(start).toBeDisabled();
+    expect(pass.querySelector(".lucide-hand")).toBeVisible();
+    fireEvent.click(pass);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
+    expect(toggle.querySelector(".lucide-pickaxe")).toBeVisible();
+    expect(start).toBeEnabled();
     expect(
-      fetch.mock.calls.filter(([, options]) => options?.method === "POST"),
-    ).toEqual([]);
+      fetch.mock.calls
+        .filter(([url]) => url === "/api/digs/selectors/1/review?source=test")
+        .map(([, options]) => options?.body),
+    ).toEqual([
+      JSON.stringify({ verdict: "down" }),
+      JSON.stringify({ verdict: "clear" }),
+    ]);
   },
 );
 
@@ -438,8 +458,7 @@ it("shows only set counts and keeps artist actions and scroll across tabs and Ba
   expect(await screen.findByText("0 sets")).toBeVisible();
   expect(screen.getAllByRole("article")[0]).toHaveTextContent("2 sets");
   expect(screen.queryByText(/Odd Mob @/)).toBeNull();
-  revealOptions("Odd Mob");
-  const actions = () => screen.getByRole("button", { name: "Dislike Odd Mob" });
+  const actions = () => screen.getByRole("radio", { name: "Dig for Odd Mob" });
   expect(actions()).toBeVisible();
   expect(screen.queryByText(/Odd Mob @/)).toBeNull();
   expect(screen.queryByRole("link", { name: /Odd Mob @/ })).toBeNull();
@@ -483,7 +502,7 @@ it("keeps an imported selection read-only while allowing a single retry", async 
     screen.queryByRole("button", { name: "Options for Odd Mob" }),
   ).toBeNull();
   expect(screen.getByRole("button", { name: "Search artists" })).toBeDisabled();
-  expect(screen.queryByRole("button", { name: /^Remove Odd Mob/ })).toBeNull();
+  expect(screen.queryByRole("radio", { name: /^Dig for Odd Mob/ })).toBeNull();
   act(() => {
     retry.click();
     retry.click();
@@ -511,12 +530,9 @@ it.each(["rejected", "failed", "blocked"])(
     fireEvent.click(start);
     expect(start).not.toBeInTheDocument();
     await screen.findByRole("button", { name: "Start dig" });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Options for Odd Mob" }),
-    );
     expect(
-      await screen.findByRole("button", {
-        name: "Remove Odd Mob from this dig",
+      await screen.findByRole("radio", {
+        name: "Dig for Odd Mob",
       }),
     ).toBeEnabled();
     expect(
@@ -533,7 +549,7 @@ it.each(["rejected", "failed", "blocked"])(
   },
 );
 
-it("reconciles a lost negative review response without offering a second verdict", async () => {
+it("reconciles a lost pass response and keeps the hand available for undo", async () => {
   const row = selector(1, "Odd Mob");
   const { container, fetch } = mount(draft([row]), (url, options) => {
     if (
@@ -548,16 +564,10 @@ it("reconciles a lost negative review response without offering a second verdict
     }
     return undefined;
   });
-  const options = await screen.findByRole("button", {
-    name: "Options for Odd Mob",
-  });
-  expect(screen.queryByRole("button", { name: "Dislike Odd Mob" })).toBeNull();
-  fireEvent.click(options);
-  const remove = screen.getByRole("button", { name: "Dislike Odd Mob" });
-  fireEvent.click(remove);
-  await waitFor(() =>
-    expect(container.querySelector(".dig-selector")).toBeNull(),
-  );
+  const toggle = await screen.findByRole("radio", { name: "Dig for Odd Mob" });
+  fireEvent.click(screen.getByRole("radio", { name: "Pass on Odd Mob" }));
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  expect(container.querySelector(".dig-selector")).toContainElement(toggle);
   expect(row.verdict).toBe("down");
   expect(fetch.mock.calls.map(([url]) => url)).toContain(
     "/api/digs?source=test",
@@ -655,10 +665,9 @@ it("polls only the current batch and fills vacancies without remounting ready ca
   expect(preparing()[0]).toBeVisible();
   expect(screen.queryByText(/No sets available/)).toBeNull();
   expect(screen.getByRole("button", { name: "Search artists" })).toBeEnabled();
-  revealOptions("Second selector");
   expect(
-    screen.getByRole("button", {
-      name: "Remove Second selector from this dig",
+    screen.getByRole("radio", {
+      name: "Dig for Second selector",
     }),
   ).toBeEnabled();
   expect(start()).toBeDisabled();
@@ -720,10 +729,7 @@ it("keeps a pending manual selector outside the automatic batch and shows its co
   for (const tag of manual.genre_tags)
     expect(within(genres).getByText(tag)).toBeVisible();
   expect(screen.getByRole("button", { name: "Start dig" })).toBeEnabled();
-  revealOptions("Ready");
-  expect(
-    screen.getByRole("button", { name: "Remove Ready from this dig" }),
-  ).toBeEnabled();
+  expect(screen.getByRole("radio", { name: "Dig for Ready" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Search artists" })).toBeEnabled();
 
   Object.assign(manual, selector(2, "New selector", "ready", true));

@@ -69,6 +69,7 @@ def test_dig_mural_matches_history_and_survives_edits_navigation_and_resize(brow
     tiles = mural.locator(".dig-mural-grid > div")
     expect(tiles).to_have_count(14)
     expect(mural.locator('[data-artwork="ready"]')).to_have_count(14)
+    expect(mural.locator(".dig-mural-portrait").first).to_have_css("mask-image", "none")
     seed = mural.get_attribute("data-seed")
 
     def geometry():
@@ -127,12 +128,15 @@ def test_dig_mural_matches_history_and_survives_edits_navigation_and_resize(brow
                 for key in ("x", "y", "width", "height"):
                     assert abs(actual[key] - final[key]) < 0.005, (key, actual, final)
 
-    page.get_by_role("button", name="Remove Artist 1", exact=True).click()
+    page.get_by_role("radio", name="Pass on Artist 1", exact=True).click()
     expect(tiles).to_have_count(13)
     expect(tiles.locator('[data-person-id="1"]')).to_have_count(0)
     expect(mural).to_have_attribute("data-seed", seed)
+    expect(page.locator(".dig-selector")).to_have_count(14)
     page.reload()
     expect(tiles).to_have_count(13)
+    expect(page.locator(".dig-selector")).to_have_count(13)
+    expect(page.get_by_role("radio", name="Pass on Artist 1", exact=True)).to_have_count(0)
     expect(mural).to_have_attribute("data-seed", seed)
     stamp["value"] = "2026-10-28T05:00:00+00:00"
     page.reload()
@@ -142,6 +146,7 @@ def test_dig_mural_matches_history_and_survives_edits_navigation_and_resize(brow
     expect(summary.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     expect(summary.locator(".dig-mural")).to_be_in_viewport(ratio=1)
     expect(summary.locator(".dig-mural [data-artwork=ready]")).to_have_count(4)
+    expect(summary.locator(".dig-mural-portrait").first).to_have_css("mask-image", "none")
     expect(summary.locator("dd")).to_have_text(["13", "13"])
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not [path for method, path in calls if method == "POST" and path != "/api/runs"]

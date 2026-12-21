@@ -1,3 +1,62 @@
+.setting-choices.deck-choice {
+  --choice-size: 36px;
+  width: fit-content;
+  flex: none;
+  grid-template-columns: var(--choice-size);
+  padding: 0;
+  background: var(--background);
+}
+.setting-choices.deck-choice .setting-choice {
+  width: var(--choice-size);
+  height: var(--choice-size);
+  min-height: var(--choice-size);
+  padding: 0;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: var(--radius-lg);
+}
+.deck-choice .setting-choice[data-state="checked"] {
+  color: var(--primary);
+}
+.deck-choice[aria-busy="true"] {
+  cursor: wait;
+  opacity: 0.65;
+}
+.dig-selector .portrait-card-details {
+  padding-inline-end: calc(var(--touch-target) + var(--item-inset));
+  .portrait-card-tools {
+    margin-right: 0;
+  }
+}
+.portrait-card .deck-choice {
+  --choice-size: var(--touch-target);
+  position: absolute;
+  inset-inline-end: var(--portrait-button-inset);
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 1;
+  background: transparent;
+  /* Inset the visible control without shrinking either touch target. */
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 6px 4px;
+    border-radius: var(--radius-lg);
+    background: var(--background);
+    z-index: -1;
+  }
+  .setting-choice {
+    border-inline-width: 7px;
+    border-radius: 14px;
+    &:first-child {
+      border-top-width: 9px;
+    }
+    &:last-child {
+      border-bottom-width: 9px;
+    }
+  }
+}
+
 /* Keep wide cards and inline editing on tablets with room for them. */
 @media (max-width: 850px),
   (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
@@ -129,18 +188,6 @@
   .dig-tabs .dig-selectors {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--item-inset);
-  }
-  .deck-sets:not(:empty) {
-    padding: 8px 12px;
-  }
-  .deck-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0 12px;
-  }
-  .deck-actions .lucide-rotate-cw {
-    color: var(--primary);
   }
   @media (max-width: 365px) {
     .compact-dig-actions > button {

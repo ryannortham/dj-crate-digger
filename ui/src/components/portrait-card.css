@@ -63,18 +63,37 @@
   overflow-wrap: anywhere;
   text-shadow: 0 1px 3px rgb(0 0 0 / 85%);
 }
-:root:not(.dark)
-  .portrait-card-identity:has([data-artwork]:not([data-artwork="ready"])) {
-  &::before {
-    background: none;
-  }
-  .artwork-fallback {
-    bottom: 35%;
-    opacity: 0.22;
-  }
+.portrait-card-row:has(.portrait-card-select) .portrait-card-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root:not(.dark) .portrait-card-identity {
   .portrait-card-name {
     color: var(--foreground);
     text-shadow: none;
+  }
+  &::before {
+    background: none;
+  }
+  /* Keep the dark theme's fade geometry. Lift the backdrop behind the letters
+     so dark names stay legible even on a black photo. */
+  &:has([data-artwork="ready"]) {
+    &::before {
+      background: linear-gradient(
+        transparent 45%,
+        color-mix(in srgb, var(--card) 52%, transparent) 67%,
+        color-mix(in srgb, var(--card) 72%, transparent)
+      );
+    }
+    .portrait-card-name {
+      text-shadow:
+        0 1px 3px var(--card),
+        0 0 2px var(--card);
+    }
+  }
+  .person-card-image[data-artwork="missing"] .artwork-fallback {
+    bottom: 35%;
   }
 }
 .portrait-card-identity .portrait-card-name::after {
@@ -134,7 +153,7 @@
   padding-bottom: var(--item-inset);
 }
 
-/* The optional row target is independent from the pickaxe and overflow menu. */
+/* Keep the full row target independent of the action buttons. */
 .portrait-card-select {
   position: absolute;
   inset: 0;

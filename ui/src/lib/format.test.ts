@@ -7,7 +7,6 @@ import {
   runLabel,
   runTitle,
   safeUrl,
-  sourceCheckMessage,
   runSummary,
   runToastMessage,
   connectionToastMessage,
@@ -168,17 +167,6 @@ it("keeps connection toasts short and leaves diagnostics out", () => {
       "Invalid API credential",
     ),
   ).toBe("Couldn’t connect to OpenAI Decisions. Check its settings.");
-});
-it("distinguishes hard source limits from retryable failures", () => {
-  expect(sourceCheckMessage("blocked", "IP limited due to overuse")).toContain(
-    "Restore access before retrying",
-  );
-  expect(sourceCheckMessage("blocked", "verification challenge")).toContain(
-    "requires verification",
-  );
-  expect(sourceCheckMessage("failed", "timeout")).toBe(
-    "Couldn’t check sets. Please try again.",
-  );
 });
 it.each([
   "javascript:alert(1)" /* eslint-disable-line no-script-url -- Verifies unsafe links are rejected. */,

@@ -7,13 +7,15 @@ import { cn } from "@/lib/utils";
 export function ChoiceGroup({
   children,
   className,
+  orientation = "horizontal",
   style,
   ...props
 }: ComponentProps<typeof RadioGroup.Root>) {
   return (
-    <RadioGroup.Root asChild orientation="horizontal" {...props}>
+    <RadioGroup.Root asChild orientation={orientation} {...props}>
       <ButtonGroup
         role="radiogroup"
+        orientation={orientation}
         className={cn("setting-choices", className)}
         style={style}
       >

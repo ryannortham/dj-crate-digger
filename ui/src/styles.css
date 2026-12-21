@@ -1157,16 +1157,21 @@ main:has(.activity-history[data-split="true"]) {
     );
   background: var(--artwork-surface);
   box-shadow: inset 0 0 0 1px
-    color-mix(in srgb, var(--border) 88%, var(--primary) 12%);
+    var(
+      --artwork-edge,
+      color-mix(in srgb, var(--border) 88%, var(--primary) 12%)
+    );
   color: color-mix(in srgb, var(--primary) 38%, var(--muted-foreground));
   transition: box-shadow var(--motion-content) var(--ease-standard);
 }
-:root:not(.dark) .artwork.portrait {
-  --artwork-surface: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--primary) 8%, var(--background)),
-    var(--card)
-  );
+:root:not(.dark) :is(.artwork, .record-sleeve) {
+  --artwork-surface: linear-gradient(155deg, var(--background), var(--card));
+  --artwork-edge: var(--border);
+  color: var(--muted-foreground);
+}
+/* Reserve the watermark for missing artwork, clear of the loading spinner. */
+:root:not(.dark) .artwork:not([data-artwork="missing"]) > .artwork-fallback {
+  visibility: hidden;
 }
 :root:not(.dark)
   .desktop-body
@@ -1947,9 +1952,14 @@ main:has(#workspace[data-view="dig"]) {
       black var(--hero-fade-start, 140px),
       transparent 100%
     ),
-    linear-gradient(to bottom, black 55%, transparent 100%);
+    linear-gradient(to bottom, var(--image-fade, black 55%, transparent 100%));
   mask-image: var(--person-artwork-mask);
   mask-composite: intersect;
+}
+/* Wide cards place their labels directly over the image. Fade into the
+   current card colour early enough to keep dark type clear on dark photos. */
+:root:not(.dark) .media-card:not(.portrait-card) {
+  --image-fade: black 45%, rgb(0 0 0 / 36%) 67%, transparent 100%;
 }
 .person-card-image img {
   object-position: center 30%;
@@ -2040,9 +2050,6 @@ main:has(#workspace[data-view="dig"]) {
   min-width: 0;
 }
 .dig-selector-error {
-  display: flex;
-  align-items: center;
-  gap: --spacing(1);
   font-size: var(--item-subtitle);
   color: var(--destructive);
 }
@@ -2132,6 +2139,9 @@ main:has(#workspace[data-view="dig"]) {
   width: 100%;
   height: 100%;
   border-radius: 0;
+}
+.dig-mural-portrait {
+  --person-artwork-mask: none;
 }
 .dig-mural-portrait img {
   object-position: 50% 35%;
@@ -4640,9 +4650,9 @@ button.profile-track-select::after {
   gap: --spacing(5);
 }
 
-/* Keep the protected portrait region clear of the decorative edge fades. */
-.artwork[data-face-aware="true"] {
-  overflow: hidden;
+/* Light profiles use the responsive masks defined by .profile-heading.
+   Preserve the original face-aware fade in dark mode. */
+:where(.dark) .artwork[data-face-aware="true"] {
   mask-image: var(
     --person-artwork-mask,
     linear-gradient(
@@ -5509,7 +5519,7 @@ button.profile-track-select::after {
     font-size: var(--caption);
   }
   .dig-page-header [data-segmented] [data-slot="tabs-trigger"] {
-    padding-inline: 4px;
+    padding-inline: 3px;
   }
   .compact-dig-actions > button {
     padding-inline: 10px;

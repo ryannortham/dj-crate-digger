@@ -293,6 +293,15 @@ def _check_artwork_bounds(page, width, url, sets):
         page.go_back()
         expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
     else:
+        # A failed cover should stay neutral in both the list and the inspector.
+        for artwork in (row, page.locator("#detail-heading .hero-cover")):
+            expect(artwork.locator(".artwork-fallback-mark")).to_have_css(
+                "color", "rgb(55, 68, 86)"
+            )
+            expect(artwork).to_have_css(
+                "background-image",
+                "linear-gradient(155deg, rgb(197, 203, 211), rgb(212, 218, 225))",
+            )
         _check_narrow_inspector(page)
         panel = page.locator(".fact-section")
         expect(panel.get_by_role("button", name="Sets · 4")).to_contain_text(

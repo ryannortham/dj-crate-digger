@@ -771,17 +771,17 @@ suggestions load below them. On phones, results temporarily replace the cards an
 summary. Use the back arrow to close search and keep your query. Up to three external matches
 appear, prioritising exact names and then close prefix matches. External suggestions matching a stored name are hidden;
 this does not verify or attach their provider profile. Add an artist or DJ by name or catalogue search: their row appears
-immediately and fills in as its background search finishes. Manual empty results stay visible;
-failed searches offer Retry and never count as empty results. Pending digs survive navigation,
-reloads and server restarts.
-Artists already on deck remain selectable; adding one again refreshes their search in place.
+immediately and fills in as its background search finishes. Manually added artists stay visible
+even with no sets. A failed search shows **Couldn’t check sets**. Select the artist again
+in search to recheck their sets in place. Pending digs survive navigation, reloads and server restarts.
 Saving an artist dismisses the results and brings their card into view on **On Deck**
 while sets are checked. Failed additions keep the search open for retry.
 
-Use the pickaxe to remove an artist from this dig without changing their preferences or
-search cooldown. **Dislike for future digs** removes the artist and lowers their DJ
-preference while leaving their producer preference unchanged. On phones, tap the three
-dots on the artist's card to find this option.
+In the **On Deck** tab, choose the hand (**Pass**) to skip an artist for this dig
+and set their DJ preference to **Less** for future digs. Their producer preference
+stays unchanged. While you’re still on On Deck, choose the pickaxe (**Dig**) to include
+the artist again and restore their previous DJ preference. A newer preference edit
+takes priority. Passed artists disappear when you leave On Deck, reload or start the dig.
 
 **Start dig** appears beside the counts above the cards on phones and below the counts
 in the right sidebar on desktop. It stays disabled until sets are ready.
@@ -796,9 +796,9 @@ Search results are cached for `fetch.search_cache_hours` (default 24). `digs pre
 explicitly rechecks discovery, reusing already prepared page contents. Automatic checks retain the existing
 per-outcome search cooldowns. `fetch.selector_skip_cooldown_hours` defaults to 168. Manual addition
 overrides a selector's automatic cooldown and clears their skip cooldown while reusing fresh search results. A source
-challenge stops the current preparation attempt; Retry and an explicit refresh can search again
-immediately. Successful preparation records source checks and pending sets; only completed digs
-appear in History. Ordinary reads stay cache-only.
+challenge stops the current preparation attempt. After restoring access, select the artist
+again in search to recheck their sets immediately. Successful preparation records source
+checks and pending sets. Only completed digs appear in History. Ordinary reads stay cache-only.
 
 Listen contains the New and Reviewed tabs. On phones, tap a playable track card to
 start or resume playback in Now Playing. Tap the current track or the mini-player

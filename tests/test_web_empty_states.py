@@ -239,4 +239,12 @@ def test_empty_artist_sections_use_compact_watermarks(browser_page):
         page.goto("http://crate.test/?view=people&person=7")
         for section in ("recommendations", "collection", "tracklists"):
             check_watermark(page.locator(f".profile-section-{section}"), size=36)
+        if theme == "light":
+            card = page.locator(".mobile-profile-heading .portrait-card")
+            mark = card.locator('[data-artwork="missing"] .artwork-fallback-mark')
+            expect(mark).to_be_visible()
+            muted = card.locator(".portrait-card-details").evaluate(
+                "el => getComputedStyle(el).color"
+            )
+            expect(mark).to_have_css("color", muted)
         capture(page, "artist-profile")

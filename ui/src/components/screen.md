@@ -58,7 +58,7 @@ same variant. Desktop keeps its grid and sidebar layout.
 
 | Screen                                                     | Shared surface                                                       | Interaction                                                                                    |
 | ---------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| New Dig, On Deck                                           | Portrait cards in a stack                                            | Count sets, open the artist by name, keep the pickaxe and the options menu separate.           |
+| New Dig, On Deck                                           | Portrait cards in a stack                                            | Tap the card to open the artist. Choose the hand to pass or the pickaxe to dig.                |
 | New Dig, History                                           | Portrait cards in a stack                                            | Show track count and date. The card opens Last dig.                                            |
 | Artists and profile                                        | Portrait cards, then content panels and section lists on the profile | Show collection count and the next-dig toggle. Keep trust controls and reviews in the profile. |
 | Listen, Reviewed and Downloads                             | Cover cards in a stack                                               | Tap artwork to play and the title to inspect. Download progress expands below the row.         |

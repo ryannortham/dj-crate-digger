@@ -7,7 +7,7 @@ from auth_helpers import create_owner_app as create_app
 from playwright.sync_api import expect
 from test_prepared_digs import prepared as prepared
 from test_web_browser import open_app
-from web_helpers import PreparedDigDouble, fulfil_web_response, resize_and_settle
+from web_helpers import PreparedDigDouble, fulfil_web_response, resize_and_settle, settle
 
 
 def _click_card_body(page, card):
@@ -139,7 +139,7 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
     expect(cards).to_have_count(10)
 
 
-def _assert_deck_artist_alignment(row, *, wrapped):
+def _assert_deck_artist_alignment(row, *, truncated):
     # Empty inline blocks sit on the text baseline. The centre of a line box
     # differs from the baseline by a font-dependent amount.
     geometry = row.evaluate("""row => {
@@ -151,38 +151,49 @@ def _assert_deck_artist_alignment(row, *, wrapped):
             marker.remove();
             return y;
         };
+        const bounds = selector => row.querySelector(selector).getBoundingClientRect();
         const name = row.querySelector(".dig-person-name");
-        const range = document.createRange();
-        range.selectNodeContents(name);
-        const lines = range.getClientRects();
-        const badges = Array.from(row.querySelectorAll('[aria-label="Genres"] [data-slot="badge"]'));
-        const labels = badges.map(badge => badge.querySelector('[data-slot="badge-label"]'));
         const card = row.getBoundingClientRect();
-        const action = row.querySelector(".dig-membership-toggle");
-        const tile = action.getBoundingClientRect();
-        // A transparent border can extend the touch target beyond the painted tile.
-        const style = getComputedStyle(action);
-        const clipped = style.backgroundClip === "padding-box";
-        const top = tile.top + (clipped ? parseFloat(style.borderTopWidth) : 0);
-        const right = tile.right - (clipped ? parseFloat(style.borderRightWidth) : 0);
-        const icon = row.querySelector(".lucide-pickaxe").getBoundingClientRect();
-        const pills = badges.map(badge => badge.getBoundingClientRect());
+        const tile = bounds(".deck-choice");
+        const track = getComputedStyle(row.querySelector(".deck-choice"), "::before");
+        const title = name.getBoundingClientRect();
+        const summary = bounds(".portrait-card-summary");
+        const dig = bounds('.deck-choice [value="dig"]');
+        const pass = bounds('.deck-choice [value="pass"]');
+        const pills = Array.from(row.querySelectorAll(
+            '[aria-label="Genres"] [data-slot="badge"]'
+        ), el => el.getBoundingClientRect());
         return {
-            lines: lines.length,
-            baselines: [baseline(name), ...labels.map(baseline)],
+            truncated: name.scrollWidth > name.clientWidth,
+            overflow: getComputedStyle(name).textOverflow,
+            height: card.height,
+            left: [summary.left, pills[0].left],
+            baselines: [baseline(name), ...Array.from(row.querySelectorAll(
+                '[aria-label="Genres"] [data-slot="badge-label"]'
+            ), baseline)],
             insets: [
-                lines[0].left - card.left, top - card.top, card.right - right,
-                pills[0].left - name.getBoundingClientRect().right,
+                tile.top + parseFloat(track.top) - card.top,
+                card.bottom - tile.bottom + parseFloat(track.bottom),
+                card.right - tile.right + parseFloat(track.right),
+                pills[0].left - title.right,
                 ...pills.map(pill => card.bottom - pill.bottom),
             ],
-            iconInsets: [icon.top - card.top, card.right - icon.right],
-            endGap: right - pills.at(-1).right,
+            choiceCentres: [dig.left + dig.width / 2, pass.left + pass.width / 2],
+            stacked: dig.bottom <= pass.top && tile.width === dig.width,
+            gaps: [
+                summary.left - title.right, tile.left - summary.right,
+                pills[0].top - summary.bottom,
+                ...pills.flatMap(pill => [card.bottom - pill.bottom, tile.left - pill.right]),
+            ],
         };
     }""")
-    assert geometry["lines"] == (2 if wrapped else 1)
-    assert len(geometry["baselines"]) > 1
-    assert min(geometry["insets"]) > 0 and geometry["endGap"] >= -0.5
-    for key in ("insets", "iconInsets", "baselines"):
+    assert geometry["height"] == 92
+    assert geometry["truncated"] == truncated
+    assert geometry["overflow"] == "ellipsis"
+    assert min(geometry["gaps"]) > 0, geometry
+    assert geometry["stacked"]
+    assert geometry["insets"][0] == 8
+    for key in ("left", "baselines", "insets", "choiceCentres"):
         values = geometry[key]
         assert max(values) - min(values) < 0.5, (key, values)
 
@@ -191,40 +202,42 @@ def _check_phone_deck_layout(page, genres):
     start = page.get_by_role("button", name="Start dig", exact=True)
     row = page.locator("[data-media-card=portrait]").nth(1)
     tags = row.get_by_role("list", name="Genres").locator("[data-genre-tag]")
-    options = row.get_by_role("button", name="Options for Selector 2")
-    remove = row.get_by_role("button", name="Remove Selector 2 from this dig")
-    expect(remove).to_have_attribute("aria-pressed", "true")
-    expect(remove.locator(".lucide-pickaxe")).to_be_visible()
+    toggle = row.get_by_role("radio", name="Dig for Selector 2")
+    expect(toggle).to_have_attribute("aria-checked", "true")
+    expect(toggle.locator(".lucide-pickaxe")).to_be_visible()
+    group = row.get_by_role("radiogroup", name="Selection for Selector 2")
+    expect(group).to_have_attribute("aria-orientation", "vertical")
+    expect(group.get_by_role("radio")).to_have_count(2)
+    passed = group.get_by_role("radio", name="Pass on Selector 2")
+    expect(passed.locator(".lucide-hand")).to_be_visible()
+    expect(passed).not_to_be_checked()
     for width in (390, 320, 430):
         resize_and_settle(page, width, 844)
         expect(start).to_be_in_viewport(ratio=1)
-        expect(options).to_be_in_viewport(ratio=1)
+        expect(toggle).to_be_in_viewport(ratio=1)
         portrait = row.locator(".portrait").bounding_box()
         card = row.bounding_box()
         name = row.locator(".dig-person-name").bounding_box()
-        assert portrait["width"] >= max(100, card["width"] / 3)
-        assert 84 <= portrait["height"] == card["height"] <= 115
+        assert portrait["width"] >= 100
         assert name["x"] == portrait["x"]
         assert abs(name["y"] + name["height"] - card["y"] - card["height"]) < 1
+        assert 84 <= portrait["height"] == card["height"] <= 115
         expect(tags.first).to_have_text(genres[0])
         labels = tags.all_text_contents()
         hidden = len(genres) - len(labels) + 1
         assert labels == [*genres[:-hidden], f"+{hidden}"]
         boxes = [tag.bounding_box() for tag in tags.all()]
-        action = remove.bounding_box()
-        count = row.locator(".portrait-card-summary").bounding_box()
-        assert abs(count["x"] - boxes[0]["x"]) < 1
-        assert abs(count["y"] + count["height"] / 2 - action["y"] - action["height"] / 2) < 1
         assert max(box["y"] for box in boxes) - min(box["y"] for box in boxes) < 1
         gaps = [
             right["x"] - left["x"] - left["width"]
             for left, right in zip(boxes, boxes[1:], strict=False)
         ]
         assert min(gaps) > 0 and max(gaps) - min(gaps) < 1
-        _assert_deck_artist_alignment(row, wrapped=False)
-        _assert_deck_artist_alignment(
-            page.locator("[data-media-card=portrait]").nth(2), wrapped=True
-        )
+        _assert_deck_artist_alignment(row, truncated=False)
+        failed = page.locator("[data-media-card=portrait]").nth(2)
+        _assert_deck_artist_alignment(failed, truncated=True)
+        expect(failed.get_by_role("radio")).to_have_count(2)
+        expect(failed.get_by_role("button", name="Retry")).to_have_count(0)
         overflow = row.get_by_role("button", name=f"Show {hidden} more genre")
         assert min(overflow.bounding_box()[side] for side in ("width", "height")) >= 44
         overflow.click()
@@ -235,12 +248,12 @@ def _check_phone_deck_layout(page, genres):
         assert bounds["x"] >= 10 and bounds["x"] + bounds["width"] <= width - 10
         page.keyboard.press("Escape")
         expect(popover).to_be_hidden()
-        for control in (options, remove):
-            assert min(control.bounding_box()[side] for side in ("width", "height")) >= 44
+        for choice in (toggle, passed):
+            assert min(choice.bounding_box()[side] for side in ("width", "height")) >= 44
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-def test_removing_cards_collapses_the_gap_and_preserves_feedback(browser_page):
+def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
     width = 390
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
@@ -253,64 +266,48 @@ def test_removing_cards_collapses_the_gap_and_preserves_feedback(browser_page):
     )
     genres = ["Dance", "Tech House", "House", "Bass House"]
     draft.rows[1]["genre_tags"] = genres
-    # Each word fits the narrowest portrait. Together they wrap even at 430px.
+    # Exercise truncation even at 430px.
     draft.rows[2].update(
-        name="Warehouse Collective", status="empty", sets=[], manual=True, genre_tags=genres[:1]
+        name="Warehouse Collective DJs",
+        status="failed",
+        sets=[],
+        manual=True,
+        genre_tags=genres[:1],
     )
     page.get_by_role("button", name="New Dig", exact=True).click()
-    page.evaluate("""() => {
-        document.documentElement.style.setProperty('--motion-panel', '600ms');
-        document.documentElement.style.setProperty('--ease-standard', 'linear');
-    }""")
     cards = page.locator(".dig-selector")
     expect(cards).to_have_count(3)
     expect(page.get_by_role("button", name="Dislike Selector 1")).to_have_count(0)
     expect(cards.locator('a[href^="https://"]')).to_have_count(0)
     expect(cards.first.get_by_role("link", name="Selector 1")).to_be_visible()
-    expect(cards.locator(".portrait-card-summary")).to_have_text(["1 set", "2 sets", "0 sets"])
+    expect(cards.locator(".portrait-card-summary")).to_have_text(
+        ["1 set", "2 sets", "Couldn’t check sets"]
+    )
     _check_phone_deck_layout(page, genres)
     page.emulate_media(reduced_motion="no-preference")
     resize_and_settle(page, width, 900)
-    first = cards.first.bounding_box()
-    next_y = cards.nth(1).bounding_box()["y"]
-    toggle = page.get_by_role(
-        "button", name="Remove Selector 1 from this dig", exact=True, include_hidden=True
-    )
-    expect(toggle).to_be_enabled()
-    toggle.evaluate("e => e.click()")
-    page.wait_for_function("document.getAnimations().some(a => a.id === 'dig-card-remove')")
-    state = page.evaluate("""() => {
-        const animation = document.getAnimations().find(a => a.id === 'dig-card-remove');
-        animation.pause();
-        animation.currentTime = 300;
-        const cards = document.querySelectorAll('.dig-selector');
-        return {
-            duration: animation.effect.getTiming().duration,
-            height: cards[0].getBoundingClientRect().height,
-            opacity: Number(getComputedStyle(cards[0]).opacity),
-            nextY: cards[1].getBoundingClientRect().y,
-        };
-    }""")
-    expect(toggle).to_be_disabled()
-    assert state["duration"] == 600
-    assert 0 < state["height"] < first["height"]
-    assert 0 < state["opacity"] < 1
-    assert first["y"] < state["nextY"] < next_y
-    expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_disabled()
-    page.evaluate("document.getAnimations().find(a => a.id === 'dig-card-remove').play()")
-    expect(cards).to_have_count(2)
-    assert abs(cards.first.bounding_box()["y"] - first["y"]) < 1
+    settle(cards.first)
+    before = [card.bounding_box() for card in cards.all()]
+    toggle = page.get_by_role("radio", name="Dig for Selector 1", exact=True)
+    passed = page.get_by_role("radio", name="Pass on Selector 1", exact=True)
+    passed.click()
+    expect(passed).to_be_checked()
+    expect(toggle).to_have_attribute("aria-checked", "false")
+    assert draft.rows[0]["verdict"] == "down"
+    assert not draft.rows[0]["removed"]
+    counts = page.get_by_role("region", name="Dig summary").locator("dd")
+    expect(counts).to_have_text(["1", "2"])
+    assert [card.bounding_box() for card in cards.all()] == before
+    expect(cards.nth(1)).not_to_contain_text("Test Venue")
+    expect(cards.nth(1)).not_to_contain_text("Another venue")
+    # Radix selects on focus while the arrow key is held.
+    page.keyboard.down("ArrowUp")
+    expect(toggle).to_be_focused()
+    page.keyboard.up("ArrowUp")
+    expect(toggle).to_be_checked()
+    expect(counts).to_have_text(["2", "3"])
     assert draft.rows[0]["verdict"] is None
-    assert draft.rows[0]["removed"]
-    expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
-    page.get_by_role("button", name="Options for Selector 2", exact=True).click()
-    expect(cards.locator('a[href^="https://"]')).to_have_count(0)
-    expect(cards.first).not_to_contain_text("Test Venue")
-    expect(cards.first).not_to_contain_text("Another venue")
-    page.get_by_role("button", name="Dislike Selector 2", exact=True).click()
-    expect(cards).to_have_count(1)
-    assert draft.rows[1]["verdict"] == "down"
-    _click_card_body(page, cards.first)
+    _click_card_body(page, cards.nth(2))
     expect(page.locator("#person-heading")).to_have_text(draft.rows[2]["name"])
 
 
@@ -346,9 +343,7 @@ def test_dig_panel_hosts_controls_progress_and_results(browser_page):
     bounds, main = panel.bounding_box(), page.locator("main").bounding_box()
     assert abs(bounds["y"] + bounds["height"] - main["y"]) < 2
     page.locator("main").evaluate("e => e.scrollTop = e.scrollHeight")
-    page.get_by_role("button", name="Options for Selector 12", exact=True).click()
-    page.locator("main").evaluate("e => e.scrollTop = e.scrollHeight")
-    last = page.get_by_role("button", name="Dislike Selector 12", exact=True)
+    last = page.get_by_role("radio", name="Dig for Selector 12", exact=True)
     expect(last).to_be_in_viewport()
     expect(start).to_be_in_viewport()
     assert last.bounding_box()["y"] + last.bounding_box()["height"] <= main["y"] + main["height"]
@@ -365,7 +360,7 @@ def test_dig_panel_hosts_controls_progress_and_results(browser_page):
     expect(result).to_be_hidden()
 
 
-def test_two_column_removal_moves_cards_across_columns(browser_page):
+def test_two_column_pass_keeps_cards_and_set_links_in_place(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 2135, "height": 1000})
     page.emulate_media(reduced_motion="no-preference")
@@ -381,35 +376,28 @@ def test_two_column_removal_moves_cards_across_columns(browser_page):
     draft.rows[3].update(status="empty", sets=[], manual=True)
     page.get_by_role("button", name="New Dig", exact=True).click()
     page.wait_for_function("!document.activeViewTransition")
-    page.evaluate("document.documentElement.style.setProperty('--motion-panel', '600ms')")
     cards = page.locator(".dig-selector")
     expect(cards).to_have_count(4)
+    settle(cards.nth(1))
     old_first = cards.first.bounding_box()
     old_second = cards.nth(1).bounding_box()
     assert cards.evaluate_all("els => new Set(els.map(e => e.offsetHeight)).size") == 1
-    page.get_by_role("button", name="Remove Selector 1", exact=True).click()
-    expect(cards).to_have_count(3)
-    page.wait_for_function("document.getAnimations().some(a => a.id === 'dig-card-move')")
-    for animation in page.evaluate(
-        "document.getAnimations().filter(a => a.id === 'dig-card-move').map(a => a.effect.getTiming().duration)"
-    ):
-        assert animation == 600
-    page.wait_for_function("!document.getAnimations().some(a => a.id === 'dig-card-move')")
-    new_first = cards.first.bounding_box()
-    assert abs(new_first["x"] - old_first["x"]) < 1
-    assert abs(new_first["y"] - old_first["y"]) < 1
-    assert new_first["x"] < old_second["x"]
-    assert draft.rows[0]["removed"]
-    assert draft.rows[0]["verdict"] is None
-    cards.first.locator(".sets-panel .appearance-event").click(trial=True)
-    cards.first.get_by_role("button", name="All 3 sets").click()
+    toggle = page.get_by_role("radio", name="Dig for Selector 1", exact=True)
+    page.get_by_role("radio", name="Pass on Selector 1", exact=True).click()
+    expect(toggle).not_to_be_checked()
+    expect(cards).to_have_count(4)
+    assert cards.first.bounding_box() == old_first
+    assert cards.nth(1).bounding_box() == old_second
+    assert draft.rows[0]["verdict"] == "down"
+    cards.nth(1).locator(".sets-panel .appearance-event").click(trial=True)
+    cards.nth(1).get_by_role("button", name="All 3 sets").click()
     sets = page.get_by_role("dialog", name="All sets")
     expect(sets.get_by_role("link")).to_have_count(3)
     expect(sets.get_by_role("link").last).to_have_attribute("href", "https://example.test/set/3")
-    assert cards.first.bounding_box() == new_first
+    assert cards.nth(1).bounding_box() == old_second
     page.keyboard.press("Escape")
     expect(sets).to_be_hidden()
-    _click_card_body(page, cards.first)
+    _click_card_body(page, cards.nth(1))
     expect(page.locator("#person-heading")).to_have_text("Selector 2")
 
 
@@ -464,8 +452,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page):
     page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     preparations = calls.count(("POST", "/api/digs/prepare"))
-    page.get_by_role("button", name="Options for Odd Mob", exact=True).click()
-    toggle = page.get_by_role("button", name="Remove Odd Mob from this dig")
+    toggle = page.get_by_role("radio", name="Dig for Odd Mob")
     expect(toggle).to_be_enabled()
     page.get_by_role("button", name="Start dig", exact=True).click()
     expect(page.get_by_text("Digging…", exact=True)).to_be_visible()

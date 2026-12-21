@@ -56,6 +56,7 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
     width = 390
     page = browser_page
     page.set_viewport_size({"width": width, "height": 1000})
+    page.add_init_script("localStorage.setItem('crate-digger-theme', 'light')")
     data = mock_app(page)
     artwork = [
         {
@@ -182,7 +183,12 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
         expect(portrait).to_have_attribute("data-face-aware", "true")
         expect(portrait).not_to_have_css("mask-image", "none")
         bounds = portrait.bounding_box()
-        assert bounds["width"] >= 100 and bounds["height"] == 92
+        assert bounds["height"] == 92
+        identity = card.locator(".portrait-card-identity")
+        assert bounds["width"] == identity.bounding_box()["width"] + 16
+        expect(identity.locator(".portrait-card-name")).to_have_css("color", "rgb(24, 31, 44)")
+        fade = identity.evaluate("el => getComputedStyle(el, '::before').backgroundImage")
+        assert "linear-gradient" in fade and "rgba(0, 0, 0, 0.72)" not in fade
         expect(card.get_by_role("list", name="Genres")).to_be_visible()
         return bounds
 
@@ -195,9 +201,24 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
         check_thumbnail(row.locator(".row-cover"))
         _check_phone_row(page, row, check_genre=section == "collection")
     profile_sets = set_layout(page.locator(".profile-section-tracklists"))
+    # Hold an uncached portrait so we see the loading state in both places.
+    pending = []
+    photo = "https://resources.tidal.com/next.jpg"
+    data["dig"].rows[0]["artwork"] = [{**artwork[0], "url": photo}]
+    page.route(photo, lambda route: pending.append(route))
     page.get_by_role("button", name="New Dig", exact=True).click()
     portrait = page.locator(".dig-selector .person-card-image").first
+    identity = page.locator(".dig-selector .portrait-card-identity").first
+    for image in (portrait, page.locator(".dig-mural-portrait").first):
+        expect(image.locator(".artwork-spinner")).to_be_visible()
+        expect(image.locator(".artwork-fallback")).to_be_hidden()
+    assert identity.evaluate("el => getComputedStyle(el, '::before').backgroundImage") == "none"
+    loading = portrait.bounding_box()
+    page.unroute(photo)
+    for route in pending:
+        route.fallback()
     deck = check_portrait(page.locator(".dig-selector").first)
+    assert deck == loading
     assert all(deck[key] == directory[key] for key in ("x", "width", "height"))
     # Expanding from phone to a desktop with a wide sidebar leaves a narrow deck.
     # The sets must stay beside the photo, clear of the face and artist name.

@@ -660,7 +660,9 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page):
             const toggle = bounds('.portrait-card-action');
             const box = row.getBoundingClientRect();
             return title.right <= summary.left && summary.right <= toggle.left
-                && Math.abs(portrait.height - box.height) < 1
+                && Math.abs(title.left - portrait.left) < 1
+                && Math.abs(title.bottom - box.bottom) < 1
+                && box.height === 92 && Math.abs(portrait.height - box.height) < 1
                 && Math.abs(toggle.top - box.top - 4) < 1
                 && Math.abs(box.right - toggle.right - 4) < 1
                 && toggle.width === 44 && toggle.height === 44
@@ -693,10 +695,10 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page):
     expect(app_page.locator("#heading")).to_have_text("Artists")
     app_page.get_by_role("button", name="New Dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "Fisher"])
-    remove = app_page.get_by_role("button", name="Remove Fisher from this dig", exact=True)
-    expect(remove).to_be_visible()
-    remove.click()
-    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
+    toggle = app_page.get_by_role("radio", name="Pass on Fisher", exact=True)
+    toggle.click()
+    expect(toggle).to_be_checked()
+    assert data["dig"].rows[1]["verdict"] == "down"
     app_page.get_by_role("button", name="Artists", exact=True).click()
     expect(cards.first.locator("button.dig-membership-toggle")).to_have_attribute(
         "aria-pressed", "true"
@@ -1021,8 +1023,7 @@ def test_dig_landing_selection_search_and_navigation(app_page):
     assert not any(path == "/api/runs" and method == "POST" for method, path, _ in data["calls"])
     field = app_page.get_by_role("combobox", name="Add an artist or DJ")
     expect(app_page.locator(".portrait-card-summary")).to_have_text("1 set")
-    app_page.get_by_role("button", name="Options for Both").click()
-    expect(app_page.get_by_role("button", name="Dislike Both")).to_be_visible()
+    expect(app_page.get_by_role("button", name="Options for Both")).to_have_count(0)
     expect(app_page.get_by_role("link", name="Both @ Test Venue")).to_have_count(0)
     expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     assert not any(
@@ -1035,8 +1036,7 @@ def test_dig_landing_selection_search_and_navigation(app_page):
     app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="New Dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
-    app_page.get_by_role("button", name="Options for Both").click()
-    app_page.get_by_role("button", name="Dislike Both").click()
+    app_page.get_by_role("radio", name="Pass on Both").click()
     app_page.get_by_role("button", name="Search artists", exact=True).click()
     field.fill("Both")
     expect(app_page.get_by_role("option", name="Add Both to this dig")).to_be_visible()
@@ -1349,9 +1349,9 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     page.get_by_role("button", name="New Dig", exact=True).click()
     field = page.get_by_role("combobox", name="Add an artist or DJ")
     expect(page.locator(".dig-selector")).to_have_count(30)
-    options = page.get_by_role("button", name="Options for Selector 21", exact=True)
-    options.click()
-    expect(options).to_have_attribute("aria-expanded", "true")
+    toggle = page.get_by_role("radio", name="Pass on Selector 21", exact=True)
+    toggle.click()
+    expect(toggle).to_be_checked()
     page.wait_for_function("!document.activeViewTransition")
     page.locator(".dig-selector").nth(20).scroll_into_view_if_needed()
     deck_scroll = page.locator("main").evaluate("e => e.scrollTop")
@@ -1361,10 +1361,10 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     search.click()
     field.fill("Unfinished artist query")
     check_phone_brand(page)
-    expect(options).to_be_hidden()
+    expect(toggle).to_be_hidden()
     field.press("Escape")
     close.click()
-    expect(options).to_be_in_viewport()
+    expect(toggle).to_be_in_viewport()
     assert abs(page.locator("main").evaluate("e => e.scrollTop") - deck_scroll) < 1
     tabs = page.get_by_role("tablist", name="Dig views")
     on_deck = tabs.bounding_box()
@@ -1385,7 +1385,8 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     search.click()
     expect(field).to_have_value("Unfinished artist query")
     close.click()
-    expect(options).to_have_attribute("aria-expanded", "true")
+    expect(page.locator(".dig-selector")).to_have_count(29)
+    expect(toggle).to_have_count(0)
     page.wait_for_function("!document.activeViewTransition")
     page.wait_for_function(
         "expected => Math.abs(document.querySelector('main').scrollTop - expected) < 1",
@@ -1420,7 +1421,8 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     search.click()
     expect(field).to_have_value("Unfinished artist query")
     close.click()
-    expect(options).to_have_attribute("aria-expanded", "true")
+    expect(page.locator(".dig-selector")).to_have_count(29)
+    expect(toggle).to_have_count(0)
     page.wait_for_function("!document.activeViewTransition")
     page.wait_for_function(
         "expected => Math.abs(document.querySelector('main').scrollTop - expected) < 1",
