@@ -211,6 +211,8 @@ def _check_phone_deck_layout(page, genres):
     passed = group.get_by_role("radio", name="Pass on Selector 2")
     expect(passed.locator(".lucide-hand")).to_be_visible()
     expect(passed).not_to_be_checked()
+    expect(toggle.get_by_text("Dig", exact=True)).to_be_hidden()
+    expect(passed.get_by_text("Pass", exact=True)).to_be_hidden()
     for width in (390, 320, 430):
         resize_and_settle(page, width, 844)
         expect(start).to_be_in_viewport(ratio=1)
@@ -253,6 +255,18 @@ def _check_phone_deck_layout(page, genres):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+def _assert_labelled_deck_choice(card):
+    choices = card.get_by_role("radio")
+    expect(choices).to_have_count(2)
+    for choice, label in zip(choices.all(), ("Dig", "Pass"), strict=True):
+        expect(choice.get_by_text(label, exact=True)).to_be_visible()
+        expect(choice.locator("svg")).to_be_visible()
+        expect(choice).to_be_in_viewport(ratio=1)
+    dig, passed = [choice.bounding_box() for choice in choices.all()]
+    assert dig["height"] >= 44 and passed["height"] >= 44
+    assert dig["x"] == passed["x"] and dig["y"] + dig["height"] <= passed["y"]
+
+
 def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
     width = 390
     page = browser_page
@@ -284,6 +298,9 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
         ["1 set", "2 sets", "Couldn’t check sets"]
     )
     _check_phone_deck_layout(page, genres)
+    for tablet_width in (768, 1024):
+        resize_and_settle(page, tablet_width, 900)
+        _assert_labelled_deck_choice(cards.first)
     page.emulate_media(reduced_motion="no-preference")
     resize_and_settle(page, width, 900)
     settle(cards.first)
@@ -379,6 +396,7 @@ def test_two_column_pass_keeps_cards_and_set_links_in_place(browser_page):
     cards = page.locator(".dig-selector")
     expect(cards).to_have_count(4)
     settle(cards.nth(1))
+    _assert_labelled_deck_choice(cards.first)
     old_first = cards.first.bounding_box()
     old_second = cards.nth(1).bounding_box()
     assert cards.evaluate_all("els => new Set(els.map(e => e.offsetHeight)).size") == 1

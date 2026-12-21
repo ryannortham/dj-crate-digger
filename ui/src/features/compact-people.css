@@ -1,15 +1,17 @@
+.dig-selector {
+  --deck-choice-width: 6rem;
+}
 .setting-choices.deck-choice {
-  --choice-size: 36px;
   width: fit-content;
   flex: none;
-  grid-template-columns: var(--choice-size);
+  grid-template-columns: var(--deck-choice-width);
   padding: 0;
   background: var(--background);
 }
 .setting-choices.deck-choice .setting-choice {
-  width: var(--choice-size);
-  height: var(--choice-size);
-  min-height: var(--choice-size);
+  width: 100%;
+  height: var(--touch-target);
+  min-height: var(--touch-target);
   padding: 0;
   border: 3px solid transparent;
   background-clip: padding-box;
@@ -23,18 +25,41 @@
   opacity: 0.65;
 }
 .dig-selector .portrait-card-details {
-  padding-inline-end: calc(var(--touch-target) + var(--item-inset));
+  padding-inline-end: calc(var(--deck-choice-width) + var(--item-inset));
   .portrait-card-tools {
     margin-right: 0;
   }
 }
-@media (pointer: coarse) {
-  .setting-choices.deck-choice {
-    --choice-size: var(--touch-target);
+@media (width < 600px) {
+  .dig-selector {
+    --deck-choice-width: var(--touch-target);
+  }
+  .deck-choice .setting-choice span {
+    display: none;
+  }
+}
+@media (min-width: 600px) {
+  /* Use the same icon, label and selection treatment as Now Playing. */
+  .setting-choices.deck-choice .setting-choice {
+    gap: 6px;
+    font-size: var(--item-subtitle);
+    color: var(--foreground);
+    span {
+      min-width: 2.25rem;
+      text-align: start;
+    }
+    svg {
+      width: 18px;
+      height: 18px;
+    }
+    &[data-state="checked"],
+    &:active {
+      background-color: var(--secondary);
+      color: var(--primary);
+    }
   }
 }
 .portrait-card .deck-choice {
-  --choice-size: var(--touch-target);
   position: absolute;
   inset-inline-end: var(--portrait-button-inset);
   top: 50%;

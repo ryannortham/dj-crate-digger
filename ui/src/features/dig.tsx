@@ -6,7 +6,7 @@ import {
 } from "@/components/screen";
 import { FieldActionButton } from "@/components/field-action-button";
 import {
-  Choice as IconChoice,
+  Choice as DeckOption,
   ChoiceGroup,
 } from "@/components/ui/choice-group";
 import { InputGroupAddon } from "@/components/ui/input-group";
@@ -390,22 +390,22 @@ function DeckChoice({
         if (!pending) onChange(value === "pass" ? "down" : "clear");
       }}
     >
-      <IconChoice
-        size="icon"
+      <DeckOption
         value="dig"
         aria-label={`Dig for ${person.name}`}
         tooltip={passed ? "Undo pass and restore DJ preference" : "Dig"}
       >
         <Pickaxe />
-      </IconChoice>
-      <IconChoice
-        size="icon"
+        <span>Dig</span>
+      </DeckOption>
+      <DeckOption
         value="pass"
         aria-label={`Pass on ${person.name}`}
         tooltip="Pass and lower DJ preference"
       >
         <ReviewIcon verdict="dismiss" />
-      </IconChoice>
+        <span>Pass</span>
+      </DeckOption>
     </ChoiceGroup>
   );
 }
