@@ -19,7 +19,9 @@ import { Dig, prefetchDig } from "./dig";
 
 vi.mock("./artwork-loader", () => ({ requestArtwork: vi.fn() }));
 
+const originalScroll = HTMLElement.prototype.scrollIntoView;
 beforeEach(() => {
+  HTMLElement.prototype.scrollIntoView = vi.fn();
   queryClient.setQueryDefaults(["artwork-people"], {
     queryFn: async () => ({}),
   });
@@ -40,6 +42,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  HTMLElement.prototype.scrollIntoView = originalScroll;
   queryClient.clear();
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -280,6 +283,10 @@ it("groups verification by source and rechecks only the artist chosen in search"
     expect(JSON.parse(writes[0][1]?.body as string)).toMatchObject({
       name: "A",
       refresh: true,
+    });
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({
+      block: "nearest",
+      behavior: "instant",
     });
   });
 });
