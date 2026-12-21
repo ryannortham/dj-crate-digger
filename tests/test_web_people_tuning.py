@@ -340,7 +340,7 @@ def check_loaded_profile(app_page):
     assert gap > 0
     assert tracks["y"] - trust["y"] - trust["height"] == pytest.approx(gap, abs=1)
     expect(facts.locator("dt")).to_have_text(["Liked:", "Passed:", "Disliked:", "Cooldown until:"])
-    expect(card.locator(".artist-trust-slider")).to_have_count(2)
+    expect(card.get_by_role("slider")).to_have_count(2)
     for section, label in (
         ("collection", "Collection · 6"),
         ("recommendations", "Tracks · 3"),
@@ -478,7 +478,7 @@ def check_profile_layout(app_page, card, facts, links):
         expect(card.get_by_role("button", name="Back", exact=True)).to_have_css(
             "background-color", "rgba(0, 0, 0, 0.5)"
         )
-    assert card.locator(".artist-trust-slider").first.bounding_box()["width"] >= 100
+    assert card.get_by_role("slider").first.bounding_box()["width"] >= 100
 
 
 def check_artist_card_layout(app_page, cards, width):
@@ -511,21 +511,16 @@ def check_artist_card_layout(app_page, cards, width):
         return
     tags = card.get_by_role("list", name="Genres", exact=True)
     expect(card.locator(".person-genres > span")).to_have_text("Genres:")
-    expect(card.locator(".artist-affinity > .text-muted-foreground")).to_have_text(
-        ["Producer:", "Selector:"]
-    )
-    labels = card.locator(".artist-affinity > .text-muted-foreground").all()
-    metadata = card.locator(".person-metadata dt").all()
-    if width >= 1440:
-        for label, fact in zip(labels, metadata, strict=False):
-            label_box, fact_box = label.bounding_box(), fact.bounding_box()
-            assert (
-                abs(
-                    (label_box["y"] + label_box["height"] / 2)
-                    - (fact_box["y"] + fact_box["height"] / 2)
-                )
-                < 1
-            )
+    labels = card.locator(".artist-affinity > .text-muted-foreground")
+    expect(labels).to_have_text(["Producer", "Selector"])
+    assert card.get_by_role("slider").evaluate_all("""dials => {
+        const [first, second] = dials.map(dial => dial.getBoundingClientRect());
+        return first.right <= second.left && first.top === second.top &&
+            dials.every(dial => {
+                const [value, arc, label] = Array.from(dial.children, el => el.getBoundingClientRect());
+                return value.bottom <= arc.top && arc.bottom <= label.top;
+            });
+    }""")
 
     items = tags.get_by_role("listitem")
     texts = items.all_text_contents()
@@ -593,7 +588,7 @@ def check_artist_card_layout(app_page, cards, width):
         assert abs(controls["y"] - first["y"] - 16) < 1
     expect(card.get_by_role("slider")).to_have_count(2)
     expect(card.get_by_role("slider", name="Producer trust for Both")).to_be_visible()
-    assert round(card.locator(".artist-trust-slider").first.bounding_box()["width"]) >= 50
+    assert round(card.get_by_role("slider").first.bounding_box()["width"]) >= 50
     assert (
         abs(
             card.locator(".person-genres").bounding_box()["x"]

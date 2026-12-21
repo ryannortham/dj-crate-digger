@@ -36,7 +36,7 @@ mode they preserve paid assessments, frozen examples and fitted coefficients. On
 change. HTTP queue/detail reads, review writes and affinity controls never call the judge, including
 when answers are missing. Missing assessments stay withheld; feedback cannot supply a missing fit.
 The UI retains the current listening row/order until the next list load, as before; the server's
-next ranking already includes local feedback. The sliders refresh from current reviews.
+next ranking already includes local feedback. The dials refresh from current reviews.
 
 Producer/Selector controls also appear in activity mode. A manual edit stores the difference
 from the automatic value at the time of editing, rather than a fixed replacement rating.
@@ -64,23 +64,24 @@ Adjustment values allow [-2,2], the full difference between automatic and desire
 [-1,1]. The separate step operation still moves one role by 0.1 and records an idempotent
 receipt for callers that request it.
 
-### Artist trust sliders
+### Artist trust dials
 
 The Artists directory on desktop and profiles on all screens show independent Producer
-and Selector sliders. The thumb and fill show the effective `roles[role].value`
-relative to the neutral midpoint. Screen readers announce the signed value to two decimal
+and Selector dials. The pointer and arc show the effective `roles[role].value`
+relative to zero at 12 o’clock. The number above each dial shows the value to two
+decimal places. Screen readers announce the signed value with up to two decimal
 places. This is the artist-level input to local feedback.
 A track’s actual contribution also depends on its frozen baseline, exclusions and caps.
 
-Dragging previews the target locally. Releasing the thumb or using the keyboard saves
+Dragging previews the target locally. Release, double-tap to zero or use the keyboard to save
 `target - roles[role].automatic` via `PUT /api/affinities/{person_id}`. Use the full
-automatic value for the subtraction. Setting the slider to zero offsets the current
+automatic value for the subtraction. Setting the dial to zero offsets the current
 evidence. Setting the adjustment to zero restores the automatic rating. The editor
 serialises writes and keeps the latest pending adjustment per role across navigation.
 After an uncertain save it reads back the adjustment and retries the same value on request.
 
 The API also supplies a separate collection, listening and review summary in
-`display_roles`. Artist search uses this summary for selector ordering. The sliders
+`display_roles`. Artist search uses this summary for selector ordering. The dials
 and local feedback use `roles` independently of that ordering.
 
 Each distinct owned recording contributes 0.25 support. Listening uses the existing session

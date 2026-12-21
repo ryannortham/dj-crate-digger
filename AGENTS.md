@@ -354,7 +354,7 @@ assessment feedback baselines. Search selection remains independent and makes no
 Validate migrations on an isolated database before live activation.
 Affinity edits store offsets from automatic evidence. On review changes, discard excess at
 either limit so the next opposing vote immediately moves the rating.
-The web sliders show effective Producer and Selector trust from `roles`. Save each target
+The web dials show effective Producer and Selector trust from `roles`. Save each target
 as an offset from that role's automatic review value. Keep `display_roles` out of the editor.
 
 

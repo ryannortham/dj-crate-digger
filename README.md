@@ -737,14 +737,19 @@ login or failure hints without failing a sync; explicit `links match` reports fa
 
 In **Artists**, use **Producer** to favour tracks someone makes or remixes and
 **Selector** to favour tracks they play in their sets. On phones, open the artist’s
-profile to find the sliders. Drag left to lower trust or right to raise it.
-The centre is neutral. Release to save. You can also use the arrow keys for
-small changes or Page Up and Page Down for larger ones.
+profile to find the dials. Drag right to raise trust or left to lower it.
+To adjust vertically on a touchscreen, hold until the number changes colour,
+then drag up or down. A quick vertical swipe scrolls the page. With a mouse
+you can drag in either direction straight away.
+
+Release to save. Double-tap or double-click a dial to set trust to zero at
+12 o’clock. Use the arrow keys for small changes or Page Up and Page Down
+for larger ones.
 
 Reviews keep moving trust after you adjust it. At maximum trust, extra likes
-cannot build up beyond the end of the slider. The next dislike for that role
-lowers trust immediately. The reverse applies at minimum trust. These sliders
-affect track recommendations. Use the pickaxe to change who is in your next dig.
+cannot build up beyond the limit. The next dislike for that role lowers trust
+immediately. The reverse applies at minimum trust. These dials affect track
+recommendations. Use the pickaxe to change who is in your next dig.
 
 **Settings** groups Account, Appearance, Connections, Discovery, Grouping and Logs.
 On phones, tap the Crate Digger logo at the top right to open Settings, then choose a

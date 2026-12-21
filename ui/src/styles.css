@@ -1074,7 +1074,8 @@ main:has(.activity-history[data-split="true"]) {
   row-gap: 0;
 }
 .person-preference .artist-affinities {
-  gap: 0;
+  --dial-size: 3.5rem;
+  font-size: 0.8125rem;
 }
 @container people-layout (max-width: 36rem) {
   .people-grid .person-row {
@@ -4406,33 +4407,56 @@ button.profile-track-select::after {
   max-width: 24rem;
 }
 .artist-affinities {
+  --dial-size: 5.5rem;
   display: grid;
-  gap: 0.5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   width: 100%;
   max-width: 24rem;
-}
-.artist-affinity {
-  display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr);
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2rem;
   font-size: 0.875rem;
 }
-.artist-trust-slider {
+.artist-affinities > :not(.artist-affinity) {
+  grid-column: 1 / -1;
+}
+.artist-affinity {
   --trust-colour: var(--primary);
-  --trust-rail: #707c8a;
-  height: 2rem;
-  cursor: pointer;
-  [data-slot="slider-track"] {
-    height: 4px;
-  }
-  [data-slot="slider-thumb"] {
-    border-width: 2px;
+  --trust-rail: color-mix(in srgb, var(--muted-foreground) 42%, var(--card));
+  display: grid;
+  grid-template-rows: 1.25rem auto 1.25rem;
+  justify-items: center;
+  align-items: center;
+  justify-self: center;
+  width: min(100%, 8rem);
+  border-radius: var(--radius);
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.artist-affinity[data-negative="true"] {
+  --trust-colour: var(--destructive);
+}
+.artist-affinity:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.artist-affinity[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+.artist-affinity[data-active="true"] {
+  cursor: grabbing;
+  .trust-value {
+    color: var(--trust-colour);
   }
 }
-:root:not(.dark) .artist-trust-slider [data-slot="slider-thumb"] {
-  background: var(--button-hover);
+.trust-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.trust-dial {
+  width: var(--dial-size);
+  aspect-ratio: 48 / 43;
+  margin-block: 0.125rem;
 }
 :root:not(.dark) [data-slot="switch"] {
   &[data-state="unchecked"] {
@@ -4442,33 +4466,6 @@ button.profile-track-select::after {
     background: var(--button-hover);
   }
 }
-.artist-trust-slider[data-negative="true"] {
-  --trust-colour: var(--destructive);
-}
-.artist-trust-slider [data-slot="slider-track"] {
-  background: linear-gradient(
-    to right,
-    var(--trust-rail) min(50%, var(--trust-position)),
-    var(--trust-colour) min(50%, var(--trust-position))
-      max(50%, var(--trust-position)),
-    var(--trust-rail) max(50%, var(--trust-position))
-  );
-}
-.artist-trust-slider [data-slot="slider-range"] {
-  display: none;
-}
-.artist-trust-slider [data-slot="slider-track"]::after {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 50%;
-  width: 2px;
-  transform: translateX(-50%);
-  background: var(--foreground);
-}
-.artist-trust-slider [data-slot="slider-thumb"] {
-  border-color: var(--trust-colour);
-}
-
 .artist-names {
   /* Contain the search's absolute live region within the workspace scroll area. */
   position: relative;

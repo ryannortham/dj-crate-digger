@@ -330,10 +330,6 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--touch-target);
   }
-  .profile-controls .artist-affinity {
-    min-height: var(--touch-target);
-    gap: 0.25rem;
-  }
   .person-profile :is(.profile-back, .profile-dig-toggle, .profile-links a),
   .dig-person-card .dig-membership-toggle {
     width: 44px;
@@ -423,13 +419,6 @@
   .person-profile .profile-person-metadata > div:has(time) dt {
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-  .person-profile .profile-controls .artist-affinities {
-    gap: 0;
-    max-width: none;
-  }
-  .profile-controls .artist-trust-slider {
-    height: var(--touch-target);
   }
   .person-profile .profile-links {
     margin-bottom: 0;
