@@ -3389,8 +3389,8 @@ main:has(#workspace[data-view="dig"]) {
     flex-shrink: 0;
     height: auto;
     border-top: 1px solid var(--hairline);
-    background: color-mix(in srgb, var(--sidebar) 78%, transparent);
-    backdrop-filter: blur(12px) saturate(140%);
+    background: color-mix(in srgb, var(--sidebar) 60%, transparent);
+    backdrop-filter: blur(5px) saturate(115%);
     padding: --spacing(1.5) var(--sidebar-inset)
       max(--spacing(1.5), env(safe-area-inset-bottom));
   }
@@ -3404,6 +3404,8 @@ main:has(#workspace[data-view="dig"]) {
     margin-inline: 0;
   }
   .nav-button {
+    color: color-mix(in srgb, var(--muted-foreground) 60%, var(--foreground));
+    text-shadow: 0 1px 3px var(--sidebar);
     flex: 1;
     flex-direction: column;
     gap: 3px;
@@ -3428,6 +3430,7 @@ main:has(#workspace[data-view="dig"]) {
     line-height: 16px;
   }
   .sidebar .nav-button svg {
+    filter: drop-shadow(0 1px 2px var(--sidebar));
     width: 21px;
     height: 21px;
     stroke-width: 1.75;
