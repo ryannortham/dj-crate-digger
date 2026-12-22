@@ -254,8 +254,8 @@ def pull_player(page, start, end, *, cancel=False):
                 if (group('sleeve-1')) return;
                 const parts = [rise, group('player-toggle'), group('player-previous'),
                     group('player-next'), group('player-reviews'),
-                    ...['details-rise', 'dock-rise', 'identity-rise', 'summary-rise'].map(name =>
-                        animations.find(a => a.animationName === name))];
+                    ...['player-fade', 'details-rise', 'dock-rise', 'identity-rise',
+                        'summary-rise'].map(name => animations.find(a => a.animationName === name))];
                 if (parts.every(a => a?.playState === 'paused' &&
                     a.currentTime === body.currentTime && a.effect.getTiming().duration === 10000))
                     return body.currentTime;
@@ -274,13 +274,14 @@ def pull_player(page, start, end, *, cancel=False):
             # inside the compact header would be visible behind the controls.
             assert (
                 page.evaluate("""getComputedStyle(document.documentElement,
-                '::view-transition-new(player-dock)').opacity""")
+                '::view-transition-new(player-dock-progress)').opacity""")
                 == "0"
             )
         else:
             # Returning to the player uses its album gradient until the pull settles.
-            expect(page.locator(".player-backdrop")).to_be_attached()
-            expect(page.locator(".player-backdrop canvas")).to_have_count(0)
+            backdrop = page.locator(".now-playing-sheet .player-backdrop")
+            expect(backdrop).to_be_attached()
+            expect(backdrop.locator("canvas")).to_have_count(0)
         assert page.evaluate("history.state.player.page") == origin
 
     swipe(page, start, end, on_move=check_held_frame, cancel=cancel)

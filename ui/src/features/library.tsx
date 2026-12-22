@@ -39,6 +39,7 @@ import {
 import type { InfiniteData } from "@tanstack/react-query";
 import { isPlayable, primaryProviderLink } from "./playback-tracks";
 import {
+  PlayerBackdrop,
   PlayerProviderLink,
   PlaybackControls,
   usePlayerLink,
@@ -921,6 +922,7 @@ function DetailDock({
   return (
     <div id="detail-heading" className="detail-dock" data-docked={phone.docked}>
       <div className="dock-row">
+        {phone.docked && <PlayerBackdrop track={track} compact />}
         <div className="dock-cover">
           <PlayingArtwork
             key={String(phone.docked)}

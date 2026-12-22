@@ -2083,6 +2083,14 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
     )
     section_position = region.evaluate("e => e.scrollTop")
     profile_position = page.locator("main").evaluate("e => e.scrollTop")
+    assert page.locator("main").evaluate("""main => {
+        const previous = main.scrollTop;
+        main.scrollTop = main.scrollHeight;
+        const last = main.querySelector('.profile-section-tracklists').getBoundingClientRect();
+        const player = document.querySelector('.mobile-mini').getBoundingClientRect();
+        main.scrollTop = previous;
+        return last.bottom < player.top;
+    }""")
     page.reload()
     expect(page.locator(".person-profile h1")).to_have_text("Artist 61")
     expect(region.locator(".phone-song")).to_have_count(45)

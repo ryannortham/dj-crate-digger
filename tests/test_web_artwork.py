@@ -253,7 +253,9 @@ def _check_artwork_bounds(page, width, url, sets):
             return gap > 0 && gap < 40;
         }""")
         toggle.press("Enter")
-        expect(page.locator(".player-backdrop")).to_have_count(0)
+        dock = page.locator(".dock-row .player-backdrop")
+        expect(dock).to_be_visible()
+        assert dock.evaluate("el => el.style.backgroundImage") == gradient
         expect(page.get_by_role("main", name="Track details", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="Play queue", exact=True)).to_have_count(0)
         expect(page.locator("#sheet-embed .transport")).to_be_visible()

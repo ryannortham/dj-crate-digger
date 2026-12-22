@@ -158,11 +158,11 @@
     overflow: hidden;
   }
 
-  /* Keep the artwork moving across the whole bar with a legible text layer. */
-  .mobile-mini .player-backdrop {
+  /* Keep both compact players legible over the moving artwork. */
+  :is(.mobile-mini, .dock-row) .player-backdrop {
     opacity: 0.78;
   }
-  .dark .mobile-mini .player-backdrop {
+  .dark :is(.mobile-mini, .dock-row) .player-backdrop {
     opacity: 0.47;
   }
 
@@ -977,6 +977,8 @@
     container-type: inline-size;
   }
   .dock-row {
+    position: relative;
+    isolation: isolate;
     display: grid;
     grid-template-columns: var(--cover-size) minmax(0, 1fr) auto;
     align-items: center;
@@ -986,13 +988,20 @@
     background: var(--card);
     --cover-size: 56px;
   }
-  .dock-cover {
-    position: relative;
+  .dock-row .player-backdrop {
+    border-radius: inherit;
   }
+  /* Stretch Now playing across the card, below links and playback controls. */
   .dock-cover button {
     position: absolute;
     inset: 0;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
+  }
+  .dock-row :is(.dock-identity a, .transport, .playback-progress) {
+    position: relative;
+  }
+  .detail-dock[data-docked="true"] .player-artist {
+    color: var(--foreground);
   }
   .dock-row .playing-art {
     width: var(--cover-size);

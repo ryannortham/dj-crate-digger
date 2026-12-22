@@ -2776,6 +2776,10 @@ main:has(#workspace[data-view="dig"]) {
     #sheet-embed .detail-dock {
       background: transparent;
     }
+    /* Reveal the compact timeline with the title, after the full one clears. */
+    #sheet-embed .dock-row .playback-progress {
+      view-transition-name: player-dock-progress;
+    }
     #sheet-embed .dock-identity {
       view-transition-name: player-identity;
     }
@@ -2832,9 +2836,12 @@ main:has(#workspace[data-view="dig"]) {
 ::view-transition-old(player-dock) {
   animation: dock-rise var(--motion-player) var(--ease-standard) both;
 }
+::view-transition-group(player-dock-progress),
 ::view-transition-group(player-identity) {
   z-index: 2;
 }
+::view-transition-new(player-dock-progress),
+::view-transition-old(player-dock-progress),
 ::view-transition-new(player-identity),
 ::view-transition-old(player-identity) {
   animation: identity-rise var(--motion-player) linear both;
@@ -2858,6 +2865,7 @@ main:has(#workspace[data-view="dig"]) {
 ::view-transition-new(.player-expand),
 ::view-transition-old(.player-expand),
 ::view-transition-old(player-dock),
+::view-transition-old(player-dock-progress),
 ::view-transition-old(player-identity),
 ::view-transition-old(player-summary),
 ::view-transition-old(player-tabs),
@@ -2910,15 +2918,16 @@ main:has(#workspace[data-view="dig"]) {
     opacity: 1;
   }
 }
+/* Crossfade the dock artwork over the same interval as player-fade. */
 @keyframes dock-rise {
   from {
     transform: translateY(var(--player-travel, 32dvh));
   }
   0%,
-  68% {
+  61% {
     opacity: 0;
   }
-  78%,
+  71%,
   100% {
     opacity: 1;
   }
@@ -3320,7 +3329,7 @@ main:has(#workspace[data-view="dig"]) {
   [data-player-page="details"]
     #sheet-detail
     > [data-slot="scroll-area-viewport"] {
-    scroll-padding-bottom: var(--bottom-bars);
+    scroll-padding-bottom: calc(var(--bottom-bars) + var(--item-inset));
   }
   [data-player-page="queue"] .play-queue-scroll {
     padding-bottom: calc(20px + var(--bottom-bars));
@@ -3329,7 +3338,7 @@ main:has(#workspace[data-view="dig"]) {
     #sheet-detail
     > [data-slot="scroll-area-viewport"],
   main:has(#workspace[data-view="dig"]) {
-    padding-bottom: var(--bottom-bars);
+    padding-bottom: calc(var(--bottom-bars) + var(--item-inset));
   }
   .mobile-body .player-slot,
   .mobile-tabs {
@@ -3561,7 +3570,9 @@ main:has(#workspace[data-view="dig"]) {
 .person-view .page-header {
   display: none;
 }
-.person-view {
+/* On phones the profile grows with its sections so main's bottom padding
+   follows the last row. Only desktop constrains the columns to a viewport. */
+.desktop-body .person-view {
   display: flex;
   flex-direction: column;
   padding-bottom: var(--workspace-gutter);

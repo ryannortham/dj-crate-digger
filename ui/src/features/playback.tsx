@@ -675,10 +675,10 @@ const Mesh = lazy(() =>
 
 export function PlayerBackdrop({
   track,
-  mini = false,
+  compact = false,
 }: {
   track: Track;
-  mini?: boolean;
+  compact?: boolean;
 }) {
   const playback = useContext(PlaybackContext);
   if (!playback) return null;
@@ -686,7 +686,7 @@ export function PlayerBackdrop({
     <Suspense fallback={null}>
       <Mesh
         track={track}
-        mini={mini}
+        compact={compact}
         playing={playback.animating}
         audio={playback.audio}
       />
@@ -1199,7 +1199,7 @@ export function MiniPlayback({
         onDismiss={onDismiss}
         state={playback?.state}
       >
-        <PlayerBackdrop track={track} mini />
+        <PlayerBackdrop track={track} compact />
         <TransportControls library={library} />
       </MiniPlayer>
     )

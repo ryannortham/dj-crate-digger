@@ -431,6 +431,12 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     player = page.get_by_role("dialog", name="Now playing", exact=True)
     viewport = sheet.locator("#sheet-detail [data-slot=scroll-area-viewport]").first
     sheet.locator("#detail-content").evaluate("el => el.style.minHeight = '1400px'")
+    expect(sheet.locator(".dock-row .player-backdrop")).to_have_count(0)
+    assert viewport.evaluate("""el => {
+        el.scrollTop = el.scrollHeight;
+        const last = el.querySelector('#detail-content').getBoundingClientRect();
+        return last.bottom < document.querySelector('.mobile-mini').getBoundingClientRect().top;
+    }""")
     viewport.evaluate("el => el.scrollTop=180")
     content = sheet.locator("#detail-content")
     reading_position = content.bounding_box()["y"]
@@ -447,7 +453,8 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     pause.tap()
     page.wait_for_function("document.querySelector('audio').paused")
     sheet.get_by_role("button", name="Play", exact=True).tap()
-    sheet.locator(".dock-cover button").tap()
+    # A tap in the card padding, outside the artwork, expands the same player.
+    sheet.locator(".dock-row").tap(position={"x": 4, "y": 24})
     expect(player.locator("#playing strong")).to_have_text("Track 2")
     page.wait_for_function("!document.querySelector('audio').paused")
     expect(page.locator("audio")).to_have_count(1)

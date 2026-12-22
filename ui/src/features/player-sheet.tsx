@@ -407,6 +407,7 @@ export function PhoneListening({
                 <TrackContent
                   {...props}
                   gestures={gestures}
+                  docked={expanding || props.docked}
                   retaining={expanding}
                 />
               ) : (
