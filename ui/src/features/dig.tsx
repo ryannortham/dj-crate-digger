@@ -43,7 +43,6 @@ import {
   ArrowLeft,
   ChevronRight,
   ArrowUpRight,
-  Search,
   X,
   Pickaxe,
   LoaderCircle,
@@ -78,11 +77,7 @@ import {
 } from "./artist-filters";
 import { useFilterWorkflow } from "@/hooks/use-filter-workflow";
 import { FilterPanel } from "@/components/filters";
-import {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from "@/components/ui/collapsible";
+import { Collapsible } from "@/components/ui/collapsible";
 import { Portrait } from "@/components/artwork";
 import { DigMural } from "@/components/dig-mural";
 import {
@@ -185,89 +180,37 @@ function PersonLink({
 }
 function DigArtistSearch({
   mobile,
-  open,
-  onOpenChange,
   ...props
-}: ComponentProps<typeof ArtistSearch> & {
-  mobile: boolean;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (open) content.current?.querySelector("input")?.focus();
-  }, [open]);
-  function toggle(next: boolean) {
-    onOpenChange(next);
-    if (!next) requestAnimationFrame(() => trigger.current?.focus());
-  }
+}: ComponentProps<typeof ArtistSearch> & { mobile: boolean }) {
   if (!mobile) return <ArtistSearch {...props} />;
   return (
-    <Collapsible className="dig-search" open={open} onOpenChange={toggle}>
-      <CollapsibleTrigger asChild>
-        <Button
-          ref={trigger}
-          variant="ghost"
-          size="icon"
-          aria-label="Search artists"
-          disabled={props.disabled}
-          className="size-11"
-        >
-          <Search className="size-5" />
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent
-        ref={content}
-        className="compact-dig-actions"
-        onKeyDownCapture={(event) => {
-          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
-          // The first Escape dismisses the command list, preserving the query.
-          if (
-            !event.currentTarget.querySelector(
-              '[cmdk-input][aria-expanded="true"]',
-            )
-          )
-            toggle(false);
-        }}
-      >
-        <CollapsibleTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Close search"
-            className="size-11"
-          >
-            <ArrowLeft className="size-5" />
-          </Button>
-        </CollapsibleTrigger>
-        <ArtistSearch
-          {...props}
-          inputVariant="plain"
-          placeholder="Add artist"
-          inputWrapper={(input, clear) => (
-            <SearchField>
-              {input}
-              {props.text && (
-                <InputGroupAddon
-                  align="inline-end"
-                  className="self-stretch py-0 pr-0 has-[>button]:mr-0"
+    <div className="library-search-controls dig-search">
+      <ArtistSearch
+        {...props}
+        inputVariant="plain"
+        placeholder="Search artists…"
+        inputWrapper={(input, clear) => (
+          <SearchField>
+            {input}
+            {props.text && (
+              <InputGroupAddon
+                align="inline-end"
+                className="self-stretch py-0 pr-0 has-[>button]:mr-0"
+              >
+                <FieldActionButton
+                  aria-label="Clear search"
+                  disabled={props.disabled}
+                  onKeyDown={(event) => event.stopPropagation()}
+                  onClick={clear}
                 >
-                  <FieldActionButton
-                    aria-label="Clear search"
-                    disabled={props.disabled}
-                    onKeyDown={(event) => event.stopPropagation()}
-                    onClick={clear}
-                  >
-                    <X />
-                  </FieldActionButton>
-                </InputGroupAddon>
-              )}
-            </SearchField>
-          )}
-        />
-      </CollapsibleContent>
-    </Collapsible>
+                  <X />
+                </FieldActionButton>
+              </InputGroupAddon>
+            )}
+          </SearchField>
+        )}
+      />
+    </div>
   );
 }
 
@@ -1132,7 +1075,6 @@ export function Dig({
     if (value === requestedTab.current) return;
     requestedTab.current = value;
     rememberTabScroll();
-    setSearchOpen(false);
     if (!restoring && !inlineControls && tab === "next" && finished)
       void nextDig();
     commitTab(value);
@@ -1152,7 +1094,6 @@ export function Dig({
   const [lastDig, setLastDig] = useTransitionedPhoneLayer("lastDig");
   const inHistoryDetail = historyDetailOpen(inlineControls, tab, lastDig);
   const [artistQuery, setArtistQuery] = useState(defaults.artistQuery);
-  const [searchOpen, setSearchOpen] = useState(false);
   const search = JSON.stringify(appliedFilters);
   const [pending, setPending] = useState<Set<number>>(new Set());
   const [preparing, setPreparing] = useState(false);
@@ -1484,7 +1425,7 @@ export function Dig({
   function renderLoadingControls() {
     return inlineControls && tab === "next" ? (
       <>
-        <Skeleton className="dig-search size-11" />
+        <Skeleton className="library-search-controls dig-search h-11" />
         <Skeleton className="dig-batch-summary" />
       </>
     ) : (
@@ -1584,7 +1525,6 @@ export function Dig({
           !data.can_start
         }
         onClick={() => {
-          setSearchOpen(false);
           setActiveDraft(data);
           void start("digs-start", { source: data.source });
         }}
@@ -1697,8 +1637,6 @@ export function Dig({
           ) : inlineControls && (digging || activeDraft) ? null : (
             <DigArtistSearch
               mobile={inlineControls}
-              open={searchOpen}
-              onOpenChange={setSearchOpen}
               optionLabel={(person) => `Add ${person.name} to this dig`}
               selected={selected}
               add={add}
@@ -1814,16 +1752,7 @@ export function Dig({
           })}
       </div>
       {resetting && <ListLoading label="Preparing your next dig…" />}
-      {emptyDeck && !prepareError && (
-        <EmptyState title="No sets available">
-          {inlineControls && !frozen && !searchOpen && (
-            <Button onClick={() => setSearchOpen(true)}>
-              <Search />
-              Add artist
-            </Button>
-          )}
-        </EmptyState>
-      )}
+      {emptyDeck && !prepareError && <EmptyState title="No sets available" />}
     </>
   );
   const renderDigHistoryContent = (current: PreparedDig) => (

@@ -1037,7 +1037,6 @@ def test_dig_landing_selection_search_and_navigation(app_page):
     assert not any(
         method == "POST" and path == "/api/digs/prepare" for method, path, _ in data["calls"]
     )
-    app_page.get_by_role("button", name="Search artists", exact=True).click()
     field.fill("New Person")
     app_page.get_by_role("option", name="Add “New Person”").click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
@@ -1045,7 +1044,6 @@ def test_dig_landing_selection_search_and_navigation(app_page):
     app_page.get_by_role("button", name="New Dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
     app_page.get_by_role("radio", name="Pass on Both").click()
-    app_page.get_by_role("button", name="Search artists", exact=True).click()
     field.fill("Both")
     expect(app_page.get_by_role("option", name="Add Both to this dig")).to_be_visible()
     field.press("ArrowDown")
@@ -1102,19 +1100,11 @@ def test_mobile_dig_search_replaces_the_deck_while_catalogues_load(app_page):
     tabs = app_page.get_by_role("tablist", name="Dig views", include_hidden=True)
     tabs_top = tabs.bounding_box()["y"]
     field = app_page.get_by_role("combobox", name="Add an artist or DJ")
-    trigger = app_page.get_by_role("button", name="Search artists", exact=True)
-    expect(field).to_be_hidden()
-    expect(trigger).to_be_in_viewport(ratio=1)
-    assert min(trigger.bounding_box()[side] for side in ("width", "height")) >= 44
-    trigger.click()
-    expect(field).to_be_focused()
-    expect(tabs).to_be_hidden()
-    field.press("Escape")
-    expect(trigger).to_be_focused()
+    expect(field).to_be_in_viewport(ratio=1)
+    expect(field).not_to_be_focused()
+    expect(field).to_have_attribute("placeholder", "Search artists…")
+    field.click()
     expect(tabs).to_be_visible()
-    assert abs(card.bounding_box()["y"] - card_top) < 1
-    trigger.click()
-    expect(field).to_be_focused()
     field_top = field.bounding_box()["y"]
     main = app_page.locator("main").bounding_box()
     with app_page.expect_request(
@@ -1210,9 +1200,6 @@ def test_mobile_dig_search_replaces_the_deck_while_catalogues_load(app_page):
     expect(field).to_have_value("")
     expect(field).to_be_focused()
     expect(clear).to_have_count(0)
-    app_page.get_by_role("button", name="Close search", exact=True).click()
-    expect(trigger).to_be_focused()
-    expect(field).to_be_hidden()
     expect(tabs).to_be_visible()
     expect(app_page.locator(".dig-matches")).to_be_hidden()
     settle(card)
@@ -1364,14 +1351,10 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     page.locator(".dig-selector").nth(20).scroll_into_view_if_needed()
     deck_scroll = page.locator("main").evaluate("e => e.scrollTop")
     assert deck_scroll > 500
-    search = page.get_by_role("button", name="Search artists", exact=True)
-    close = page.get_by_role("button", name="Close search", exact=True)
-    search.click()
     field.fill("Unfinished artist query")
     check_phone_brand(page)
     expect(toggle).to_be_hidden()
     field.press("Escape")
-    close.click()
     expect(toggle).to_be_in_viewport()
     assert abs(page.locator("main").evaluate("e => e.scrollTop") - deck_scroll) < 1
     tabs = page.get_by_role("tablist", name="Dig views")
@@ -1390,9 +1373,7 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     history_scroll = page.locator("main").evaluate("e => e.scrollTop")
     assert history_scroll > 1000
     page.get_by_role("tab", name="On Deck", exact=True).click()
-    search.click()
     expect(field).to_have_value("Unfinished artist query")
-    close.click()
     expect(page.locator(".dig-selector")).to_have_count(29)
     expect(toggle).to_have_count(0)
     page.wait_for_function("!document.activeViewTransition")
@@ -1426,9 +1407,7 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     page.get_by_role("button", name="Back to history").click()
     expect(select).to_be_focused()
     page.get_by_role("tab", name="On Deck", exact=True).click()
-    search.click()
     expect(field).to_have_value("Unfinished artist query")
-    close.click()
     expect(page.locator(".dig-selector")).to_have_count(29)
     expect(toggle).to_have_count(0)
     page.wait_for_function("!document.activeViewTransition")

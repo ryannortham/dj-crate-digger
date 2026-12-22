@@ -306,10 +306,6 @@ def test_phone_headers_share_segmented_tabs(download_page):
                 resize_and_settle(page, width, 844)
                 tabs.get_by_role("tab", name=first, exact=True).click()
                 expect(tabs.get_by_role("tab", selected=True)).to_have_text(first)
-            if title == "New Dig":
-                expect(
-                    page.get_by_role("button", name="Search artists", exact=True)
-                ).to_be_visible()
             check_phone_navigation(page, downloads=True)
             original = tabs.bounding_box()
             for label in (first, second):
@@ -335,11 +331,11 @@ def test_phone_headers_share_segmented_tabs(download_page):
                 metrics = tabs.evaluate("""list => {
                     const header = list.closest("header");
                     const heading = header.querySelector("h1");
-                    const search = header.querySelector('button[aria-label="Search artists"]');
+                    const search = header.querySelector(".search-field");
                     const buttons = [...list.querySelectorAll('[role="tab"]')];
                     const active = buttons.find(el => el.ariaSelected === "true");
                     const rect = el => el.getBoundingClientRect();
-                    const controls = [heading, search, list].filter(el => el?.offsetWidth);
+                    const controls = [heading, list];
                     const style = getComputedStyle(active);
                     const fill = getComputedStyle(active, "::before");
                     const inset = side => parseFloat(fill[side])
@@ -358,6 +354,7 @@ def test_phone_headers_share_segmented_tabs(download_page):
                                 ? hit.left - outer.left + inset("left")
                                 : outer.right - hit.right + inset("right"),
                         ],
+                        search: [rect(search).x, rect(search).y, rect(search).width, rect(search).height],
                         top: outer.top,
                         right: innerWidth - outer.right,
                         height: outer.height,

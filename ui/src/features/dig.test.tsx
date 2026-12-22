@@ -141,39 +141,31 @@ function mount(
   return { ...view, fetch, onPerson };
 }
 
-it("opens artist search in place and restores its trigger without losing a draft", async () => {
+it("keeps the tabs and artist draft visible when dismissing matches", async () => {
   mount(draft([selector(1, "Odd Mob")]), (url) =>
     url.startsWith("/api/people/search")
       ? Response.json({ items: [] })
       : undefined,
   );
-  const button = await screen.findByRole("button", { name: "Search artists" });
-  const field = () =>
-    screen.getByRole("combobox", { name: "Add an artist or DJ" });
-  expect(screen.queryByRole("combobox")).toBeNull();
-  fireEvent.click(button);
-  expect(field()).toHaveFocus();
-  fireEvent.change(field(), { target: { value: "Unfinished" } });
-  fireEvent.keyDown(field(), { key: "Escape" });
-  expect(field()).toHaveAttribute("aria-expanded", "false");
-  fireEvent.keyDown(field(), { key: "Escape" });
-  await waitFor(() => expect(button).toHaveFocus());
-  expect(screen.queryByRole("combobox")).toBeNull();
-  fireEvent.click(button);
-  expect(field()).toHaveValue("Unfinished");
-  fireEvent.click(screen.getByRole("button", { name: "Close search" }));
-  await waitFor(() => expect(button).toHaveFocus());
+  const field = await screen.findByRole("combobox", {
+    name: "Add an artist or DJ",
+  });
+  expect(field).not.toHaveFocus();
+  fireEvent.change(field, { target: { value: "Unfinished" } });
+  expect(field).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("tablist", { name: "Dig views" })).toBeVisible();
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(field).toHaveAttribute("aria-expanded", "false");
+  expect(field).toHaveValue("Unfinished");
   expect(screen.getByRole("button", { name: "Start dig" })).toBeEnabled();
 });
 
-it("opens the same artist search directly from an empty deck", async () => {
+it("keeps artist search available on an empty deck", async () => {
   mount(draft([]));
-  fireEvent.click(await screen.findByRole("button", { name: "Add artist" }));
+  expect(await screen.findByText("No sets available")).toBeVisible();
   expect(
     screen.getByRole("combobox", { name: "Add an artist or DJ" }),
-  ).toHaveFocus();
-  fireEvent.click(screen.getByRole("button", { name: "Close search" }));
-  expect(screen.getByRole("button", { name: "Add artist" })).toBeVisible();
+  ).toBeEnabled();
 });
 
 it("explains why Start dig is unavailable with no tracklist source", async () => {
@@ -270,7 +262,6 @@ it("groups verification by source and rechecks only the artist chosen in search"
   expect(
     screen.getByRole("button", { name: "Start dig" }),
   ).toHaveAccessibleDescription("1 set");
-  fireEvent.click(screen.getByRole("button", { name: "Search artists" }));
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "A" } });
   fireEvent.click(
     await screen.findByRole("option", { name: "Add A to this dig" }),
@@ -508,7 +499,9 @@ it("keeps an imported selection read-only while allowing a single retry", async 
   expect(
     screen.queryByRole("button", { name: "Options for Odd Mob" }),
   ).toBeNull();
-  expect(screen.getByRole("button", { name: "Search artists" })).toBeDisabled();
+  expect(
+    screen.getByRole("combobox", { name: "Add an artist or DJ" }),
+  ).toBeDisabled();
   expect(screen.queryByRole("radio", { name: /^Dig for Odd Mob/ })).toBeNull();
   act(() => {
     retry.click();
@@ -543,7 +536,7 @@ it.each(["rejected", "failed", "blocked"])(
       }),
     ).toBeEnabled();
     expect(
-      screen.getByRole("button", { name: "Search artists" }),
+      screen.getByRole("combobox", { name: "Add an artist or DJ" }),
     ).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Start dig" }));
     await waitFor(() =>
@@ -671,7 +664,9 @@ it("polls only the current batch and fills vacancies without remounting ready ca
   expect(preparing()).toHaveLength(2);
   expect(preparing()[0]).toBeVisible();
   expect(screen.queryByText(/No sets available/)).toBeNull();
-  expect(screen.getByRole("button", { name: "Search artists" })).toBeEnabled();
+  expect(
+    screen.getByRole("combobox", { name: "Add an artist or DJ" }),
+  ).toBeEnabled();
   expect(
     screen.getByRole("radio", {
       name: "Dig for Second selector",
@@ -737,7 +732,9 @@ it("keeps a pending manual selector outside the automatic batch and shows its co
     expect(within(genres).getByText(tag)).toBeVisible();
   expect(screen.getByRole("button", { name: "Start dig" })).toBeEnabled();
   expect(screen.getByRole("radio", { name: "Dig for Ready" })).toBeEnabled();
-  expect(screen.getByRole("button", { name: "Search artists" })).toBeEnabled();
+  expect(
+    screen.getByRole("combobox", { name: "Add an artist or DJ" }),
+  ).toBeEnabled();
 
   Object.assign(manual, selector(2, "New selector", "ready", true));
   state.pending = state.busy = false;

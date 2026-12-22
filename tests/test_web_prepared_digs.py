@@ -336,7 +336,8 @@ def test_dig_panel_hosts_controls_progress_and_results(browser_page):
     expect(cards).to_have_count(12)
     page.wait_for_function("!document.activeViewTransition")
     first, second = cards.nth(0).bounding_box(), cards.nth(1).bounding_box()
-    assert first["y"] <= 140
+    # Allow one 44px search row and its 8px gap above the summary.
+    assert first["y"] <= 140 + 44 + 8
     assert 84 <= first["height"] <= 115
     assert second["y"] > first["y"]
     panel = page.locator(".dig-page-header")

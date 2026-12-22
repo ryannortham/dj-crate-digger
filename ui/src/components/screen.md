@@ -38,7 +38,8 @@ export function DigViewTabs() {
   and action through their portals. Back restores the previous screen or sheet.
   Outside the signed-in workspace the mark is decorative.
 - Use `SearchField` around the input. Listen and Downloads share `TrackFilterSearch`.
-  New Dig adds its own open and close behaviour for artist search.
+  On Deck keeps artist search visible below the phone tabs, above the dig summary.
+  Choosing a match adds the artist to the dig. Escape dismisses matches and keeps the draft.
 - Keep Back and section links in the same `WorkspaceHeader` through loading,
   errors and loaded content. The [artist profile](../features/people.tsx)
   uses a navigation landmark and buttons to jump to sections of one page.

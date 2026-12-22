@@ -155,8 +155,8 @@ def test_dig_mural_matches_history_and_survives_edits_navigation_and_resize(brow
     page.set_viewport_size({"width": 568, "height": 320})
     expect(summary.locator(".dig-mural")).to_be_in_viewport(ratio=1)
     expect(page.locator(".dig-selector").nth(1)).to_be_in_viewport(ratio=1)
-    assert (
-        summary.bounding_box()["y"] < heading.bounding_box()["y"] + heading.bounding_box()["height"]
-    )
+    search = page.locator(".dig-search .search-field").bounding_box()
+    assert search["width"] >= 200
+    assert search["y"] + search["height"] <= summary.bounding_box()["y"]
     assert not [path for method, path in calls if method == "POST" and path != "/api/runs"]
     assert errors == []
