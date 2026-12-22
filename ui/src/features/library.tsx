@@ -43,7 +43,6 @@ import {
   PlaybackControls,
   usePlayerLink,
 } from "./playback";
-import { DownloadShortcut } from "@/components/download-shortcut";
 import { FeedbackActions } from "@/components/feedback-actions";
 import { api, json, queryClient } from "@/lib/api";
 import { dateLabel } from "@/lib/format";
@@ -1025,9 +1024,6 @@ export function TrackHeading({
             })}
         </nav>
       ) : null}
-      <DownloadShortcut
-        track={{ ...track, review: detail?.review ?? track.review }}
-      />
       {onPlayingTrack && <PhoneQueueButton />}
       {children}
     </div>

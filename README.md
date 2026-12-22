@@ -1068,9 +1068,11 @@ See [personal track genres](docs/track-genres.md) for policy, budgets, CRUD and 
 
 ## Download liked tracks
 
-**Downloads** in the left sidebar has **On Deck** (current likes) and **History**.
-Select tracks or use Download on a row. Queued/running work appears in the progress sidebar;
-elsewhere an updating toast links back to Downloads. Liking alone never starts acquisition.
+To download music in the web app, open **Downloads → Queue**. Filter your liked tracks
+to narrow the list, then use the download button to queue up to 500 ready tracks matching
+the filters, including tracks beyond the visible page. Liking a track never starts a download.
+Follow progress in Downloads or use the toast to return there from another screen.
+Open **History** to see past downloads.
 
 The backend downloads exact saved Tidal matches, verifies complete audio with ffmpeg, and imports
 through bundled Beets. Crate Digger's resolved personal genre supplies the file tags and

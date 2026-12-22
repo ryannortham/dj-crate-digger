@@ -396,17 +396,17 @@ destinations rather than under Settings. Preserve the collapsed-sidebar tooltip 
 patterns. Show a small active-count badge while work is queued/running and an attention indicator
 for blocked/failed jobs; completion clears the active count without removing history.
 
-The Downloads destination has two tabs: **On Deck** and **History**. There is no Active or
+The Downloads destination has two tabs: **Queue** and **History**. There is no Active or
 Needs attention tab; queued/running work and actionable failures live in the progress sidebar.
 Connections has one **Downloads** section with one enable toggle, named Streamrip quality
 buttons and a **Download location** folder picker. Enabling downloads enables the configured
 downloader and importer together, preserving their other settings. Disabling the feature retains
 the internal connection configuration. The location is the final destination after tagging;
 Beets configuration and database paths stay internal. Downloads is visible only when this toggle is on.
-On Deck lists liked tracks with a saved Tidal match, artwork, artist, title, personal genre
-and reviewed date. Filtering happens before pagination. Rows have no selection checkboxes,
-status column or download action column. **Download loaded tracks (N)** queues all eligible
-loaded tracks, up to 500 per submission. Liking alone never queues work.
+Queue lists liked tracks with a saved Tidal match, artwork, artist, title, personal genre
+and reviewed date. Start new downloads from this tab. Each submission includes
+up to 500 eligible tracks across all pages matching the current filters. Liking a track
+never queues work or adds a download button to the player or track details.
 
 The progress sidebar shows queued and running jobs, plus actionable failures/blocks, and remains
 available from either tab. History retains terminal outcomes, with status filters. Each row shows

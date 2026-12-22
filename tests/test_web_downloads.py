@@ -414,6 +414,7 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     page.wait_for_function("() => document.querySelector('audio').currentTime > 0")
     player = page.get_by_role("dialog", name="Now playing", exact=True)
     expect(player.locator("#playing strong")).to_have_text("Discovery 2")
+    assert player.get_by_role("button", name="Download Discovery 2", exact=True).count() == 0
     player.get_by_role("button", name="Play queue", exact=True).click()
     drawer = page.get_by_role("main", name="Play queue", exact=True)
     rows = drawer.locator(".play-queue-track")
@@ -448,6 +449,7 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     page.locator(".downloads-list .track-select").first.click()
     sheet = page.get_by_role("dialog", name="Track details")
     expect(sheet.locator("#detail-heading h2")).to_have_text("Discovery 1")
+    assert sheet.get_by_role("button", name="Download Discovery 1", exact=True).count() == 0
     expect(page.locator("#playing strong")).to_have_text("Discovery 3")
     assert page.locator("audio").evaluate("el => !el.paused && el.currentTime > 0")
     sheet.get_by_role("button", name="Close", exact=True).click()
