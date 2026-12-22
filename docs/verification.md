@@ -323,3 +323,18 @@ On failure, they show the last 60 lines and stop. Inspect the log for details, f
 and rerun the affected check. Successful output stays in the log instead of filling the chat.
 Report the scope run and any material omissions. Repeat or broaden checks only after new
 changes, failures or unresolved concerns justify it.
+
+## Temporary acquisition audit exception
+
+Until **29 December 2026 at 04:00 UTC**, `make security` allows
+[CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) for Pillow 13.0.0
+in the isolated download runtime. On 22 December no patched release was available.
+Streamrip uses Pillow for artwork. We found no use of the affected ImageMath
+integer division or modulo operations in the application or its download dependencies
+outside Pillow itself.
+
+The scan logs a warning while the exception applies. Changing the installed Pillow
+version or reaching the cutoff restores the full scan automatically. If the advisory
+is still present, publication will fail again. Reassess before extending. When a fix
+is available, update both acquisition pins, run the artwork and import tests and
+`make security`, then remove the exception.

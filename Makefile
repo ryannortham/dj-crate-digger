@@ -73,7 +73,7 @@ security: acquisition-runtime
 	trap 'rm -f "$$requirements"' EXIT HUP INT TERM; \
 	uv export --project collection_host --frozen --all-groups --no-emit-project --format requirements-txt > "$$requirements" && \
 	uv run --frozen pip-audit --require-hashes --disable-pip --requirement "$$requirements"
-	uv run --frozen pip-audit --path .local/acquisition-runtime/lib/python3.12/site-packages
+	uv run --frozen python scripts/audit_acquisition.py
 	npm --prefix ui run audit
 
 format:
