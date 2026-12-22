@@ -259,14 +259,26 @@ function HostCard({
       )}
       {host.instances.map((instance) => (
         <div key={instance.id} className="space-y-2 text-sm">
-          <p>
+          <p className="wrap-anywhere">
             {host.collections.find(
               (library) => library.collection_id === instance.collection_id,
             )?.label ?? instance.id}{" "}
-            · {instance.enabled ? "Selected" : "Disabled"} ·{" "}
-            {instance.last_capture
-              ? `Last import ${new Date(instance.last_capture).toLocaleString()}`
-              : "Not imported yet"}
+            · {instance.enabled ? "Selected" : "Disabled"}
+            <span className="block text-muted-foreground">
+              {instance.last_capture ? (
+                <>
+                  Last import:{" "}
+                  <time className="fact-value" dateTime={instance.last_capture}>
+                    {new Date(instance.last_capture).toLocaleString("en-GB", {
+                      dateStyle: "medium",
+                      timeStyle: "medium",
+                    })}
+                  </time>
+                </>
+              ) : (
+                "Not imported yet"
+              )}
+            </span>
           </p>
           {instance.error && (
             <ErrorDetails compact>{instance.error}</ErrorDetails>

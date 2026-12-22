@@ -330,6 +330,18 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     check_loaded_profile(app_page)
 
 
+def check_trust_dials(card):
+    expect(card.get_by_role("slider")).to_have_count(2)
+    assert card.get_by_role("slider").evaluate_all("""dials => {
+        const [first, second] = dials.map(dial => dial.getBoundingClientRect());
+        return first.right <= second.left && first.top === second.top &&
+            dials.every(dial => {
+                const [value, arc, label] = Array.from(dial.children, el => el.getBoundingClientRect());
+                return value.bottom <= arc.top && arc.bottom <= label.top;
+            });
+    }""")
+
+
 def check_loaded_profile(app_page):
     card = app_page.locator(".profile-heading, .mobile-profile-heading")
     facts = card.locator(".profile-facts")
@@ -339,8 +351,10 @@ def check_loaded_profile(app_page):
     gap = collection["y"] - tracks["y"] - tracks["height"]
     assert gap > 0
     assert tracks["y"] - trust["y"] - trust["height"] == pytest.approx(gap, abs=1)
-    expect(facts.locator("dt")).to_have_text(["Liked:", "Passed:", "Disliked:", "Cooldown until:"])
-    expect(card.get_by_role("slider")).to_have_count(2)
+    expect(facts.locator("dt")).to_have_text(["Liked:", "Passed:", "Disliked:"])
+    for index, icon in enumerate(("thumbs-up", "hand", "thumbs-down")):
+        expect(facts.locator("dd").nth(index).locator(f".lucide-{icon}")).to_be_visible()
+    check_trust_dials(card)
     for section, label in (
         ("collection", "Collection · 6"),
         ("recommendations", "Tracks · 3"),
@@ -424,24 +438,28 @@ def check_profile_layout(app_page, card, facts, links):
     name_box = card.locator("h1").bounding_box()
     if app_page.viewport_size["width"] <= 850:
         assert links_box["y"] >= name_box["y"] + name_box["height"]
+        next_search = card.locator(".portrait-card-summary .profile-cooldown")
+        expect(next_search).to_have_text("Cooldown until: 28 Oct")
         bio = card.locator(".profile-biography")
         more = bio.get_by_role("button", name="Read more").bounding_box()
         assert abs(links_box["x"] - bio.bounding_box()["x"]) < 1
         assert links_box["x"] + links_box["width"] <= more["x"]
     else:
         assert links_box["y"] + links_box["height"] <= name_box["y"]
-    next_search = facts.locator("dl > div").last
-    expect(next_search.locator("dt")).to_have_text("Cooldown until:")
-    cooldown_label = next_search.locator("dt")
-    label_box = cooldown_label.bounding_box()
-    assert (
-        label_box["height"]
-        <= cooldown_label.evaluate("el => parseFloat(getComputedStyle(el).lineHeight)") + 1
-    )
-    assert next_search.locator("dd").bounding_box()["x"] >= (label_box["x"] + label_box["width"])
-    expect(next_search.locator("time")).to_have_text(re.compile(r"^\d{1,2} [A-Z][a-z]{2}$"))
-    reviews = facts.locator("dl > div").nth(2).bounding_box()
-    assert next_search.bounding_box()["y"] >= reviews["y"] + reviews["height"]
+        next_search = facts.locator("dl > div").last
+        expect(next_search.locator("dt")).to_have_text("Cooldown until:")
+        cooldown_label = next_search.locator("dt")
+        label_box = cooldown_label.bounding_box()
+        assert (
+            label_box["height"]
+            <= cooldown_label.evaluate("el => parseFloat(getComputedStyle(el).lineHeight)") + 1
+        )
+        assert next_search.locator("dd").bounding_box()["x"] >= (
+            label_box["x"] + label_box["width"]
+        )
+        expect(next_search.locator("time")).to_have_text(re.compile(r"^\d{1,2} [A-Z][a-z]{2}$"))
+        reviews = facts.locator("dl > div").nth(2).bounding_box()
+        assert next_search.bounding_box()["y"] >= reviews["y"] + reviews["height"]
     identity = card.locator(".profile-portrait, .portrait-card").bounding_box()
     metadata_box = facts.bounding_box()
     controls = card.locator(".profile-controls").bounding_box()
@@ -513,14 +531,7 @@ def check_artist_card_layout(app_page, cards, width):
     expect(card.locator(".person-genres > span")).to_have_text("Genres:")
     labels = card.locator(".artist-affinity > .text-muted-foreground")
     expect(labels).to_have_text(["Producer", "Selector"])
-    assert card.get_by_role("slider").evaluate_all("""dials => {
-        const [first, second] = dials.map(dial => dial.getBoundingClientRect());
-        return first.right <= second.left && first.top === second.top &&
-            dials.every(dial => {
-                const [value, arc, label] = Array.from(dial.children, el => el.getBoundingClientRect());
-                return value.bottom <= arc.top && arc.bottom <= label.top;
-            });
-    }""")
+    check_trust_dials(card)
 
     items = tags.get_by_role("listitem")
     texts = items.all_text_contents()
@@ -1526,7 +1537,8 @@ def test_artist_collection_lookup_updates_covers_and_plays_in_shared_player(app_
     expect(cards.nth(2).locator(".row-cover")).to_have_attribute("data-artwork", "missing")
     expect(cards.nth(2).get_by_role("button", name=re.compile("^Play "))).to_have_count(0)
     expect(cards.nth(2).get_by_role("button", name=re.compile("^Track details"))).to_be_visible()
-    expect(cards.first.locator(".cover-card")).to_contain_text("Plays 3")
+    activity = cards.first.locator(".profile-track-activity")
+    expect(activity.locator("dt, dd")).to_have_text(["Plays", "3", "Added", "1 Sept 2026"])
     expect(cards.first.locator(".cover-card")).not_to_have_attribute("data-selected", "true")
     expect(cards.first).to_contain_text("House")
     assert not calls

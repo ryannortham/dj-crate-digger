@@ -554,15 +554,17 @@ export function Names() {
                           <span className="text-muted-foreground">
                             Other names:
                           </span>{" "}
-                          <span className="tabular-nums">
+                          <span className="fact-value">
                             {rule.variants.length}
                           </span>
                         </span>
                         <span className="editable-list-stat">
                           <span className="text-muted-foreground">Tracks:</span>{" "}
-                          <span className="tabular-nums">
+                          <span className="fact-value">
                             {names.data?.track_counts
-                              ? (names.data?.track_counts[rule.name] ?? 0)
+                              ? (
+                                  names.data.track_counts[rule.name] ?? 0
+                                ).toLocaleString("en-GB")
                               : "—"}
                           </span>
                         </span>

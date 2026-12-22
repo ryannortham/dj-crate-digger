@@ -5,7 +5,7 @@ from test_web_people_tuning import mock_app
 from web_helpers import check_phone_brand, resize_and_settle, settle
 
 
-def _check_phone_row(page, row, *, check_genre=False):
+def _check_phone_row(page, row, *, section=None):
     """Profile tracks and Last dig results share artwork, title and disclosure edges."""
     inset = 8
     for width in (320, 430, 390):
@@ -34,15 +34,24 @@ def _check_phone_row(page, row, *, check_genre=False):
             }""",
             inset,
         )
-        if check_genre:
+        if section:
+            assert card.locator(".profile-track-activity").evaluate("""facts => {
+                const boxes = [...facts.querySelectorAll('dd')].map(el => el.getBoundingClientRect());
+                const line = parseFloat(getComputedStyle(facts).lineHeight);
+                const axis = innerWidth === 320 ? 'left' : 'top';
+                return boxes.every(box => box[axis] === boxes[0][axis] && box.height <= line + 1);
+            }""")
+        if section == "collection":
             assert card.evaluate("""card => {
                 const tag = card.querySelector('[data-genre-tag]');
                 const label = tag.querySelector('[data-slot="badge-label"]');
-                const [tempo, key] = card.querySelectorAll('.profile-mix > span');
+                const [tempo, key] = card.querySelectorAll('.profile-mix > div');
                 const title = card.querySelector('.track-title').getBoundingClientRect();
                 const badge = tag.getBoundingClientRect();
                 const activity = card.querySelector('.profile-track-activity').getBoundingClientRect();
-                return label.scrollWidth <= label.clientWidth && badge.left === title.left &&
+                return tempo.querySelector('dt').textContent === 'BPM:' &&
+                    key.querySelector('dt').textContent === 'Key:' &&
+                    label.scrollWidth <= label.clientWidth && badge.left === title.left &&
                     badge.top >= title.bottom + 8 && activity.top >= badge.bottom + 8 &&
                     tempo.getBoundingClientRect().top === key.getBoundingClientRect().top;
             }""")
@@ -131,7 +140,12 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
         lambda route: route.fulfill(
             json={
                 **person,
-                "recommendations": {"items": [song], "total": 1},
+                "recommendations": {
+                    "items": [
+                        {**song, "recommended_at": "2025-09-30", "reviewed_at": "2026-09-30"}
+                    ],
+                    "total": 1,
+                },
                 "collection": {
                     "items": [
                         {
@@ -141,6 +155,8 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
                             "bpm": 175,
                             "musical_key": "9A",
                             "play_count": 0,
+                            "last_played": "2026-09-30",
+                            "date_added": "2025-11-30",
                         }
                     ],
                     "total": 1,
@@ -199,7 +215,12 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
     for section in ("recommendations", "collection"):
         row = page.locator(f".profile-section-{section} .phone-song").first
         check_thumbnail(row.locator(".row-cover"))
-        _check_phone_row(page, row, check_genre=section == "collection")
+        expect(row.locator(".profile-track-activity").locator("dt, dd")).to_have_text(
+            ["Recommended", "30 Sept 2025", "Reviewed", "30 Sept 2026"]
+            if section == "recommendations"
+            else ["Plays", "0", "Last played", "30 Sept 2026", "Added", "30 Nov 2025"]
+        )
+        _check_phone_row(page, row, section=section)
     profile_sets = set_layout(page.locator(".profile-section-tracklists"))
     # Hold an uncached portrait so we see the loading state in both places.
     pending = []

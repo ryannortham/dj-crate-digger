@@ -489,9 +489,14 @@ function historyFacts(person: HistoryPerson): CardFact[] {
     },
     {
       label: "Sets checked",
-      value: person.set_count ?? person.sets?.length ?? "Unavailable",
+      value:
+        (person.set_count ?? person.sets?.length)?.toLocaleString("en-GB") ??
+        "Unavailable",
     },
-    { label: "Recommended", value: person.recommendations?.length ?? 0 },
+    {
+      label: "Recommended",
+      value: (person.recommendations?.length ?? 0).toLocaleString("en-GB"),
+    },
     ...(new Date(person.waiting_until || "") > new Date()
       ? [
           {
@@ -643,7 +648,8 @@ function HistoryDetail({
   onSectionsChange: (value: string[]) => void;
 }) {
   const mobile = useMobile();
-  const locationKey = `last-dig-${person.person_id ?? person.name}-${person.completed_at ?? person.checked_at}`;
+  const checked = person.completed_at ?? person.checked_at;
+  const locationKey = `last-dig-${person.person_id ?? person.name}-${checked}`;
   return (
     <div className="dig-history-detail">
       <div className="detail-heading">
@@ -654,7 +660,12 @@ function HistoryDetail({
           </h2>
           <p className="text-sm text-muted-foreground">
             {!mobile && "Last dig: "}
-            {historyDate(person.completed_at ?? person.checked_at)}
+            <time
+              className={mobile ? undefined : "fact-value"}
+              dateTime={checked ?? undefined}
+            >
+              {historyDate(checked)}
+            </time>
           </p>
         </div>
       </div>

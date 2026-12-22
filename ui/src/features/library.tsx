@@ -1081,9 +1081,21 @@ export function TrackHeading({
         id={onPlayingTrack ? "playing" : undefined}
         data-track-motion={onPlayingTrack ? "metadata" : undefined}
       >
-        {!onPlayingTrack && renderProviderLinks()}
-        {identity}
-        {onPlayingTrack ? renderProviderLinks() : genre}
+        {onPlayingTrack ? (
+          <>
+            <div className="playing-info">
+              <div>{identity}</div>
+              {genre}
+            </div>
+            {renderProviderLinks()}
+          </>
+        ) : (
+          <>
+            {renderProviderLinks()}
+            {identity}
+            {genre}
+          </>
+        )}
       </div>
     </div>
   );

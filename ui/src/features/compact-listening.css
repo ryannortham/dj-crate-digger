@@ -401,11 +401,34 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* Keep the title and artist together. If either needs the width, move
+     the tag below them before the provider controls. */
+  .playing-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px var(--item-gap);
+    > :first-child {
+      flex: auto;
+      min-width: 0;
+    }
+    .player-artist {
+      white-space: normal;
+    }
+    .track-primary-genre {
+      min-width: 0;
+      max-width: 100%;
+    }
+    .track-primary-genre[data-state="closed"] {
+      display: none;
+    }
+  }
+
   #sheet-detail .detail-heading:has(> [data-artwork="missing"]) {
     gap: 0;
   }
 
-  :is(.detail-summary, .profile-song-metadata, #genre-picker)
+  :is(.playing-info, .detail-summary, .profile-song-metadata, #genre-picker)
     [data-genre-tag]
     [data-slot="badge-label"] {
     white-space: normal;
@@ -1187,6 +1210,14 @@
   #sheet-embed .detail-heading .playing-art {
     height: clamp(84px, 34dvh, 184px);
     min-height: 0;
+  }
+  /* Leave room for a wrapped genre and the queue button on short screens. */
+  #sheet-embed .playing-info h2,
+  #sheet-embed .playing-info h2 button {
+    font-size: clamp(var(--section-title), 5.25dvh, 1.5rem);
+  }
+  #sheet-embed .playing-info p {
+    font-size: var(--item-subtitle);
   }
   #sheet-embed .player-sheet {
     gap: 6px;

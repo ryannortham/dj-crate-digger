@@ -145,9 +145,11 @@ function PlayerSheet({
       const selector =
         from === "queue"
           ? '[aria-label="Play queue"]'
-          : from === "details" && navigation.back
-            ? ".player-skip"
-            : undefined;
+          : from === "genre"
+            ? ".genre-action"
+            : from === "details" && navigation.back
+              ? ".player-skip"
+              : undefined;
       const target = selector && root.querySelector<HTMLElement>(selector);
       (target || root).focus({
         preventScroll: true,

@@ -189,7 +189,17 @@ def _check_artwork_bounds(page, width, url, sets):
         details.click(trial=True)
         assert details.bounding_box()["height"] >= 44
         page.locator(".mini-identity").click()
-        expect(page.locator("#playing [data-genre-tag]")).to_have_count(0)
+        tag = page.locator("#playing [data-genre-tag]")
+        expect(tag).to_have_text("House")
+        expect(page.locator("#playing .genre-action")).to_have_count(0)
+        assert tag.evaluate("""tag => {
+            const player = tag.closest('#playing');
+            const rect = selector => player.querySelector(selector).getBoundingClientRect();
+            const badge = tag.getBoundingClientRect();
+            return badge.left >= Math.max(rect('h2').right, rect('p').right) &&
+                badge.top >= rect('h2').top && badge.bottom <= rect('p').bottom &&
+                badge.bottom <= rect('.detail-providers').top;
+        }""")
         cover = page.locator("#sheet-detail .hero-cover")
         expect(cover).to_have_attribute("data-artwork", "ready")
         backdrop = page.locator(".now-playing-sheet .player-backdrop")

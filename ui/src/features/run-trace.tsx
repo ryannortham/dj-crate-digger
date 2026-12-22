@@ -82,7 +82,12 @@ function stageDuration(stage: RunStage) {
 function elapsedLabel(run: Run, seconds: number, stages: RunStage[]) {
   const elapsed = duration(seconds);
   if (run.kind !== "downloads-add")
-    return `${run.status === "running" ? "Elapsed" : "Duration"} ${elapsed}`;
+    return (
+      <>
+        {run.status === "running" ? "Elapsed" : "Duration"}:{" "}
+        <span className="fact-value">{elapsed}</span>
+      </>
+    );
 
   // A retry can overwrite some stage timestamps and reuse others. The
   // difference from the job lifetime cannot be attributed to waiting alone.
@@ -185,13 +190,14 @@ function warning(stage: RunStage, diagnostics: boolean) {
     : stage.warning;
 }
 
-function fallbackDetail(stage: RunStage) {
+function fallbackDetail(stage: RunStage, hasReport: boolean) {
   if (stage.status === "pending") return "Waiting for the earlier stages.";
   if (stage.status === "skipped") return "This stage did not run.";
   if (stage.genre)
     return (
       <>
-        Genre: <GenreTag className="align-middle">{stage.genre}</GenreTag>.{" "}
+        <span className="text-muted-foreground">Genre:</span>{" "}
+        <GenreTag className="align-middle">{stage.genre}</GenreTag>.{" "}
         {stage.detail}
       </>
     );
@@ -205,6 +211,7 @@ function fallbackDetail(stage: RunStage) {
     return stage.scope === "reviews"
       ? "Using your reviewed tracks."
       : "Checking tracks against your taste.";
+  if (hasReport) return stage.detail;
   return (
     stage.detail ||
     (stage.status === "running"
@@ -213,15 +220,52 @@ function fallbackDetail(stage: RunStage) {
   );
 }
 
+function CountFacts({
+  counts,
+  title,
+}: {
+  counts: [string, number | undefined][];
+  title?: string;
+}) {
+  const rows = counts
+    .map(([label, value]) =>
+      typeof value === "number" ? (
+        <div key={label}>
+          <dt>
+            {label}
+            {!title && ":"}
+          </dt>
+          <dd>{value.toLocaleString("en-GB")}</dd>
+        </div>
+      ) : null,
+    )
+    .filter(Boolean);
+  if (!title)
+    return rows.length ? <dl className="fact-rows mb-3">{rows}</dl> : null;
+  return (
+    <>
+      <p className="mb-1 font-medium text-foreground">{title}</p>
+      {rows.length ? (
+        <dl className="provider-counts" aria-label={title}>
+          {rows}
+        </dl>
+      ) : (
+        <p>No counts recorded</p>
+      )}
+    </>
+  );
+}
+
 function ProviderDetails({ provider }: { provider: ProviderReport }) {
   return (
-    <div className="space-y-2">
-      <p>
-        {provider.used === undefined
-          ? "Request usage not recorded"
-          : `${provider.used} requests used`}
-        {provider.budget === undefined ? "" : ` · budget ${provider.budget}`}
-      </p>
+    <div className="space-y-3">
+      {provider.used === undefined && <p>Request usage not recorded</p>}
+      <CountFacts
+        counts={[
+          ["Requests used", provider.used],
+          ["Budget", provider.budget],
+        ]}
+      />
       {(
         [
           ["Listening links", provider.tracks],
@@ -234,22 +278,17 @@ function ProviderDetails({ provider }: { provider: ProviderReport }) {
         ([label, report]) =>
           report && (
             <div key={label}>
-              <p>
-                {label}:{" "}
-                {(
-                  [
-                    ["checked", report.checked],
-                    ["matched", report.matched],
-                    ["missed", report.missed],
-                    ["failed", report.failed],
-                    ["deferred", report.deferred],
-                    ["skipped", report.skipped],
-                  ] as const
-                )
-                  .filter(([, value]) => value !== undefined)
-                  .map(([name, value]) => `${value} ${name}`)
-                  .join(" · ") || "No counts recorded"}
-              </p>
+              <CountFacts
+                title={label}
+                counts={[
+                  ["Checked", report.checked],
+                  ["Matched", report.matched],
+                  ["Missed", report.missed],
+                  ["Failed", report.failed],
+                  ["Deferred", report.deferred],
+                  ["Skipped", report.skipped],
+                ]}
+              />
               {report.outcomes
                 ?.filter(
                   (outcome) => outcome.error || outcome.outcome === "deferred",
@@ -277,8 +316,8 @@ function ProviderDetails({ provider }: { provider: ProviderReport }) {
 
 function AssessmentDetails({ stage }: { stage: RunStage }) {
   return (
-    <dl className="run-stage-genre-details">
-      {[
+    <CountFacts
+      counts={[
         ["New tracks selected", stage.refresh?.new],
         ["Existing tracks selected", stage.refresh?.existing],
         ["Assessments refreshed", stage.refresh?.refreshed],
@@ -287,16 +326,8 @@ function AssessmentDetails({ stage }: { stage: RunStage }) {
         ["Retained assessments", stage.retained],
         ["Withheld tracks", stage.withheld],
         ["Deferred tracks", stage.deferred],
-      ].map(
-        ([label, value]) =>
-          typeof value === "number" && (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value.toLocaleString("en-GB")}</dd>
-            </div>
-          ),
-      )}
-    </dl>
+      ]}
+    />
   );
 }
 
@@ -323,6 +354,12 @@ function StageRow({
           : Circle;
   const seconds = stageDuration(stage);
   const note = warning(stage, diagnostics);
+  const hasReport = diagnostics && (!!provider || !!stage.refresh);
+  const detail =
+    stage.activity?.length ||
+    (stage.id === "genres" && stage.assigned !== undefined)
+      ? null
+      : fallbackDetail(stage, hasReport);
   const renderStageActivity = () => (
     <TraceCollapsibleContent>
       {diagnostics && stage.id === "recommendations" && (
@@ -330,22 +367,15 @@ function StageRow({
       )}
       {diagnostics && provider && <ProviderDetails provider={provider} />}
       {stage.id === "genres" && (
-        <dl className="run-stage-genre-details">
-          {[
+        <CountFacts
+          counts={[
             ["Resolved locally", stage.resolved_locally],
             ["Reused model answers", stage.model_cached],
             ["Fresh model answers", stage.model_fresh],
             ["Below confidence cutoff", stage.withheld],
             ["Failures", stage.model_failed || undefined],
-          ].map(([label, value]) =>
-            typeof value === "number" ? (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value.toLocaleString("en-GB")}</dd>
-              </div>
-            ) : null,
-          )}
-        </dl>
+          ]}
+        />
       )}
       {stage.activity?.length ? (
         <>
@@ -377,8 +407,8 @@ function StageRow({
               ))}
           </ol>
         </>
-      ) : stage.id !== "genres" || stage.assigned === undefined ? (
-        <p className="wrap-anywhere">{fallbackDetail(stage)}</p>
+      ) : detail ? (
+        <p className="wrap-anywhere">{detail}</p>
       ) : null}
       {stage.error &&
         stage.error !== (diagnostics ? provider?.error : undefined) && (

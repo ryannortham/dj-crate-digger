@@ -9,6 +9,7 @@ import {
   readLibraryLocation,
   saveLibraryLocation,
 } from "@/lib/library-location";
+import { ReviewIcon } from "@/components/feedback-actions";
 import { GenreTag } from "@/components/genre-tag";
 import { Hint } from "@/components/ui/tooltip";
 import {
@@ -63,26 +64,37 @@ const profileSections = [
   ["collection", "Collection"],
   ["tracklists", "Sets"],
 ] as const;
+const shortDate = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+});
+
+function cooldownDate(wait: NonNullable<Person["search_waits"]>[number]) {
+  const date = new Date(wait.until);
+  return (
+    <Hint content={`${wait.source}: ${date.toLocaleDateString("en-GB")}`}>
+      <time className="fact-value" dateTime={wait.until}>
+        {shortDate.format(date)}
+      </time>
+    </Hint>
+  );
+}
+
 function artistFacts(person: Person): CardFact[] {
   return [
-    { label: "Collection", value: person.collection_tracks ?? 0 },
-    { label: "Sets", value: person.tracklists ?? 0 },
-    { label: "Liked", value: person.liked_tracks ?? 0 },
+    {
+      label: "Collection",
+      value: (person.collection_tracks ?? 0).toLocaleString("en-GB"),
+    },
+    { label: "Sets", value: (person.tracklists ?? 0).toLocaleString("en-GB") },
+    {
+      label: "Liked",
+      value: (person.liked_tracks ?? 0).toLocaleString("en-GB"),
+    },
     ...(person.search_waits ?? []).map((wait) => ({
       label: "Cooldown until",
       className: "person-search",
-      value: (
-        <Hint
-          content={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
-        >
-          <time dateTime={wait.until}>
-            {new Date(wait.until).toLocaleDateString("en-GB", {
-              day: "numeric",
-              month: "short",
-            })}
-          </time>
-        </Hint>
-      ),
+      value: cooldownDate(wait),
     })),
   ];
 }
@@ -106,36 +118,31 @@ function profileTrackFacts(
   section: "recommendations" | "collection",
   item: Track,
 ) {
+  function activityDate(value?: string | null) {
+    return value && <time dateTime={value}>{dateLabel(value)}</time>;
+  }
   const facts: CardFact[] =
     section === "recommendations"
       ? [
           {
             label: "Recommended",
-            value: item.recommended_at && (
-              <time dateTime={item.recommended_at}>
-                {dateLabel(item.recommended_at)}
-              </time>
-            ),
+            value: activityDate(item.recommended_at),
           },
           {
             label: "Reviewed",
             className: "profile-reviewed-date",
-            value: item.reviewed_at && (
-              <time dateTime={item.reviewed_at}>
-                {dateLabel(item.reviewed_at)}
-              </time>
-            ),
+            value: activityDate(item.reviewed_at),
           },
         ]
       : [
-          { label: "Plays", value: item.play_count },
+          { label: "Plays", value: item.play_count?.toLocaleString("en-GB") },
           {
             label: "Last played",
-            value: item.last_played && dateLabel(item.last_played),
+            value: activityDate(item.last_played),
           },
           {
             label: "Added",
-            value: item.date_added && dateLabel(item.date_added),
+            value: activityDate(item.date_added),
           },
         ];
   const genre: CardFact = {
@@ -366,24 +373,26 @@ function phoneTrackFacts(
         <div className="profile-song-metadata">
           {genre?.value}
           {mix.length > 0 && (
-            <span className="profile-mix">
+            <dl className="profile-mix">
               {mix.map(({ label, value }) => (
-                <span key={label}>
-                  {label} {value}
-                </span>
+                <div key={label}>
+                  <dt>{label}:</dt>
+                  <dd>{value}</dd>
+                </div>
               ))}
-            </span>
+            </dl>
           )}
         </div>
       )}
       {facts.length > 0 && (
-        <div className="profile-track-activity">
+        <dl className="profile-track-activity">
           {facts.map(({ label, value }) => (
-            <span key={label}>
-              {label} {value}
-            </span>
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
           ))}
-        </div>
+        </dl>
       )}
     </div>
   );
@@ -822,17 +831,23 @@ function Profile({
         <dl className="profile-metadata profile-person-metadata">
           {(
             [
-              ["Liked", headerPerson.liked_tracks],
-              ["Passed", headerPerson.skipped_tracks],
-              ["Disliked", headerPerson.disliked_tracks],
+              ["up", headerPerson.liked_tracks],
+              ["dismiss", headerPerson.skipped_tracks],
+              ["down", headerPerson.disliked_tracks],
             ] as const
-          ).map(([label, value]) => (
-            <div key={label}>
+          ).map(([verdict, value]) => (
+            <div key={verdict} className="profile-review-total">
               <dt>
-                {label}
+                {labels[verdict]}
                 <span className={compact ? "sr-only" : undefined}>:</span>
               </dt>
               <dd>
+                {compact && (
+                  <ReviewIcon
+                    verdict={verdict}
+                    className="size-4 text-primary"
+                  />
+                )}
                 <LoadingTransition
                   inline
                   loading={value == null && pendingDetails}
@@ -840,33 +855,23 @@ function Profile({
                     <Skeleton className="my-1 h-3 w-8" aria-hidden="true" />
                   }
                 >
-                  {value ?? 0}
+                  {(value ?? 0).toLocaleString("en-GB")}
                 </LoadingTransition>
               </dd>
             </div>
           ))}
-          {headerPerson.search_waits?.map((wait) => (
-            <div key={wait.source}>
-              <dt>
-                Cooldown until
-                {(headerPerson.search_waits?.length ?? 0) > 1 &&
-                  ` (${wait.source})`}
-                :
-              </dt>
-              <dd>
-                <Hint
-                  content={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
-                >
-                  <time dateTime={wait.until}>
-                    {new Date(wait.until).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                    })}
-                  </time>
-                </Hint>
-              </dd>
-            </div>
-          ))}
+          {!compact &&
+            headerPerson.search_waits?.map((wait) => (
+              <div key={wait.source}>
+                <dt>
+                  Cooldown until
+                  {(headerPerson.search_waits?.length ?? 0) > 1 &&
+                    ` (${wait.source})`}
+                  :
+                </dt>
+                <dd>{cooldownDate(wait)}</dd>
+              </div>
+            ))}
         </dl>
       </div>
     );
@@ -952,11 +957,19 @@ function Profile({
             </h1>
           }
           summary={
-            collectionTotal != null ? (
-              <CollectionCount total={collectionTotal} />
-            ) : (
-              <Skeleton className="h-4 w-16" aria-hidden="true" />
-            )
+            <>
+              {collectionTotal != null ? (
+                <CollectionCount total={collectionTotal} />
+              ) : (
+                <Skeleton className="h-4 w-16" aria-hidden="true" />
+              )}
+              {headerPerson.search_waits?.map((wait, _, waits) => (
+                <span key={wait.source} className="profile-cooldown">
+                  {waits.length > 1 && `${wait.source} · `}
+                  Cooldown until: {cooldownDate(wait)}
+                </span>
+              ))}
+            </>
           }
           actions={(tile) => (
             <DigToggle

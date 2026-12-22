@@ -166,6 +166,17 @@
   p {
     line-height: 1.6;
   }
+  dt {
+    color: var(--muted-foreground);
+  }
+  dd,
+  .fact-value {
+    min-width: 0;
+    color: var(--foreground);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
   a {
     @apply text-primary;
   }
@@ -913,10 +924,10 @@ main:has(.activity-history[data-split="true"]) {
   overflow-wrap: anywhere;
 }
 .activity-day [data-slot="trace-description"],
-.activity-day time {
+.activity-clock {
   font-size: var(--text-xs);
 }
-.activity-day time {
+.activity-clock {
   flex-shrink: 0;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
@@ -2135,14 +2146,12 @@ main:has(#workspace[data-view="dig"]) {
   gap: --spacing(1);
 }
 .dig-run-counts dt {
-  color: var(--muted-foreground);
   font-size: var(--text-sm);
 }
 .dig-run-counts dd {
   order: -1;
   font-size: var(--text-3xl);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 .batch-actions {
@@ -2212,19 +2221,24 @@ main:has(#workspace[data-view="dig"]) {
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
-.run-stage-genre-details {
+.fact-rows {
   display: grid;
-  gap: 0.375rem;
-  margin: 0 0 0.75rem;
+  grid-template-columns: fit-content(72%) minmax(0, 1fr);
+  gap: --spacing(1) --spacing(3);
 }
-.run-stage-genre-details > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
+.fact-rows > div {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  overflow-wrap: anywhere;
 }
-.run-stage-genre-details dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
+.provider-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(5rem, 100%), 1fr));
+  gap: --spacing(1) --spacing(3);
+  max-width: 36rem;
+  font-size: var(--text-xs);
 }
 .run-stage-activity {
   display: grid;
@@ -2341,11 +2355,7 @@ main:has(#workspace[data-view="dig"]) {
   grid-template-columns: --spacing(36) minmax(0, 1fr);
   align-items: baseline;
 }
-.dig-history-metadata dd {
-  overflow-wrap: anywhere;
-}
 .dig-history-metadata dt {
-  color: var(--muted-foreground);
   white-space: nowrap;
 }
 @container dig-layout (max-width: 36rem) {
@@ -3744,9 +3754,6 @@ main:has(#workspace[data-view="dig"]) {
   max-width: 100%;
   height: 1em;
 }
-.media-card-facts dd {
-  min-width: 0;
-}
 .profile-item-card,
 .media-card {
   border: 0;
@@ -4051,7 +4058,7 @@ button.profile-track-select::after {
 }
 .profile-song-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr);
+  grid-template-columns: minmax(0, 1.4fr) minmax(14rem, 2fr);
   min-height: max(
     --spacing(22),
     calc(var(--profile-track-height, 0px) - 2 * var(--media-card-inset))
@@ -4146,12 +4153,9 @@ button.profile-track-select::after {
 .profile-song-card .profile-dates dd {
   white-space: normal;
 }
-.profile-song-card .profile-recommendation-dates time {
-  white-space: nowrap;
-}
 @container (min-width: 30rem) {
   .profile-song-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 1.3fr) minmax(0, 1.1fr);
   }
   .profile-collection .profile-song-layout {
     padding-top: 0;
@@ -4162,6 +4166,12 @@ button.profile-track-select::after {
   .profile-song-card .profile-collection-metadata {
     grid-column: 3;
     grid-row: 1;
+  }
+}
+/* While the review buttons sit above the dates, use the full row below. */
+@container (30rem <= width < 38rem) {
+  .profile-recommendation .profile-song-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 1fr);
   }
 }
 @container (min-width: 38rem) {
@@ -4339,9 +4349,6 @@ button.profile-track-select::after {
   align-items: center;
   gap: --spacing(2);
 }
-.profile-collection-metadata dd {
-  min-width: 0;
-}
 @container (max-width: 28rem) {
   .profile-collection-track {
     grid-template-columns: minmax(0, 1fr);
@@ -4371,13 +4378,6 @@ button.profile-track-select::after {
 }
 .person-metadata dt {
   white-space: nowrap;
-}
-.profile-date time,
-.profile-dates dd {
-  color: var(--foreground);
-}
-.profile-metadata dt {
-  color: var(--muted-foreground);
 }
 .profile-metadata:empty {
   display: none;

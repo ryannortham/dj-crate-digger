@@ -284,11 +284,13 @@ function GenreRow({
                   <span className="text-muted-foreground">
                     Included genres:
                   </span>{" "}
-                  <span className="tabular-nums">{variants.length}</span>
+                  <span className="fact-value">{variants.length}</span>
                 </span>
                 <span className="editable-list-stat">
                   <span className="text-muted-foreground">Tracks:</span>{" "}
-                  <span className="tabular-nums">{bucket.tracks}</span>
+                  <span className="fact-value">
+                    {bucket.tracks.toLocaleString("en-GB")}
+                  </span>
                 </span>
               </span>
             </EditableListTrigger>

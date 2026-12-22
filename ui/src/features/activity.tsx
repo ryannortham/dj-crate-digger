@@ -102,10 +102,10 @@ function SavedProgress({ run: saved }: { run: Run }) {
   const stages = !!run.progress?.stages.length;
   return (
     <>
-      <dl className="mb-3 space-y-1">
+      <dl className="fact-rows mb-3">
         <div>
-          <dt className="inline">Run: </dt>
-          <dd className="inline">
+          <dt>Run: </dt>
+          <dd>
             #{run.id} · {run.kind}
           </dd>
         </div>
@@ -118,8 +118,8 @@ function SavedProgress({ run: saved }: { run: Run }) {
           ([label, value]) =>
             value && (
               <div key={label}>
-                <dt className="inline">{label}: </dt>
-                <dd className="inline">
+                <dt>{label}: </dt>
+                <dd>
                   <time dateTime={value}>
                     {new Date(value).toLocaleString("en-GB", {
                       timeZoneName: "short",
@@ -131,8 +131,8 @@ function SavedProgress({ run: saved }: { run: Run }) {
         )}
         {!stages && run.started_at && run.finished_at && (
           <div>
-            <dt className="inline">Duration: </dt>
-            <dd className="inline">
+            <dt>Duration: </dt>
+            <dd>
               {duration(
                 (Date.parse(run.finished_at) - Date.parse(run.started_at)) /
                   1000,
@@ -338,7 +338,11 @@ function RunRow({ run, onConnections, selection }: { run: Run } & RowOptions) {
                 : undefined
             }
           >
-            <time id={`activity-time-${run.id}`} dateTime={run.started_at}>
+            <time
+              className="activity-clock"
+              id={`activity-time-${run.id}`}
+              dateTime={run.started_at}
+            >
               {clockTime(run.started_at)}
             </time>
           </Hint>

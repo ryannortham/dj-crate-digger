@@ -73,9 +73,9 @@ it("exposes assessment reuse, provider budgets and individual failures in diagno
     screen.getByRole("button", { name: "Updated recommendations" }),
   );
   expect(
-    screen.getByText("Retained assessments").parentElement,
+    screen.getByText("Retained assessments:").parentElement,
   ).toHaveTextContent("9");
-  expect(screen.getByText("Deferred tracks").parentElement).toHaveTextContent(
+  expect(screen.getByText("Deferred tracks:").parentElement).toHaveTextContent(
     "1",
   );
   fireEvent.click(
@@ -83,16 +83,29 @@ it("exposes assessment reuse, provider budgets and individual failures in diagno
       name: "Updated track links and artwork - Catalogue",
     }),
   );
-  expect(screen.getByText("8 requests used · budget 10")).toBeVisible();
   expect(
-    screen.getByText(
-      "Listening links: 3 matched · 2 missed · 1 failed · 4 deferred",
-    ),
-  ).toBeVisible();
+    screen.getByText("Requests used:").nextElementSibling,
+  ).toHaveTextContent("8");
+  expect(screen.getByText("Budget:").nextElementSibling).toHaveTextContent(
+    "10",
+  );
+  const links = screen.getByLabelText("Listening links");
+  expect(
+    Array.from(links.querySelectorAll("div"), (row) => [
+      row.querySelector("dt")?.textContent,
+      row.querySelector("dd")?.textContent,
+    ]),
+  ).toEqual([
+    ["Matched", "3"],
+    ["Missed", "2"],
+    ["Failed", "1"],
+    ["Deferred", "4"],
+  ]);
   expect(
     screen.getByText("Track #42 · failed · existing link preserved"),
   ).toBeVisible();
   expect(screen.getByText("ParserError: invalid model response")).toBeVisible();
+  expect(screen.queryByText(/No item details/)).not.toBeInTheDocument();
   expect(screen.queryByText("0 track links found")).not.toBeInTheDocument();
 });
 
@@ -133,11 +146,11 @@ it("shows a compact genre summary and expands the track-only breakdown", () => {
     ["Fresh model answers", "3"],
     ["Below confidence cutoff", "1"],
   ]) {
-    const term = screen.getByText(label);
+    const term = screen.getByText(`${label}:`);
     expect(term).toBeVisible();
     expect(term.parentElement).toHaveTextContent(value);
   }
-  expect(screen.queryByText("Failures")).not.toBeInTheDocument();
+  expect(screen.queryByText("Failures:")).not.toBeInTheDocument();
   expect(
     screen.queryByText(/vocabulary|tokens|No item details/),
   ).not.toBeInTheDocument();
