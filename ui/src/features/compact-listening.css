@@ -174,6 +174,10 @@
         opacity: 0;
       }
     }
+    /* Taps already fade the entire player, including its live canvas. */
+    :root:active-view-transition-type(player) .player-backdrop > canvas {
+      transition: none;
+    }
   }
 
   .now-playing-sheet .player-backdrop::before,

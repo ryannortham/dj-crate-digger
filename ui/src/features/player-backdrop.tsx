@@ -104,10 +104,13 @@ function useBackdropReady() {
     const resume = () => {
       if (!cancelled) setReady(true);
     };
-    void Promise.resolve(document.activeViewTransition?.finished).then(
-      resume,
-      resume,
-    );
+    // A tap commits the destination. Render its artwork during the page fade
+    // so a flat gradient doesn't flash up before the animated mesh.
+    const transition = document.activeViewTransition;
+    const wait = transition?.types.has("player")
+      ? undefined
+      : transition?.finished;
+    void Promise.resolve(wait).then(resume, resume);
     return () => {
       cancelled = true;
     };

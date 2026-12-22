@@ -30,7 +30,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("waits for the swipe to settle, coasts on pause and honours reduced motion", async () => {
+it("renders during taps, defers swipes, coasts on pause and honours reduced motion", async () => {
   vi.useFakeTimers();
   const style = document.createElement("div").style;
   style.setProperty("--motion-progress", "320ms");
@@ -44,13 +44,23 @@ it("waits for the swipe to settle, coasts on pause and honours reduced motion", 
   const finished = new Promise<void>((resolve) => {
     finish = resolve;
   });
+  const types = new Set(["player"]);
   Object.defineProperty(document, "activeViewTransition", {
     configurable: true,
-    value: { finished },
+    value: { types, finished },
   });
+  // A chevron tap needs the live mesh before the incoming page finishes fading.
+  const tap = render(player(true));
+  await act(async () => {});
+  expect(state.mount).toHaveBeenCalledOnce();
+  tap.unmount();
+  state.mount.mockClear();
+  types.clear();
+  types.add("pull");
   const preview = render(player(true));
   preview.unmount();
   const view = render(player(true));
+  await act(async () => {});
   expect(state.mount).not.toHaveBeenCalled();
   await act(async () => finish());
   expect(state.mount).toHaveBeenCalledOnce();
