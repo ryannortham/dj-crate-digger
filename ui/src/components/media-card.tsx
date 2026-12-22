@@ -439,6 +439,7 @@ function CardRegions({
   } else {
     content = (
       <div className="profile-song-layout">
+        {extra}
         {layout === "collection" ? (
           <div className="profile-collection-track">
             <div className="profile-collection-details">

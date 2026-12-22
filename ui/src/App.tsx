@@ -144,6 +144,7 @@ import {
 } from "@/features/artist-filters";
 import { RunsProvider, useRuns } from "@/features/runs";
 import { DigProgressToast } from "@/features/dig-progress-toast";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Inspector, TrackList, useLibrary } from "@/features/library";
 import { isPlayable } from "@/features/playback-tracks";
 import {
@@ -470,7 +471,7 @@ function Appearance({
           <label
             htmlFor="keep-awake"
             data-mobile-trigger
-            className="justify-between"
+            className="flex items-center justify-between gap-4"
           >
             Keep screen awake during playback
             <Switch
@@ -576,6 +577,22 @@ function targetReviewRow(
   return false;
 }
 
+function listeningLayout(
+  navigation: ReturnType<typeof usePlayerNavigation>,
+  mobile: boolean,
+  listening: boolean,
+) {
+  // Listen already has a permanent desktop inspector. Other views keep
+  // the same detail history entry when switching between sheet and page.
+  const detailSheet = !mobile && !listening && navigation.page === "details";
+  return {
+    detailSheet,
+    sheet: mobile && navigation.modal,
+    destination: mobile ? navigation.destination : undefined,
+    detailTrack: mobile || detailSheet ? navigation.detailTrack : undefined,
+  };
+}
+
 function Workspace({
   view: requestedView,
   person,
@@ -592,7 +609,7 @@ function Workspace({
   setPreset: (names?: string[]) => void;
 }) {
   const mobile = useMobile();
-  const wakeLock = useWakeLockPreference(mobile);
+  const wakeLock = useWakeLockPreference();
   const view = workspaceView(mobile, requestedView);
   const listening = ["queue", "reviewed"].includes(view);
   const settings = [...settingsViews, "settings"].includes(view);
@@ -603,14 +620,14 @@ function Workspace({
   );
   const playerNavigation = usePlayerNavigation();
   const [mobileBody, setMobileBody] = useState<HTMLDivElement | null>(null);
-  const sheet = mobile && playerNavigation.modal;
-  const destination = mobile ? playerNavigation.destination : undefined;
+  const { sheet, destination, detailSheet, detailTrack } = listeningLayout(
+    playerNavigation,
+    mobile,
+    listening,
+  );
   const detailsOpen = destination === "details";
-  const library = useLibrary(
-      view,
-      mobile ? playerNavigation.detailTrack : undefined,
-    ),
-    runs = useRuns();
+  const library = useLibrary(view, detailTrack);
+  const runs = useRuns();
   useEffect(() => {
     if (view === "dig") void prefetchDig().catch(() => {});
   }, [view]);
@@ -1158,7 +1175,7 @@ function Workspace({
                 onPanelHidden={setSidePanelHidden}
                 onConnections={() => navigate("connections")}
                 onPerson={selectPerson}
-                select={mobile ? inspectTrack : library.playHistory}
+                select={inspectTrack}
                 sidebarTarget={digSidebar}
                 mobile={mobile}
                 play={playHistory}
@@ -1429,9 +1446,7 @@ function Workspace({
     </main>
   );
   const workspace = (
-    <WorkspacePanel openTrack={mobile ? inspectTrack : undefined}>
-      {renderMain()}
-    </WorkspacePanel>
+    <WorkspacePanel openTrack={inspectTrack}>{renderMain()}</WorkspacePanel>
   );
   const content = (
     <div className="content-column">
@@ -1653,6 +1668,42 @@ function Workspace({
           connection={runs.connection}
           onDigScreen={view === "dig"}
         />
+        <Sheet
+          open={detailSheet}
+          onOpenChange={(open) => {
+            if (!open) closePlayerPage();
+          }}
+        >
+          <SheetContent
+            className="track-detail-sheet gap-0 bg-card"
+            aria-describedby={undefined}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              if (event.target instanceof HTMLElement) event.target.focus();
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              returnFocus.current?.focus({ preventScroll: true });
+            }}
+          >
+            <SheetTitle className="sr-only">Track details</SheetTitle>
+            <ScrollArea
+              className="inspector-scroll min-h-0 flex-1"
+              viewportClassName="inspector-body"
+            >
+              <ErrorBoundary
+                scope="track details"
+                resetKey={library.selected?.track_id}
+              >
+                <Inspector
+                  library={library}
+                  onPerson={selectPerson}
+                  play={playRelated}
+                />
+              </ErrorBoundary>
+            </ScrollArea>
+          </SheetContent>
+        </Sheet>
         {mobile ? (
           <SettingsNavigation value={{ open: openSettings, active: settings }}>
             <ScreenTransition playerDirection={playerNavigation.direction}>

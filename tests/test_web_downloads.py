@@ -444,6 +444,15 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     page.go_back()
     expect(player).to_be_hidden()
     expect(drawer).to_be_hidden()
+    resize_and_settle(page, 1024, 768)
+    page.locator(".downloads-list .track-select").first.click()
+    sheet = page.get_by_role("dialog", name="Track details")
+    expect(sheet.locator("#detail-heading h2")).to_have_text("Discovery 1")
+    expect(page.locator("#playing strong")).to_have_text("Discovery 3")
+    assert page.locator("audio").evaluate("el => !el.paused && el.currentTime > 0")
+    sheet.get_by_role("button", name="Close", exact=True).click()
+    expect(sheet).to_be_hidden()
+    resize_and_settle(page, 390, 700)
     page.get_by_role("button", name="Listen", exact=True).click()
     page.locator(".mini-identity").click()
     page.get_by_role("button", name="Next track", exact=True).click()
@@ -783,8 +792,10 @@ def test_track_table_adapts_as_each_panel_closes(download_page):
                         "track_id": tid,
                         "title": "Liked Song",
                         "artist": "Maker",
+                        "primary_genre": {"id": 1, "label": "House"},
                         "facts": {
-                            "dj_people": [{"person_id": i, "name": f"DJ {i}"} for i in range(1, 6)]
+                            "last_seen": "2026-10-20",
+                            "dj_people": [{"person_id": i, "name": f"DJ {i}"} for i in range(1, 6)],
                         },
                     }
                 ]
@@ -819,7 +830,9 @@ def test_track_table_adapts_as_each_panel_closes(download_page):
             expect(
                 page.get_by_role("button", name=f"{opposite} {toggle.split()[1]} sidebar")
             ).to_be_visible()
-        assert row.bounding_box()["height"] <= 72
+        box = row.bounding_box()
+        width = box["width"]
+        assert box["height"] <= (96 if width <= 768 else 72)
         assert trigger.bounding_box()["height"] >= 28
         assert trigger.evaluate("""el => {
             const list = el.closest('[role=tablist]');
@@ -827,14 +840,20 @@ def test_track_table_adapts_as_each_panel_closes(download_page):
         }""")
         expect(row.locator(".track-facts")).to_be_visible()
         expect(row.locator(".track-genre")).to_be_visible()
-        width = row.evaluate("el => el.offsetWidth")
         if not toggle:
             assert width <= 768
         if width <= 1088:
             expect(row.locator(".dj-profile:visible")).to_have_count(2)
             expect(row.locator(".compact-portrait-count")).to_have_text("+3")
         assert row.locator(".track-providers").is_visible() == (width > 832)
-        assert row.locator(".last-seen").is_visible() == (width > 768)
+        date = row.locator(".last-seen")
+        expect(date).to_have_text("20 Oct 2026")
+        expect(date).to_be_visible()
+        if width <= 768:
+            portraits = row.locator(".track-facts").bounding_box()
+            assert date.bounding_box()["y"] >= portraits["y"] + portraits["height"]
+            title = row.locator(".track-title").bounding_box()
+            assert row.locator(".track-genre").bounding_box()["y"] >= title["y"] + title["height"]
         expect(row.locator(".review-actions")).to_be_visible()
         assert row.evaluate("el => el.scrollWidth <= el.clientWidth")
 

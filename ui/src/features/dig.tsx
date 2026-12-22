@@ -560,18 +560,7 @@ function DigSidebarSkeleton({ history = false }: { history?: boolean }) {
             </InspectorSection>
           </Accordion>
         ) : (
-          <>
-            <ProgressCounts
-              hidden
-              items={["Artists", "Sets"].map((label) => ({
-                label,
-                value: <Skeleton className="h-6 w-8" />,
-              }))}
-            />
-            <div className="dig-panel-controls">
-              <Skeleton className="h-9 w-full" />
-            </div>
-          </>
+          <Skeleton className="h-6 w-32" />
         )}
       </div>
     </Loading>
@@ -1574,6 +1563,9 @@ export function Dig({
   };
   if (data && !data.sources.length)
     return renderUnavailable(renderBatchSummary());
+  const genres = [
+    ...new Set(ready.flatMap((person) => person.genre_tags ?? [])),
+  ];
   const renderDigRun = () => (
     <div className="dig-run-panel">
       <ProgressHeading
@@ -1583,7 +1575,12 @@ export function Dig({
           finished ? "Explore the tracks found in this dig." : undefined
         }
       />
-      {counts}
+      {!digging && !finished && genres.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="font-semibold">Artist genres</h3>
+          <ArtistGenreTags genres={genres} expandable />
+        </section>
+      )}
       {panelContent}
     </div>
   );

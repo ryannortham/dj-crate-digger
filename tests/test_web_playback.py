@@ -775,7 +775,7 @@ def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
     assert page.evaluate("navigator.mediaSession.metadata.title") == "Discovery 1"
     assert page.evaluate("navigator.mediaSession.metadata.artist") == "Producer"
     page.evaluate("window.originalAudio = document.querySelector('audio')")
-    assert page.evaluate("screenLocks") == 0
+    page.wait_for_function("screenLocks === 1")
     page.set_viewport_size({"width": 390, "height": 844})
     page.wait_for_function("screenLocks === 1")
     page.evaluate("window.mediaActions.pause({action: 'pause'})")
@@ -806,6 +806,7 @@ def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     expect(page.locator(".track-row.selected")).to_contain_text("Discovery 3")
     assert calls.count("POST") == 2
+    assert page.evaluate("screenLocks") == 1
     page.locator("audio").evaluate("node => node.currentTime = node.duration - 0.1")
     expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
     expect(page.locator("#playing strong")).to_have_text("Discovery 3")

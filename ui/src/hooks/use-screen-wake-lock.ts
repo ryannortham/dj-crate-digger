@@ -3,9 +3,8 @@ import { readStorage, writeStorage } from "@/lib/api";
 
 const storageKey = "crate-digger-keep-awake";
 
-export function useWakeLockPreference(mobile: boolean) {
-  const supported =
-    mobile && navigator.maxTouchPoints > 0 && !!navigator.wakeLock;
+export function useWakeLockPreference() {
+  const supported = navigator.maxTouchPoints > 0 && !!navigator.wakeLock;
   const [enabled, setEnabled] = useState(
     () => readStorage(storageKey) !== "false",
   );

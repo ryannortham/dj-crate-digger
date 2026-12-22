@@ -1615,7 +1615,16 @@ aside#inspector {
   max-width: 100%;
   text-align: right;
 }
-#inspector .detail-identity {
+.track-detail-sheet {
+  --track-transition-surface: var(--card);
+  [data-slot="sheet-close"] {
+    z-index: 2;
+    background: var(--card);
+    width: var(--touch-target);
+    height: var(--touch-target);
+  }
+}
+:is(#inspector, .track-detail-sheet) .detail-identity {
   column-gap: 4px;
   > h2 {
     grid-column: 1 / -1;
@@ -2053,8 +2062,20 @@ main:has(#workspace[data-view="dig"]) {
   margin-left: 0;
 }
 .dig-selector[data-media-card="deck"] {
+  --artist-card-height: 7rem;
+  --media-card-inset: --spacing(3);
   height: var(--artist-card-height);
   grid-template-rows: minmax(0, 1fr);
+}
+/* Keep a batch aligned and leave room for a second set above the tags. */
+.dig-selectors:has(.deck-set-preview :is(li + li, button))
+  [data-media-card="deck"] {
+  --artist-card-height: 9.5rem;
+}
+@container dig-layout (max-width: 28rem) {
+  .dig-selector[data-media-card="deck"] {
+    --artist-card-height: 9.5rem;
+  }
 }
 .dig-selector-sets {
   align-self: stretch;
@@ -4118,6 +4139,17 @@ button.profile-track-select::after {
   width: --spacing(4);
   height: --spacing(4);
 }
+.profile-song-card .profile-track-details {
+  position: absolute;
+  z-index: 1;
+  top: var(--media-card-inset);
+  left: calc(var(--media-card-inset) + var(--media-card-action-size) + 4px);
+  background: color-mix(in srgb, var(--card) 75%, transparent);
+}
+.profile-song-card:not(:has(button.profile-track-select))
+  .profile-track-details {
+  left: var(--media-card-inset);
+}
 .profile-song-card .review-actions {
   position: absolute;
   grid-area: auto;
@@ -4194,6 +4226,24 @@ button.profile-track-select::after {
   }
 }
 
+/* Without dates or mix details the title can use the whole lower row. */
+.profile-song-card:not(:has(.media-card-facts > div)) {
+  min-height: 0;
+  .profile-song-layout {
+    grid-template-columns: minmax(0, 1fr) 0;
+    min-height: calc(
+      var(--profile-track-height, 0px) - 2 * var(--media-card-inset)
+    );
+    padding-top: calc(var(--media-card-action-size) + 4px);
+    gap: 0;
+  }
+  .profile-collection-track .profile-track-select {
+    grid-row: 1;
+  }
+  .media-card-facts {
+    display: none;
+  }
+}
 .track-list-panel :is(.dig-recommendations, .related-track-cards) {
   margin: 0;
   padding: 0;
@@ -4982,7 +5032,7 @@ button.profile-track-select::after {
 /* Keep the saved decision visible at rest. On small screens with a mouse,
    reveal the alternatives on hover and keyboard focus without moving the row. */
 @container track-list (max-width: 58rem) {
-  @media (hover: hover) {
+  @media (hover: hover) and (not (any-pointer: coarse)) {
     #tracks
       .track-row:not(:hover, :focus-within, .selected)
       .review-actions
@@ -5009,7 +5059,8 @@ button.profile-track-select::after {
         var(--review-actions-width)
       );
   }
-  #tracks :is(.last-seen, #date-heading) {
+  #tracks .last-seen,
+  #tracks #date-heading {
     display: none;
   }
 }
@@ -5035,6 +5086,108 @@ button.profile-track-select::after {
   .track-facts,
   .column-djs {
     display: none;
+  }
+}
+/* A tablet can have the desktop workspace without a hover pointer. */
+@media (any-pointer: coarse), (hover: none) {
+  .desktop-body {
+    .track-entry {
+      grid-template-columns: var(--touch-target) 36px minmax(0, 1fr);
+    }
+    button.track-number,
+    .player .transport button,
+    :is(.track-row, .profile-song-card) .review-actions button {
+      min-width: var(--touch-target);
+      min-height: var(--touch-target);
+    }
+    button.track-number .track-position {
+      opacity: 0;
+    }
+    button.track-number .track-play {
+      opacity: 1;
+    }
+    .profile-song-card {
+      --media-card-action-size: var(--touch-target);
+      .profile-song-layout {
+        padding-top: calc(var(--touch-target) + 4px);
+      }
+      .profile-track-details {
+        width: var(--touch-target);
+        height: var(--touch-target);
+      }
+      .profile-track-select .profile-playback-overlay {
+        opacity: 1;
+      }
+    }
+    :is(.track-row, .list-heading) {
+      --track-leading-width: 158px;
+      --review-actions-width: 140px;
+    }
+    @container track-list (max-width: 52rem) {
+      .track-entry {
+        grid-template-columns: var(--touch-target) minmax(0, 1fr);
+      }
+      :is(.track-row, .list-heading) {
+        --track-leading-width: 112px;
+      }
+    }
+  }
+}
+
+/* In a narrow list keep the title wide and move genre and date below it. */
+@container track-list (max-width: 58rem) {
+  .desktop-body #tracks .track-title > * {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}
+@container track-list (max-width: 48rem) {
+  .desktop-body #tracks {
+    :is(.list-heading, .track-row) {
+      grid-template-columns: minmax(0, 1fr) 6.5rem var(--review-actions-width);
+      gap: 2px 8px;
+    }
+    .column-genre {
+      display: none;
+    }
+    .track-genre {
+      display: block;
+      grid-area: 2 / 1;
+      padding-left: var(--track-leading-width);
+    }
+    .last-seen {
+      display: block;
+      grid-area: 2 / 2;
+    }
+    .track-facts {
+      grid-area: 1 / 2;
+    }
+    .review-actions {
+      grid-area: 1 / 3 / 3;
+    }
+  }
+}
+@container track-list (max-width: 33rem) {
+  .desktop-body #tracks {
+    :is(.list-heading, .track-row) {
+      grid-template-columns: minmax(0, 1fr) 6rem var(--review-actions-width);
+    }
+    .column-djs,
+    .track-facts {
+      display: none;
+    }
+    .column-track,
+    .track-entry {
+      grid-column: 1 / 3;
+    }
+    .column-review {
+      grid-column: 3;
+    }
+    .track-genre {
+      padding-left: 0;
+    }
   }
 }
 @container library-layout (max-width: 56rem) {

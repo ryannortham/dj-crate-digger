@@ -1902,7 +1902,12 @@ def test_profile_card_hover_playback_reviews_and_dates(app_page):
         assert abs(artwork_box["width"] - min(220, row_box["width"] * 0.75)) < 1
         assert abs(title_box["x"] - row_box["x"] - 16) < 1
         assert title_box["y"] >= row_box["y"] + 48
-        assert dates_box["x"] >= title_box["x"] + title_box["width"]
+        if row.locator(".profile-recommendation-dates dt").count():
+            assert dates_box["x"] >= title_box["x"] + title_box["width"]
+        else:
+            assert dates_box is None
+            assert title_box["width"] > row_box["width"] * 0.8
+            assert row_box["height"] < 120
         assert row_box["height"] <= 220
         assert actions_box["y"] + actions_box["height"] <= title_box["y"]
         assert abs(actions_box["y"] - row_box["y"] - 16) < 1
@@ -1971,6 +1976,14 @@ def test_profile_card_hover_playback_reviews_and_dates(app_page):
     card.get_by_role("button", name="Pause Profile song", exact=True).click()
     expect(card.get_by_role("button", name="Play Profile song", exact=True)).to_be_visible()
     assert len(saved) == 3
+    details = cards.nth(1).get_by_role("button", name="Track details: Unreviewed song")
+    details.click()
+    sheet = app_page.get_by_role("dialog", name="Track details")
+    expect(sheet.locator("#detail-heading h2")).to_have_text("Unreviewed song")
+    expect(sheet).to_be_focused()
+    expect(app_page.locator("#playing strong")).to_have_text("Profile song")
+    app_page.keyboard.press("Escape")
+    expect(details).to_be_focused()
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert errors == []
 

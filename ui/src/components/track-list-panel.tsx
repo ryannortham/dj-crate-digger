@@ -4,6 +4,8 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { Info } from "lucide-react";
+import { useMobile } from "@/hooks/use-mobile";
 import type { Track } from "@/lib/types";
 import { TrackPlaybackButton } from "@/features/playback";
 import { useAppendedCards } from "./card-entrance";
@@ -15,6 +17,7 @@ import { MediaCard } from "./media-card";
 import { usePanelPreview, type PanelPreviewOptions } from "./row-preview";
 import { ListLoading } from "./shared";
 import { TrackTitle } from "./track-title";
+import { Button } from "./ui/button";
 import { useOpenTrack } from "./workspace-panel";
 
 type RowExtras = Pick<
@@ -52,6 +55,7 @@ function TrackRows({ list, limit }: { list: TrackListProps; limit?: number }) {
   const compact = variant === "dig" || variant === "related";
   const rowClass = variant === "dig" ? "dig-track" : "related-track";
   const inspect = useOpenTrack();
+  const mobile = useMobile();
   const visible = tracks.slice(0, limit);
   const root = useRef<HTMLUListElement>(null);
   useAppendedCards(root, visible.length, variant, false);
@@ -59,7 +63,7 @@ function TrackRows({ list, limit }: { list: TrackListProps; limit?: number }) {
   const rows = visible.map((track) => {
     // Preview only affects presentation. The player needs the complete loaded order.
     const onPlay = () => play(track, tracks);
-    if (inspect && variant !== "related") {
+    if (mobile && inspect && variant !== "related") {
       const row = (
         <PhoneTrackRow
           key={track.track_id}
@@ -84,6 +88,21 @@ function TrackRows({ list, limit }: { list: TrackListProps; limit?: number }) {
         layout={compact ? "compact" : variant}
         className={compact ? rowClass : undefined}
         {...list.card?.(track)}
+        supplementary={
+          !compact &&
+          inspect && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="profile-track-details"
+              aria-label={`Track details: ${track.title}`}
+              tooltip="Track details"
+              onClick={() => inspect(track, tracks)}
+            >
+              <Info />
+            </Button>
+          )
+        }
         identity={
           <TrackPlaybackButton
             track={track}

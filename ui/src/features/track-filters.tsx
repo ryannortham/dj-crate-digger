@@ -192,7 +192,7 @@ export function TrackFilterSearch({
   onEnabledChange: (value: boolean) => void;
   disabled?: boolean;
 }) {
-  const [search, setSearch] = useFilterSearch(tab);
+  const [search, setSearch] = useFilterSearch(tab, filters);
   const [open, setOpen] = useState(false);
   const options = useOptions(tab, open && !!search.trim());
   const groups = useArtistFilterGroups(

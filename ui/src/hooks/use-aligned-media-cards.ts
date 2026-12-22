@@ -7,7 +7,11 @@ export function useAlignedMediaCards() {
     let frame = 0;
     const update = () => {
       frame = 0;
-      if (getComputedStyle(container).display !== "grid") {
+      if (
+        getComputedStyle(container).display !== "grid" ||
+        container.querySelectorAll(".profile-rows:has(.profile-song-layout)")
+          .length < 2
+      ) {
         container.style.removeProperty("--profile-track-height");
         return;
       }

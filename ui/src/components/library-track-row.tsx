@@ -122,6 +122,10 @@ function MobileTrackCard({
 export function LibraryTrackRow(props: LibraryTrackRowProps) {
   if (props.mobile)
     return <MobileTrackCard {...props} expanded={!!props.footer} />;
+  return <DesktopTrackRow {...props} />;
+}
+
+function DesktopTrackRow(props: LibraryTrackRowProps) {
   const {
     track,
     index,
@@ -133,6 +137,7 @@ export function LibraryTrackRow(props: LibraryTrackRowProps) {
     secondary,
     providerControl,
   } = props;
+  const { playing, loading, toggle } = useTrackPlayback(track, onPlay);
   const people = track.facts?.dj_people || [];
   const provider = primaryProviderLink(track);
   const label = provider
@@ -271,7 +276,7 @@ export function LibraryTrackRow(props: LibraryTrackRowProps) {
           )
         )
           return;
-        if (isPlayable(track)) onPlay(track.track_id);
+        if (isPlayable(track) && !playing && !loading) toggle();
       }}
       onClick={(event) => {
         const target = event.target;

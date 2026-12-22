@@ -649,8 +649,14 @@ focusable tooltip triggers and provider music without caption tracks have local 
 Linked tracks show large release covers and a scrolling appearance history beside the
 track list. A persistent bottom player provides previous/next, play/pause and seeking
 using the existing Tidal device login; its controls move into the track sheet on phones.
-Audio continues when the phone sheet closes or the layout changes; selecting another track stops it. The desktop queue uses compact rows with DJ portraits, the latest set and
-review controls. Review buttons and the current verdict also appear in the bottom player.
+Audio continues when the phone sheet closes, the layout changes or you inspect another track.
+On desktop and tablet, select a title in Listen or the download queue to inspect it.
+On artist profiles, use the track’s information button, including for tracks without audio.
+Play from the row or the bottom player to resume without changing your queue order.
+Touchscreens show play controls directly. With a mouse, hover over a row to reveal Play.
+The desktop queue uses compact rows with DJ portraits, the latest set and review controls.
+At narrow tablet widths the genre and date sit below the title and DJ portraits.
+Review buttons and the current verdict also appear in the bottom player.
 Drag the desktop panel edges to resize them. Each panel has a collapse icon in its header;
 the library collapses to an icon rail and the player keeps an edge control to reopen it.
 Panel widths and collapsed states are saved in this browser.
@@ -758,7 +764,7 @@ Settings in the sidebar to open the Account tab.
 In **Appearance**, choose an accent colour and a Dark, Light or System theme.
 The **Dynamic** accent follows the playing track’s artwork and falls back to violet
 when the artwork is unavailable or its accent is too close to grey.
-System follows the device appearance. On supported phones, **Keep screen awake during
+System follows the device appearance. On supported touchscreen devices, **Keep screen awake during
 playback** is on by default. This browser remembers your choice. Pausing or leaving
 the app restores the normal screen timeout. You can still lock the phone manually,
 and battery saver may allow the screen to sleep.
@@ -790,8 +796,9 @@ stays unchanged. While you’re still on On Deck, choose the pickaxe (**Dig**) t
 the artist again and restore their previous DJ preference. A newer preference edit
 takes priority. Passed artists disappear when you leave On Deck, reload or start the dig.
 
-**Start dig** appears beside the counts above the cards on phones and below the counts
-in the right sidebar on desktop. It stays disabled until sets are ready.
+**Start dig** appears beside the counts above the cards. It stays disabled until sets are ready.
+On larger screens the sidebar previews the ready artists’ genres when available, then shows
+progress and results.
 Starting freezes the current selection of ready sets, updates ownership, imports those
 cached sets, assesses their tracks and refreshes Listen. Unfinished selectors stay in
 the draft for later and do not block the button.

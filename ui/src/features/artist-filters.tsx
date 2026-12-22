@@ -133,9 +133,9 @@ export function ArtistDirectorySearch({
   onOpenFilters: () => void;
 }) {
   const mobile = useMobile();
-  const [search, setSearch] = useFilterSearch(scope);
-  const [open, setOpen] = useState(false);
   const [chips, setChips] = useArtistFilters(scope);
+  const [search, setSearch] = useFilterSearch(scope, chips);
+  const [open, setOpen] = useState(false);
   const controlsDisabled = useArtistFiltersDisabled(
     scope,
     source,

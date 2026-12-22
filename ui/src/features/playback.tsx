@@ -722,7 +722,8 @@ export function useTrackPlayback(track: Track, onPlay: (id: number) => void) {
         playback.onArtworkPlay();
         return;
       }
-      if (playing || (current && playback.showCurrent)) {
+      // A prepared recording already has a queue, even when its meter is hidden.
+      if (playing || (current && (source || playback.showCurrent))) {
         if (!loading) void playback.play();
       } else {
         playback.selectForPlay(track.track_id);
