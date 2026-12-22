@@ -507,6 +507,7 @@ export function useLibrary(view: View, detailTrack?: number | "playing") {
     ...playbackQueue,
     playbackDetail,
     ...listState(),
+    refreshQueue: pages.refreshQueue,
     load,
     prefetch,
     select,

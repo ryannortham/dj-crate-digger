@@ -284,6 +284,32 @@ export function useLibraryPages(
     [],
   );
 
+  // A deliberate refresh starts a new visit at offset zero. Keep the old
+  // rows mounted until the replacement arrives, including on failure.
+  async function refreshQueue() {
+    if (listView !== "queue" || fetching.current.has(scope)) return;
+    setAppend({ scope, loading: false, error: "" });
+    try {
+      await queryClient.fetchQuery({
+        queryKey: options.queryKey,
+        staleTime: 0,
+        networkMode: "offlineFirst",
+        queryFn: ({ signal }) =>
+          readLibraryPage(
+            "queue",
+            0,
+            search,
+            genre,
+            initialQueueSize,
+            undefined,
+            signal,
+          ),
+      });
+    } catch {
+      // The list already reports fetch errors. A review can also cancel the read.
+    }
+  }
+
   const loadMore = useCallback(
     () => appendPage(scope, listView, search, genre),
     [appendPage, scope, listView, search, genre],
@@ -294,6 +320,7 @@ export function useLibraryPages(
     source: { scope, options, loadMore },
     append,
     listening,
+    refreshQueue,
     loadMore,
     loadNew: () => appendPage(newScope, "queue", "", null),
   };

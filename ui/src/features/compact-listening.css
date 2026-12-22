@@ -4,6 +4,42 @@
     padding-block-start: var(--item-inset);
   }
 
+  .queue-refresh {
+    display: grid;
+    place-items: center;
+    --pull-progress: 0;
+    height: calc(48px * var(--pull-progress));
+    overflow: clip;
+    color: var(--primary);
+    pointer-events: none;
+  }
+  .queue-refresh svg {
+    width: 22px;
+    height: 22px;
+    opacity: var(--pull-progress);
+  }
+  .queue-refresh:not([data-refreshing]) span {
+    display: none;
+  }
+  .queue-refresh[data-refreshing] {
+    --pull-progress: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .queue-refresh:not([data-pulling]) {
+      transition: height var(--motion-panel) var(--ease-standard);
+    }
+    .queue-refresh:not([data-pulling]) svg {
+      transition: opacity var(--motion-content) var(--ease-standard);
+    }
+    .queue-refresh[data-pulling] svg {
+      rotate: calc(min(1, var(--pull-progress)) * 1turn);
+      scale: min(1, var(--pull-progress));
+    }
+    .queue-refresh[data-refreshing] svg {
+      animation: spin var(--motion-progress) linear infinite;
+    }
+  }
+
   .cover-card .track-select {
     display: flex;
     align-items: center;

@@ -348,7 +348,30 @@ def test_phone_reviews_are_explicit_and_can_be_cleared(web_browser):
     assert verdicts[1] is None
     expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
     page.locator("#close-detail").click()
-    expect(page.locator(".track-select").nth(1).get_by_role("img", name="Liked")).to_be_visible()
+    liked = page.locator('.track-select[data-track-id="2"]')
+    expect(liked.get_by_role("img", name="Liked")).to_be_visible()
+
+    # A short pull snaps back. Only releasing past the threshold reloads New.
+    pending = []
+    page.route("**/api/queue?*", lambda route: pending.append(route))
+    indicator = page.locator(".queue-refresh")
+    audio = page.locator("audio").element_handle()
+    swipe(page, (160, 220), (160, 270))
+    expect(indicator).to_be_hidden()
+    assert not pending
+    page.emulate_media(reduced_motion="no-preference")
+    swipe(page, (160, 220), (160, 350))
+    expect(indicator).to_have_attribute("data-refreshing", "true")
+    expect(indicator.locator("svg")).to_have_css("animation-name", "spin")
+    expect(liked).to_be_visible()
+    assert len(pending) == 1
+    pending.pop().fallback()
+    expect(liked).to_have_count(0)
+    expect(indicator).to_be_hidden()
+    expect(page.locator(".track-select")).to_have_count(11)
+    assert verdicts[2] == "up"
+    assert audio.evaluate("node => node === document.querySelector('audio')")
+    expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
     assert errors == []
 
 
