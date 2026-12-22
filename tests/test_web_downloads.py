@@ -328,6 +328,7 @@ def test_phone_headers_share_segmented_tabs(download_page):
                 expect(tabs.get_by_role("tab", selected=True)).to_have_text(label)
                 assert tabs.bounding_box() == original
                 check_phone_brand(page)
+                expect(page.locator(".workspace-header .search-field")).to_be_visible()
                 metrics = tabs.evaluate("""list => {
                     const header = list.closest("header");
                     const heading = header.querySelector("h1");

@@ -270,7 +270,8 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
     expect(link).to_have_count(0)
     page.get_by_role("tab", name="History", exact=True).click()
     history = page.locator(".dig-history-person").first
-    assert check_portrait(history) == deck
+    # Only On Deck has a batch summary between search and the first portrait.
+    assert check_portrait(history) == directory
     expect(history.locator(".portrait-card-summary")).to_contain_text("1 track")
     history.get_by_role("button", name="Show", exact=False).click()
     expect(page.get_by_role("dialog", name="More genres")).to_contain_text("Bass House")
