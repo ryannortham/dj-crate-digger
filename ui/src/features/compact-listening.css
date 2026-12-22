@@ -158,6 +158,14 @@
     overflow: hidden;
   }
 
+  /* Keep the artwork moving across the whole bar with a legible text layer. */
+  .mobile-mini .player-backdrop {
+    opacity: 0.78;
+  }
+  .dark .mobile-mini .player-backdrop {
+    opacity: 0.47;
+  }
+
   /* Blend the live mesh into the album gradient once the swipe settles. */
   @media (prefers-reduced-motion: no-preference) {
     .player-backdrop > canvas {
@@ -168,15 +176,15 @@
     }
   }
 
-  .player-backdrop::before,
-  .player-backdrop::after {
+  .now-playing-sheet .player-backdrop::before,
+  .now-playing-sheet .player-backdrop::after {
     content: "";
     position: absolute;
     inset: 0;
     z-index: 1;
   }
   /* The curve starts above the title and settles before reviews and navigation. */
-  .player-backdrop::before {
+  .now-playing-sheet .player-backdrop::before {
     top: var(--fade-top, 50%);
     background: var(--background);
     mask-image: linear-gradient(
@@ -200,7 +208,7 @@
       #000000ff 68%
     );
   }
-  .player-backdrop::after {
+  .now-playing-sheet .player-backdrop::after {
     background:
       linear-gradient(var(--header-shade), transparent 14%),
       radial-gradient(
@@ -1179,7 +1187,7 @@
       top: -9px;
     }
   }
-  .player-backdrop::before {
+  .now-playing-sheet .player-backdrop::before {
     top: 0;
     mask-image: linear-gradient(
       to right,
@@ -1190,7 +1198,7 @@
       black 72%
     );
   }
-  .player-backdrop::after {
+  .now-playing-sheet .player-backdrop::after {
     background: linear-gradient(
       var(--header-shade),
       transparent 22%,

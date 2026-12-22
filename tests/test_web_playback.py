@@ -548,8 +548,19 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     page.get_by_role("button", name="Discovery", exact=True).click()
     expect(page.locator(".audio-player")).to_be_visible()
     footer = page.locator(".player").bounding_box()
-    workspace = page.locator("main").bounding_box()
-    assert workspace["y"] + workspace["height"] <= footer["y"]
+    workspace = page.locator("main")
+    assert workspace.evaluate(
+        """(main, footerTop) => {
+        const bottom = main.getBoundingClientRect().bottom;
+        const style = getComputedStyle(main);
+        const nav = getComputedStyle(document.querySelector('.mobile-tabs .sidebar'));
+        const alpha = parseFloat(nav.backgroundColor.split(/[,/]/).at(-1));
+        return bottom === innerHeight && bottom - parseFloat(style.paddingBottom) <= footerTop &&
+            bottom - parseFloat(style.scrollPaddingBottom) <= footerTop &&
+            alpha > 0 && alpha < 1 && nav.backdropFilter.includes('blur');
+    }""",
+        footer["y"],
+    )
     page.locator(".mini-identity").click()
     page.get_by_role("button", name="Next track", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 2")

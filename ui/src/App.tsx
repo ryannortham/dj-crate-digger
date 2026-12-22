@@ -620,6 +620,20 @@ function Workspace({
   );
   const playerNavigation = usePlayerNavigation();
   const [mobileBody, setMobileBody] = useState<HTMLDivElement | null>(null);
+  // Include safe-area padding and the actual height of the optional mini player.
+  useLayoutEffect(() => {
+    if (!mobileBody) return;
+    const bars = mobileBody.querySelectorAll(".player-slot, .mobile-tabs");
+    const measure = () => {
+      let height = 0;
+      for (const bar of bars) height += bar.getBoundingClientRect().height;
+      mobileBody.style.setProperty("--bottom-bars", `${height}px`);
+    };
+    const observer = new ResizeObserver(measure);
+    bars.forEach((bar) => observer.observe(bar));
+    measure();
+    return () => observer.disconnect();
+  }, [mobileBody]);
   const { sheet, destination, detailSheet, detailTrack } = listeningLayout(
     playerNavigation,
     mobile,

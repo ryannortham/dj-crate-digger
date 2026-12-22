@@ -2553,13 +2553,6 @@ main:has(#workspace[data-view="dig"]) {
   width: 42px;
   border-radius: var(--radius-md);
 }
-:root:not(.dark) .mobile-mini {
-  background: var(--card);
-  box-shadow: none;
-  .transport [data-playback-toggle] {
-    color: var(--foreground);
-  }
-}
 .now-playing-icon {
   display: grid;
   isolation: isolate;
@@ -3302,6 +3295,7 @@ main:has(#workspace[data-view="dig"]) {
     --active-fill: color-mix(in srgb, var(--primary) 12%, var(--background));
   }
   .mobile-body {
+    --bottom-bars: 0px;
     --bar-background: var(--background);
     flex: 1;
     min-height: 0;
@@ -3313,7 +3307,33 @@ main:has(#workspace[data-view="dig"]) {
     flex: 1;
     min-height: 0;
     height: auto;
-    overflow: clip;
+  }
+  /* Keep the bars in flow and extend only scrolling surfaces beneath them.
+     The final row and focused controls still clear both bars. */
+  .mobile-body main,
+  [data-player-page="queue"] .play-queue-scroll,
+  [data-player-page="details"] #sheet-detail {
+    margin-bottom: calc(-1 * var(--bottom-bars));
+  }
+  .mobile-body main,
+  [data-player-page="queue"] .play-queue-scroll,
+  [data-player-page="details"]
+    #sheet-detail
+    > [data-slot="scroll-area-viewport"] {
+    scroll-padding-bottom: var(--bottom-bars);
+  }
+  [data-player-page="queue"] .play-queue-scroll {
+    padding-bottom: calc(20px + var(--bottom-bars));
+  }
+  [data-player-page="details"]
+    #sheet-detail
+    > [data-slot="scroll-area-viewport"],
+  main:has(#workspace[data-view="dig"]) {
+    padding-bottom: var(--bottom-bars);
+  }
+  .mobile-body .player-slot,
+  .mobile-tabs {
+    z-index: 2;
   }
   .main-panel {
     --page-top-inset: 22px;
@@ -3327,7 +3347,8 @@ main:has(#workspace[data-view="dig"]) {
        would otherwise reserve space on just one side of the mobile view. */
     scrollbar-gutter: auto;
     scrollbar-width: none;
-    padding: var(--page-top-inset) var(--workspace-gutter) 36px;
+    padding: var(--page-top-inset) var(--workspace-gutter)
+      calc(36px + var(--bottom-bars));
   }
   [data-slot="scroll-area-scrollbar"] {
     display: none;
@@ -3368,7 +3389,8 @@ main:has(#workspace[data-view="dig"]) {
     flex-shrink: 0;
     height: auto;
     border-top: 1px solid var(--hairline);
-    background: var(--background);
+    background: color-mix(in srgb, var(--sidebar) 78%, transparent);
+    backdrop-filter: blur(12px) saturate(140%);
     padding: --spacing(1.5) var(--sidebar-inset)
       max(--spacing(1.5), env(safe-area-inset-bottom));
   }
@@ -3447,6 +3469,7 @@ main:has(#workspace[data-view="dig"]) {
     height: 32px;
   }
   .player {
+    background: linear-gradient(transparent, var(--background));
     padding: 2px var(--item-inset);
     border: 0;
   }
@@ -5236,6 +5259,8 @@ button.profile-track-select::after {
     -webkit-box-orient: vertical;
   }
   .mobile-mini[data-mobile-panel] {
+    isolation: isolate;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
     display: flex;
     align-items: center;
     gap: 4px;
@@ -5294,10 +5319,12 @@ button.profile-track-select::after {
     line-height: 1.25;
   }
   .mini-identity .track-title > span {
+    color: var(--foreground);
     margin-top: 2px;
     font-weight: 400;
   }
   .mobile-mini .transport [data-playback-toggle] {
+    color: var(--foreground);
     background: transparent;
   }
   .mobile-mini .transport [data-playback-toggle] svg {

@@ -150,7 +150,9 @@ def _check_artwork_bounds(page, width, url, sets):
     expect(page.locator("#playing strong")).to_have_text("Discovery")
     bar = page.locator(".mobile-mini" if width <= 850 else ".player")
     if width <= 850:
-        expect(bar).to_have_css("background-image", "none")
+        mini_mesh = bar.locator(".player-backdrop")
+        expect(mini_mesh).to_have_css("pointer-events", "none")
+        expect(mini_mesh).to_be_visible()
     else:
         expect(bar).to_have_css("background-color", "rgb(181, 187, 194)")
         assert bar.evaluate(
@@ -160,7 +162,7 @@ def _check_artwork_bounds(page, width, url, sets):
     if width == 1440:
         for image in (bar.locator(".player-cover img"), page.locator(".row-cover img")):
             expect(image).to_have_attribute("crossorigin", "anonymous")
-    expect(page.locator(".player-backdrop")).to_have_count(0)
+        expect(page.locator(".player-backdrop")).to_have_count(0)
     # The monochrome desktop cover leaves the light theme's violet accent in place.
     page.wait_for_function("""() => {
         const root = getComputedStyle(document.documentElement);
@@ -193,6 +195,7 @@ def _check_artwork_bounds(page, width, url, sets):
         details = track.get_by_role("button", name="Track details: Discovery", exact=True)
         details.click(trial=True)
         assert details.bounding_box()["height"] >= 44
+        mini_gradient = mini_mesh.evaluate("el => el.style.backgroundImage")
         page.locator(".mini-identity").click()
         tag = page.locator("#playing [data-genre-tag]")
         expect(tag).to_have_text("House")
@@ -211,6 +214,7 @@ def _check_artwork_bounds(page, width, url, sets):
         _check_sheet_palette(page, grey=False)
         # A fixed accent replaces the pink controls but keeps the cover colours.
         gradient = backdrop.evaluate("el => el.style.backgroundImage")
+        assert gradient == mini_gradient
         page.evaluate("document.documentElement.dataset.highlight = 'violet'")
         expect(page.locator(".now-playing-sheet .brand-logo")).to_have_css(
             "color", "rgb(163, 138, 239)"

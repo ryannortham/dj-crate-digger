@@ -117,10 +117,12 @@ function useBackdropReady() {
 
 export default function PlayerMesh({
   track,
+  mini = false,
   playing,
   audio,
 }: {
   track: Track;
+  mini?: boolean;
   playing: boolean;
   audio: RefObject<HTMLAudioElement | null>;
 }) {
@@ -144,6 +146,9 @@ export default function PlayerMesh({
         meshGradientFragmentShader,
         {
           ...uniforms,
+          // Cover the wide bar with the centre of the mesh. Contain would
+          // confine most of the motion to the square behind the artwork.
+          ...(mini && { u_fit: 2, u_originY: 0.5 }),
           u_colors: colours.current,
         },
         {},
@@ -168,7 +173,7 @@ export default function PlayerMesh({
     };
     shader.canvasElement.addEventListener("webglcontextlost", dispose);
     return dispose;
-  }, [audio, ready]);
+  }, [audio, mini, ready]);
 
   useEffect(() => {
     const shader = mesh.current;
