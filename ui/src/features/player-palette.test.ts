@@ -15,11 +15,34 @@ it("keeps missing, transparent and near-grey covers neutral", () => {
   expect(coverPalette(null, true).mesh).toBe(preset);
   const pixels = cover([89, grey], [10, [255, 0, 0, 0]], [1, blue]);
   for (const dark of [true, false]) {
-    const { mesh, control } = coverPalette(pixels, dark);
+    const { mesh, control, highlights } = coverPalette(pixels, dark);
+    expect(highlights).toBeNull();
     for (const [r, g, b] of [...mesh, control]) {
       expect(r).toBe(g);
       expect(g).toBe(b);
     }
+  }
+});
+
+it("keeps muted blue-grey artwork but leaves the controls on violet", () => {
+  // Adjacent blue values straddle the 0.05 OKLab chroma threshold.
+  const slate = [21, 34, 58, 255]; // 0.0492
+  const blueTint = [21, 34, 59, 255]; // 0.0509
+  for (const dark of [true, false]) {
+    const muted = coverPalette(cover([100, slate]), dark);
+    expect(muted.highlights).toBeNull();
+    expect(muted.mesh[0][2]).toBeGreaterThan(muted.mesh[0][0]);
+    const tinted = coverPalette(cover([100, blueTint]), dark);
+    expect(tinted.highlights?.[dark ? "dark" : "light"]).toEqual(
+      tinted.control,
+    );
+
+    // Test the selected accent, even when the dominant colour is vivid.
+    expect(
+      coverPalette(cover([80, red], [20, slate]), dark).highlights,
+    ).toBeNull();
+    const vivid = coverPalette(cover([80, slate], [20, red]), dark);
+    expect(vivid.highlights?.[dark ? "dark" : "light"]).toEqual(vivid.control);
   }
 });
 

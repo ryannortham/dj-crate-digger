@@ -756,6 +756,8 @@ On phones, tap the Crate Digger logo at the top right to open Settings, then cho
 section. Tap the logo again from a section to return to the list. On desktop, select
 Settings in the sidebar to open the Account tab.
 In **Appearance**, choose an accent colour and a Dark, Light or System theme.
+The **Dynamic** accent follows the playing track’s artwork and falls back to violet
+when the artwork is unavailable or its accent is too close to grey.
 System follows the device appearance. On supported phones, **Keep screen awake during
 playback** is on by default. This browser remembers your choice. Pausing or leaving
 the app restores the normal screen timeout. You can still lock the phone manually,

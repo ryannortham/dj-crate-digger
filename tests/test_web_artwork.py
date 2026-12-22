@@ -103,7 +103,10 @@ def _check_sheet_palette(page, *, grey):
         const stops = (style || '').match(/rgb\([^)]+\)/g);
         if (stops?.length !== 4) return false;
         const channels = colour => colour.match(/[\d.]+/g).map(Number);
-        if (grey) return [...stops, colours[0]].map(channels).every(([r, g, b]) => r === g && g === b);
+        if (grey) {
+            return colours[0] === 'rgb(81, 48, 170)' &&
+                stops.map(channels).every(([r, g, b]) => r === g && g === b);
+        }
         // Preserve the pink accent exactly on the dark controls, without a white tint.
         const [accent, ...base] = stops;
         const [r, , b] = channels(accent);
@@ -158,12 +161,14 @@ def _check_artwork_bounds(page, width, url, sets):
         for image in (bar.locator(".player-cover img"), page.locator(".row-cover img")):
             expect(image).to_have_attribute("crossorigin", "anonymous")
     expect(page.locator(".player-backdrop")).to_have_count(0)
-    # Both the desktop and the mini player colour the workspace before the sheet opens.
+    # The monochrome desktop cover leaves the light theme's violet accent in place.
     page.wait_for_function("""() => {
         const root = getComputedStyle(document.documentElement);
-        const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-        const accent = root.getPropertyValue('--cover-' + theme);
-        return accent && root.getPropertyValue('--primary') === accent;
+        const accent = root.getPropertyValue('--cover-dark');
+        const primary = root.getPropertyValue('--primary');
+        return document.documentElement.classList.contains('dark')
+            ? accent && primary === accent
+            : !accent && !root.getPropertyValue('--cover-light') && primary === '#5130aa';
     }""")
     assert set(requests) <= {url, small, url + "?palette=1", small + "?palette=1"}
     row = page.locator(".track-row .row-cover")

@@ -132,13 +132,15 @@ export function coverPalette(pixels: Uint8ClampedArray | null, dark: boolean) {
     main,
     neutral ? brightness / neutral : 0.5,
   );
-  // Keep the sampled accent's chroma. Set lightness against the shell and
-  // transport surfaces before gamut mapping, including for single-colour sleeves.
-  const highlights = {
-    dark: tone(accent ?? main, 0.66, 0.23),
-    light: tone(accent ?? main, 0.43, 0.23),
+  const selected = accent ?? main;
+  const tones = {
+    dark: tone(selected, 0.66, 0.23),
+    light: tone(selected, 0.43, 0.23),
   };
-  const control = dark ? highlights.dark : highlights.light;
+  const control = dark ? tones.dark : tones.light;
+  // Faint tints work on the mesh and waveform but blend into inactive controls.
+  // Check the sampled OKLab chroma before boosting it, for both themes.
+  const highlights = selected && selected.chroma >= 0.05 ? tones : null;
   // With the mesh anchored at the sleeve, the last point leads about 15%
   // of the exposed background over a minute at typical phone sizes.
   const mesh: Palette = [
