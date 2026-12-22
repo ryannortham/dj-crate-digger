@@ -1030,9 +1030,9 @@ def test_dig_landing_selection_search_and_navigation(app_page):
     expect(app_page.get_by_role("button", name="Move Both up")).to_have_count(0)
     assert not any(path == "/api/runs" and method == "POST" for method, path, _ in data["calls"])
     field = app_page.get_by_role("combobox", name="Add an artist or DJ")
-    expect(app_page.locator(".portrait-card-summary")).to_have_text("1 set")
+    expect(app_page.locator(".portrait-card-summary")).to_have_text("Test Venue")
     expect(app_page.get_by_role("button", name="Options for Both")).to_have_count(0)
-    expect(app_page.get_by_role("link", name="Both @ Test Venue")).to_have_count(0)
+    expect(app_page.get_by_role("link", name="Both @ Test Venue")).to_be_visible()
     expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     assert not any(
         method == "POST" and path == "/api/digs/prepare" for method, path, _ in data["calls"]

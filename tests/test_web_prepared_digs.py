@@ -234,6 +234,13 @@ def _check_phone_deck_layout(page, genres):
         ]
         assert min(gaps) > 0 and max(gaps) - min(gaps) < 1
         _assert_deck_artist_alignment(row, truncated=False)
+        assert row.locator(".deck-set-link").evaluate_all("""links =>
+            links[1].scrollWidth > links[1].clientWidth && links.every(link => {
+                const r = link.getBoundingClientRect();
+                const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                return hit?.closest("a") === link && r.height >= 24 &&
+                    getComputedStyle(link).textOverflow === "ellipsis";
+            })""")
         failed = page.locator("[data-media-card=portrait]").nth(2)
         _assert_deck_artist_alignment(failed, truncated=True)
         expect(failed.get_by_role("radio")).to_have_count(2)
@@ -270,9 +277,10 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
     open_app(page)
     draft = PreparedDigDouble(page, [{"person_id": i, "name": f"Selector {i}"} for i in (1, 2, 3)])
     dated_title = "Selector 2 @ Test Venue 2026-10-18"
+    long_event = "Another venue with an exceptionally long festival name"
     draft.rows[1]["sets"][0]["title"] = dated_title
     draft.rows[1]["sets"].append(
-        {"title": "Selector 2 @ Another venue", "url": "https://example.test/extra"}
+        {"title": f"Selector 2 @ {long_event}", "url": "https://example.test/extra"}
     )
     genres = ["Dance", "Tech House", "House", "Bass House"]
     draft.rows[1]["genre_tags"] = genres
@@ -288,11 +296,15 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
     cards = page.locator(".dig-selector")
     expect(cards).to_have_count(3)
     expect(page.get_by_role("button", name="Dislike Selector 1")).to_have_count(0)
-    expect(cards.locator('a[href^="https://"]')).to_have_count(0)
-    expect(cards.first.get_by_role("link", name="Selector 1")).to_be_visible()
-    expect(cards.locator(".portrait-card-summary")).to_have_text(
-        ["1 set", "2 sets", "Couldn’t check sets"]
+    expect(cards.first.get_by_role("link", name="Selector 1", exact=True)).to_be_visible()
+    expect(cards.first.get_by_role("link", name="Selector 1 @ Test Venue")).to_be_visible()
+    expect(cards.nth(1).get_by_role("link", name=dated_title)).to_have_attribute(
+        "href", "https://example.test/2"
     )
+    expect(cards.nth(1).get_by_role("link", name=f"Selector 2 @ {long_event}")).to_have_attribute(
+        "href", "https://example.test/extra"
+    )
+    expect(cards.nth(2).locator(".portrait-card-summary")).to_have_text("Couldn’t check sets")
     _check_phone_deck_layout(page, genres)
     for tablet_width in (768, 1024):
         resize_and_settle(page, tablet_width, 900)
@@ -311,8 +323,9 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
     counts = page.get_by_role("region", name="Dig summary").locator("dd")
     expect(counts).to_have_text(["1", "2"])
     assert [card.bounding_box() for card in cards.all()] == before
-    expect(cards.nth(1)).not_to_contain_text("Test Venue")
-    expect(cards.nth(1)).not_to_contain_text("Another venue")
+    expect(cards.nth(1).locator(".deck-set-link")).to_have_text(
+        ["Test Venue 2026-10-18", long_event]
+    )
     # Radix selects on focus while the arrow key is held.
     page.keyboard.down("ArrowUp")
     expect(toggle).to_be_focused()

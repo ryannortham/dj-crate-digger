@@ -42,6 +42,22 @@
   .portrait-card-tools {
     margin-right: 0;
   }
+  .portrait-card-summary:has(.deck-set-link) {
+    flex: 1;
+    min-width: 0;
+    /* Two 24px links fit the 44px summary row and its surrounding space. */
+    margin-block: -2px;
+  }
+  .deck-set-link {
+    display: block;
+    position: relative;
+    z-index: 1;
+    line-height: 24px;
+    outline-offset: -2px;
+    &:only-child {
+      line-height: var(--touch-target);
+    }
+  }
 }
 /* Leave room for a genre and its overflow button on the narrowest phones. */
 @media (width < 360px) {

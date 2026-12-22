@@ -437,7 +437,7 @@ it.each([true, false])(
   },
 );
 
-it("shows only set counts and keeps artist actions and scroll across tabs and Back", async () => {
+it("links to each set and keeps artist actions and scroll across tabs and Back", async () => {
   const historyKey = ["search-history", "test", "[]"];
   const empty = { items: [], total: 0 };
   queryClient.setQueryDefaults(historyKey, { queryFn: async () => empty });
@@ -453,13 +453,16 @@ it("shows only set counts and keeps artist actions and scroll across tabs and Ba
     set_count: 2,
   });
   const main = screen.getByRole("main");
-  expect(await screen.findByText("0 sets")).toBeVisible();
-  expect(screen.getAllByRole("article")[0]).toHaveTextContent("2 sets");
-  expect(screen.queryByText(/Odd Mob @/)).toBeNull();
+  expect(await screen.findByText("No new sets")).toBeVisible();
+  const club = screen.getByRole("link", { name: "Odd Mob @ Club" });
+  expect(club).toHaveTextContent("Club");
+  expect(club).toHaveAttribute("href", "https://example.test/1");
+  const warehouse = screen.getByRole("link", { name: "Odd Mob @ Warehouse" });
+  expect(warehouse).toHaveTextContent("Warehouse");
+  expect(warehouse).toHaveAttribute("href", "https://example.test/warehouse");
+  expect(warehouse).toHaveAttribute("target", "_blank");
   const actions = () => screen.getByRole("radio", { name: "Dig for Odd Mob" });
   expect(actions()).toBeVisible();
-  expect(screen.queryByText(/Odd Mob @/)).toBeNull();
-  expect(screen.queryByRole("link", { name: /Odd Mob @/ })).toBeNull();
   const tab = (name: string) =>
     fireEvent.keyDown(screen.getByRole("tab", { name }), { key: "Enter" });
   const back = (path: string) => {
@@ -495,7 +498,7 @@ it("keeps an imported selection read-only while allowing a single retry", async 
   );
   const retry = await screen.findByRole("button", { name: "Start dig" });
   expect(retry).toBeEnabled();
-  expect(within(screen.getByRole("article")).getByText("1 set")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Odd Mob @ Club" })).toBeVisible();
   expect(
     screen.queryByRole("button", { name: "Options for Odd Mob" }),
   ).toBeNull();
@@ -654,7 +657,9 @@ it("polls only the current batch and fills vacancies without remounting ready ca
     });
   };
   await advance(10);
-  const cards = () => [...view.container.querySelectorAll(".dig-selector")];
+  const cards = () => [
+    ...view.container.querySelectorAll<HTMLElement>(".dig-selector"),
+  ];
   const names = () =>
     cards().map((card) => card.querySelector(".dig-person-name")?.textContent);
   const preparing = () => screen.queryAllByText("Finding sets…");
@@ -679,8 +684,9 @@ it("polls only the current batch and fills vacancies without remounting ready ca
   state.can_start = true;
   await advance(1000);
   expect(cards()).toHaveLength(2);
-  expect(cards()[0]).toHaveTextContent("1 set");
-  expect(screen.queryByText("First selector @ Club")).toBeNull();
+  expect(
+    within(cards()[0]).getByRole("link", { name: "First selector @ Club" }),
+  ).toBeVisible();
   expect(preparing()).toHaveLength(1);
   expect(start()).toBeEnabled();
 
@@ -696,23 +702,23 @@ it("polls only the current batch and fills vacancies without remounting ready ca
   await advance(1000);
   expect(cards()[0]).toBe(original);
   expect(preparing()).toHaveLength(0);
-  expect(cards()[1]).toHaveTextContent("1 set");
-  expect(screen.queryByText("Third selector @ Club")).toBeNull();
+  expect(
+    within(cards()[1]).getByRole("link", { name: "Third selector @ Club" }),
+  ).toBeVisible();
   view.unmount();
   queryClient.clear();
   const reopened = mount(state);
   await advance(10);
   expect(reopened.container.querySelectorAll(".dig-selector")).toHaveLength(2);
   expect(
-    reopened.container.querySelectorAll(".dig-selector")[1],
-  ).toHaveTextContent("1 set");
-  expect(screen.queryByText("Third selector @ Club")).toBeNull();
+    screen.getByRole("link", { name: "Third selector @ Club" }),
+  ).toBeVisible();
   expect(
     reopened.fetch.mock.calls.some(([, options]) => options?.method === "POST"),
   ).toBe(false);
 });
 
-it("keeps a pending manual selector outside the automatic batch and shows its count and genres in place", async () => {
+it("keeps a pending manual selector outside the automatic batch and shows its set link and genres in place", async () => {
   const manual = {
     ...selector(2, "New selector", "preparing", true),
     genre_tags: ["Dance", "Bass House", "Garage"],
@@ -741,11 +747,12 @@ it("keeps a pending manual selector outside the automatic batch and shows its co
   await act(async () => {
     await queryClient.refetchQueries({ queryKey: ["dig"] });
   });
-  await waitFor(() => expect(card).toHaveTextContent("1 set"));
+  expect(card).toContainElement(
+    await screen.findByRole("link", { name: "New selector @ Club" }),
+  );
   expect(within(genres).getAllByRole("listitem")).toHaveLength(
     manual.genre_tags.length,
   );
-  expect(screen.queryByText("New selector @ Club")).toBeNull();
   expect(screen.queryByText("Finding sets…")).toBeNull();
   expect(
     fetch.mock.calls.some(([, options]) => options?.method === "POST"),

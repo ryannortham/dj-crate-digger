@@ -246,7 +246,7 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
     card = page.locator(".dig-selector").first
     prepared = data["dig"].rows[0]["sets"][0]
     link = card.get_by_role("link", name=prepared["title"], exact=True)
-    expect(link).to_have_count(0)
+    expect(link).to_be_visible()
     for desktop_width in (1036, 860):
         page.set_viewport_size({"width": desktop_width, "height": 898})
         prepared_sets = card.locator(".dig-selector-sets")
@@ -267,7 +267,7 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
             assert abs(tags["x"] + tags["width"] - controls["x"] - controls["width"]) < 1
     page.set_viewport_size({"width": width, "height": 1000})
     expect(card.locator(".portrait-card-identity")).to_be_visible()
-    expect(link).to_have_count(0)
+    expect(link).to_be_visible()
     page.get_by_role("tab", name="History", exact=True).click()
     history = page.locator(".dig-history-person").first
     # Only On Deck has a batch summary between search and the first portrait.

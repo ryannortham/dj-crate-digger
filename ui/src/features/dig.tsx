@@ -302,13 +302,27 @@ function DeckDetails({
   );
 }
 
-function DeckStatus({ sets, status }: Pick<DigSelector, "sets" | "status">) {
+function DeckStatus({ person }: { person: DigSelector }) {
+  const { sets, status } = person;
   if (status === "blocked") return <span>Waiting for access</span>;
   if (status === "failed")
     return <span role="status">Couldn’t check sets</span>;
   if (status === "queued" || status === "preparing")
     return <span>Finding sets…</span>;
-  return <span>{sets.length === 1 ? "1 set" : `${sets.length} sets`}</span>;
+  if (!sets.length) return <span>No new sets</span>;
+
+  const prefix = `${person.name} @ `;
+  return sets.map(({ title, url }) => (
+    <ExternalLink
+      key={url}
+      href={url}
+      aria-label={title}
+      title={title}
+      className="deck-set-link truncate"
+    >
+      {title.startsWith(prefix) ? title.slice(prefix.length) : title}
+    </ExternalLink>
+  ));
 }
 
 function DeckChoice({
@@ -1711,9 +1725,7 @@ export function Dig({
                   selection={
                     <PersonLink person={person} onPerson={onPerson} overlay />
                   }
-                  summary={
-                    <DeckStatus sets={person.sets} status={person.status} />
-                  }
+                  summary={<DeckStatus person={person} />}
                   actions={actions}
                 />
               );
