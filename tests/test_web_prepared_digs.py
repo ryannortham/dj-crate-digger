@@ -234,13 +234,16 @@ def _check_phone_deck_layout(page, genres):
         ]
         assert min(gaps) > 0 and max(gaps) - min(gaps) < 1
         _assert_deck_artist_alignment(row, truncated=False)
-        assert row.locator(".deck-set-link").evaluate_all("""links =>
-            links[1].scrollWidth > links[1].clientWidth && links.every(link => {
+        assert row.locator(".deck-set-link").evaluate_all("""links => {
+            const long = links[1].firstElementChild;
+            return long.scrollWidth > long.clientWidth && links.every(link => {
                 const r = link.getBoundingClientRect();
                 const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
                 return hit?.closest("a") === link && r.height >= 24 &&
-                    getComputedStyle(link).textOverflow === "ellipsis";
-            })""")
+                    getComputedStyle(link.firstElementChild).textOverflow === "ellipsis" &&
+                    !link.getAnimations({subtree: true}).length;
+            });
+        }""")
         failed = page.locator("[data-media-card=portrait]").nth(2)
         _assert_deck_artist_alignment(failed, truncated=True)
         expect(failed.get_by_role("radio")).to_have_count(2)
@@ -311,6 +314,27 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
         _assert_labelled_deck_choice(cards.first)
     page.emulate_media(reduced_motion="no-preference")
     resize_and_settle(page, width, 900)
+    page.wait_for_function(
+        """() => document.getAnimations().some(a => a.id === 'deck-set-scroll')"""
+    )
+    assert cards.evaluate_all("""cards => {
+        const links = cards.flatMap(card => [...card.querySelectorAll('.deck-set-link')]);
+        return links.every(link => {
+            const label = link.firstElementChild;
+            const animations = link.getAnimations({subtree: true});
+            const pan = animations.find(a => a.id === 'deck-set-scroll');
+            if (label.scrollWidth <= label.clientWidth) return !pan;
+            if (!pan) return false;
+            const start = link.getBoundingClientRect();
+            const {delay, duration} = pan.effect.getTiming();
+            pan.currentTime = delay + duration * pan.effect.getKeyframes()[1].offset;
+            const end = label.getBoundingClientRect().left + label.scrollWidth;
+            const hit = document.elementFromPoint(start.right - 2, start.y + start.height / 2);
+            animations.forEach(a => a.finish());
+            return Math.abs(end - start.right) < 1 && hit?.closest("a") === link &&
+                getComputedStyle(label).transform === "none";
+        });
+    }""")
     settle(cards.first)
     before = [card.bounding_box() for card in cards.all()]
     toggle = page.get_by_role("radio", name="Dig for Selector 1", exact=True)

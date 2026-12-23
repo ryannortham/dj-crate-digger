@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/choice-group";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { useMobile } from "@/hooks/use-mobile";
+import { useMedia } from "@/hooks/use-media";
+import { milliseconds } from "@/components/card-entrance";
 import type { useDigVisit } from "@/hooks/use-dig-visit";
 import { DeckSets, SetsPanel } from "@/components/sets-panel";
 import { TrackListPanel } from "@/components/track-list-panel";
@@ -302,7 +304,76 @@ function DeckDetails({
   );
 }
 
+// Pan only the label, keeping the link's tap target fixed. A fresh entry into
+// the viewport replays the title, without a continuous loop across the deck.
+function revealSetTitle(label: HTMLSpanElement | null) {
+  if (!label || typeof label.animate !== "function") return;
+  const link = label.parentElement!;
+  let animations: Animation[] = [];
+  const cancel = () => animations.forEach((animation) => animation.cancel());
+  const resize = new ResizeObserver(() => {
+    cancel();
+    const distance = label.scrollWidth - label.clientWidth;
+    if (distance <= 0) return;
+    const style = getComputedStyle(label);
+    const pause = 2 * milliseconds(style, "--motion-progress");
+    if (!(pause > 0)) return;
+    // Read at about 30px per second, hold the ending, then ease back faster.
+    const travel = Math.max(pause, distance * 32);
+    const duration = travel + pause + Math.max(pause / 2, travel / 4);
+    const timing = { delay: pause, duration };
+    const offset = [0, travel / duration, (travel + pause) / duration, 1];
+    const easing = [
+      "linear",
+      "linear",
+      style.getPropertyValue("--ease-standard").trim(),
+    ];
+    const end = `translateX(-${distance}px)`;
+    const pan = label.animate(
+      {
+        transform: ["none", end, end, "none"],
+        overflow: ["visible", "visible"],
+        offset,
+        easing,
+      },
+      timing,
+    );
+    pan.id = "deck-set-scroll";
+    // Shift the fade towards the hidden text so both ends are readable at rest.
+    const mask =
+      "linear-gradient(to right, transparent, black 10px, black calc(100% - 10px), transparent)";
+    const edges = link.animate(
+      {
+        maskImage: [mask, mask],
+        maskSize: ["calc(100% + 10px) 100%", "calc(100% + 10px) 100%"],
+        maskPosition: ["right", "left", "left", "right"],
+        offset,
+        easing,
+      },
+      timing,
+    );
+    animations = [pan, edges];
+  });
+  const visibility = new IntersectionObserver(
+    ([entry]) => {
+      if (entry.intersectionRatio >= 0.75) resize.observe(label);
+      else {
+        resize.disconnect();
+        cancel();
+      }
+    },
+    { threshold: 0.75 },
+  );
+  visibility.observe(link);
+  return () => {
+    visibility.disconnect();
+    resize.disconnect();
+    cancel();
+  };
+}
+
 function DeckStatus({ person }: { person: DigSelector }) {
+  const reduced = useMedia("(prefers-reduced-motion: reduce)");
   const { sets, status } = person;
   if (status === "blocked") return <span>Waiting for access</span>;
   if (status === "failed")
@@ -318,9 +389,15 @@ function DeckStatus({ person }: { person: DigSelector }) {
       href={url}
       aria-label={title}
       title={title}
-      className="deck-set-link truncate"
+      className="deck-set-link overflow-clip"
     >
-      {title.startsWith(prefix) ? title.slice(prefix.length) : title}
+      <span
+        key={title}
+        ref={reduced ? undefined : revealSetTitle}
+        className="block truncate"
+      >
+        {title.startsWith(prefix) ? title.slice(prefix.length) : title}
+      </span>
     </ExternalLink>
   ));
 }
