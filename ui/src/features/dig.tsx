@@ -304,52 +304,33 @@ function DeckDetails({
   );
 }
 
-// Pan only the label, keeping the link's tap target fixed. A fresh entry into
-// the viewport replays the title, without a continuous loop across the deck.
+// Loop only visible labels, keeping each link's tap target fixed.
 function revealSetTitle(label: HTMLSpanElement | null) {
   if (!label || typeof label.animate !== "function") return;
   const link = label.parentElement!;
-  let animations: Animation[] = [];
-  const cancel = () => animations.forEach((animation) => animation.cancel());
+  let pan: Animation | undefined;
+  const cancel = () => {
+    pan?.cancel();
+    delete label.dataset.repeat;
+  };
   const resize = new ResizeObserver(() => {
     cancel();
-    const distance = label.scrollWidth - label.clientWidth;
-    if (distance <= 0) return;
-    const style = getComputedStyle(label);
-    const pause = 2 * milliseconds(style, "--motion-progress");
-    if (!(pause > 0)) return;
-    // Read at the same speed both ways, with a double pause at the far end.
-    const travel = Math.max(pause, distance * 32);
-    const duration = 2 * (travel + pause);
-    const timing = { delay: pause, duration };
-    const offset = [0, travel / duration, 1 - travel / duration, 1];
-    const end = `translateX(-${distance}px)`;
-    const pan = label.animate(
-      {
-        transform: ["none", end, end, "none"],
-        overflow: ["visible", "visible"],
-        offset,
-      },
-      timing,
+    if (label.scrollWidth <= label.clientWidth) return;
+    const delay =
+      2 * milliseconds(getComputedStyle(label), "--motion-progress");
+    if (!(delay > 0)) return;
+
+    // The repeat starts exactly one label width (including the gap) away.
+    label.dataset.repeat = label.textContent ?? "";
+    pan = label.animate(
+      { transform: ["translateX(0)", "translateX(-100%)"] },
+      { delay, duration: label.offsetWidth * 32, iterations: Infinity },
     );
     pan.id = "deck-set-scroll";
-    // Shift the fade towards the hidden text so both ends are readable at rest.
-    const mask =
-      "linear-gradient(to right, transparent, black 10px, black calc(100% - 10px), transparent)";
-    const edges = link.animate(
-      {
-        maskImage: [mask, mask],
-        maskSize: ["calc(100% + 10px) 100%", "calc(100% + 10px) 100%"],
-        maskPosition: ["right", "left", "left", "right"],
-        offset,
-      },
-      timing,
-    );
-    animations = [pan, edges];
   });
   const visibility = new IntersectionObserver(
     ([entry]) => {
-      if (entry.intersectionRatio >= 0.75) resize.observe(label);
+      if (entry.intersectionRatio >= 0.75) resize.observe(link);
       else {
         resize.disconnect();
         cancel();

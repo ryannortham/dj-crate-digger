@@ -57,6 +57,27 @@
     &:only-child {
       line-height: var(--touch-target);
     }
+    &:has(> [data-repeat]) {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        black 6px,
+        black calc(100% - 8px),
+        transparent
+      );
+    }
+    > [data-repeat] {
+      position: relative;
+      width: max-content;
+      padding-right: 2.5em;
+      overflow: visible;
+      &::after {
+        content: attr(data-repeat) / "";
+        position: absolute;
+        left: 100%;
+        top: 0;
+      }
+    }
   }
 }
 /* Leave room for a genre and its overflow button on the narrowest phones. */

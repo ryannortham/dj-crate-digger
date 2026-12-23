@@ -321,26 +321,29 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
         const links = cards.flatMap(card => [...card.querySelectorAll('.deck-set-link')]);
         return links.every(link => {
             const label = link.firstElementChild;
-            const animations = link.getAnimations({subtree: true});
-            const pan = animations.find(a => a.id === 'deck-set-scroll');
-            if (label.scrollWidth <= label.clientWidth) return !pan;
-            if (!pan) return false;
+            const pan = label.getAnimations().find(a => a.id === 'deck-set-scroll');
+            const text = document.createRange();
+            text.selectNodeContents(label);
+            const width = text.getBoundingClientRect().width;
             const start = link.getBoundingClientRect();
-            const {delay, duration} = pan.effect.getTiming();
-            const travel = duration * pan.effect.getKeyframes()[1].offset;
-            const position = time => {
-                pan.currentTime = delay + time;
+            if (width <= start.width) return !pan && !label.dataset.repeat;
+            if (!pan || label.dataset.repeat !== label.textContent) return false;
+            const {delay, duration, iterations} = pan.effect.getTiming();
+            const repeat = getComputedStyle(label, '::after');
+            const stride = parseFloat(repeat.left);
+            const gap = stride - width;
+            if (iterations !== Infinity || gap < 24 || gap > 48 ||
+                !repeat.content.includes(label.textContent)) return false;
+            const position = fraction => {
+                pan.currentTime = delay + fraction * duration;
                 return label.getBoundingClientRect().left;
             };
-            const outward = position(travel / 2);
-            const returning = position(duration - travel / 2);
-            if (Math.abs(outward - returning) >= 1 || duration - 2 * travel < 2000) return false;
-            position(duration / 2);
-            const end = label.getBoundingClientRect().left + label.scrollWidth;
+            const nearEnd = position(0.9999) + stride;
+            const restart = position(1);
+            const secondPass = position(1.5);
             const hit = document.elementFromPoint(start.right - 2, start.y + start.height / 2);
-            animations.forEach(a => a.finish());
-            return Math.abs(end - start.right) < 1 && hit?.closest("a") === link &&
-                getComputedStyle(label).transform === "none";
+            return Math.abs(nearEnd - restart) < 1 && Math.abs(restart - start.left) < 1 &&
+                Math.abs(restart - secondPass - stride / 2) < 1 && hit?.closest("a") === link;
         });
     }""")
     settle(cards.first)
