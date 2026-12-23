@@ -318,23 +318,17 @@ function revealSetTitle(label: HTMLSpanElement | null) {
     const style = getComputedStyle(label);
     const pause = 2 * milliseconds(style, "--motion-progress");
     if (!(pause > 0)) return;
-    // Read at about 30px per second, hold the ending, then ease back faster.
+    // Read at the same speed both ways, with a double pause at the far end.
     const travel = Math.max(pause, distance * 32);
-    const duration = travel + pause + Math.max(pause / 2, travel / 4);
+    const duration = 2 * (travel + pause);
     const timing = { delay: pause, duration };
-    const offset = [0, travel / duration, (travel + pause) / duration, 1];
-    const easing = [
-      "linear",
-      "linear",
-      style.getPropertyValue("--ease-standard").trim(),
-    ];
+    const offset = [0, travel / duration, 1 - travel / duration, 1];
     const end = `translateX(-${distance}px)`;
     const pan = label.animate(
       {
         transform: ["none", end, end, "none"],
         overflow: ["visible", "visible"],
         offset,
-        easing,
       },
       timing,
     );
@@ -348,7 +342,6 @@ function revealSetTitle(label: HTMLSpanElement | null) {
         maskSize: ["calc(100% + 10px) 100%", "calc(100% + 10px) 100%"],
         maskPosition: ["right", "left", "left", "right"],
         offset,
-        easing,
       },
       timing,
     );

@@ -327,7 +327,15 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
             if (!pan) return false;
             const start = link.getBoundingClientRect();
             const {delay, duration} = pan.effect.getTiming();
-            pan.currentTime = delay + duration * pan.effect.getKeyframes()[1].offset;
+            const travel = duration * pan.effect.getKeyframes()[1].offset;
+            const position = time => {
+                pan.currentTime = delay + time;
+                return label.getBoundingClientRect().left;
+            };
+            const outward = position(travel / 2);
+            const returning = position(duration - travel / 2);
+            if (Math.abs(outward - returning) >= 1 || duration - 2 * travel < 2000) return false;
+            position(duration / 2);
             const end = label.getBoundingClientRect().left + label.scrollWidth;
             const hit = document.elementFromPoint(start.right - 2, start.y + start.height / 2);
             animations.forEach(a => a.finish());
