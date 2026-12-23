@@ -314,14 +314,12 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
         _assert_labelled_deck_choice(cards.first)
     page.emulate_media(reduced_motion="no-preference")
     resize_and_settle(page, width, 900)
-    page.wait_for_function(
-        """() => document.getAnimations().some(a => a.id === 'deck-set-scroll')"""
-    )
+    page.wait_for_function("""() => document.getAnimations().some(a => a.id === 'title-scroll')""")
     assert cards.evaluate_all("""cards => {
         const links = cards.flatMap(card => [...card.querySelectorAll('.deck-set-link')]);
         return links.every(link => {
-            const label = link.firstElementChild;
-            const pan = label.getAnimations().find(a => a.id === 'deck-set-scroll');
+            const label = link.querySelector(".scrolling-title > span");
+            const pan = label.getAnimations().find(a => a.id === 'title-scroll');
             const text = document.createRange();
             text.selectNodeContents(label);
             const width = text.getBoundingClientRect().width;

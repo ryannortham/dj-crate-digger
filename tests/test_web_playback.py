@@ -493,7 +493,8 @@ def check_seek_hover(page):
 def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     page = browser_page
     use_css_player_backdrop(page)
-    open_app(page, queue={"items": [item(), item(2)]})
+    title = "Discovery 1 (Extended Late Night Warehouse Mix)"
+    open_app(page, queue={"items": [{**item(), "title": title}, item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     calls = local_audio(page)
     expect(page.locator(".audio-player")).to_be_visible()
@@ -528,13 +529,13 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     for tab in ["Discovery", "Connections", "Logs"]:
         page.get_by_role("tab", name=tab, exact=True).click()
         expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
-        expect(page.locator("#playing strong")).to_have_text("Discovery 1")
+        expect(page.locator("#playing strong")).to_have_text(title)
         assert page.locator("audio").evaluate(
             "node => node === window.savedAudio && !node.paused && node.currentTime > 45"
         )
         assert page.locator(".audio-player").evaluate("node => node === window.savedControls")
     page.get_by_role("button", name="Listen", exact=True).click()
-    expect(page.locator("#detail h2")).to_have_text("Discovery 1")
+    expect(page.locator("#detail h2")).to_have_text(title)
     page.set_viewport_size({"width": 390, "height": 900})
     page.locator(".mini-identity").click()
     page.go_back()
@@ -567,13 +568,13 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Next track", exact=True)).to_be_disabled()
     page.get_by_role("button", name="Previous track", exact=True).click()
-    expect(page.locator("#playing strong")).to_have_text("Discovery 1")
+    expect(page.locator("#playing strong")).to_have_text(title)
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Previous track", exact=True)).to_be_disabled()
     page.go_back()
     expect(page.get_by_role("heading", name="Discovery", exact=True)).to_be_visible()
     page.get_by_role("button", name="Listen", exact=True).click()
-    expect(page.locator(".track-row.selected")).to_contain_text("Discovery 1")
+    expect(page.locator(".track-row.selected")).to_contain_text(title)
 
 
 def check_wave_crests(page, played):
@@ -647,7 +648,18 @@ def check_mobile_playback_icons(page):
     expect(mini).to_have_css("opacity", "1")
     expect(mini.locator("svg")).to_have_css("animation-name", "spin")
     anchor = mini.bounding_box()
-    page.locator(".mini-identity").click()
+    title = page.locator(".mini-identity strong")
+    label = title.locator("[data-repeat]")
+    expect(label).to_have_attribute("data-repeat", row.locator("strong").inner_text())
+    assert label.evaluate("""label => {
+        const pan = label.getAnimations().find(a => a.id === 'title-scroll');
+        const {delay, duration, iterations} = pan.effect.getTiming();
+        pan.currentTime = delay + duration * 1.5;
+        const offset = new DOMMatrix(getComputedStyle(label).transform).m41;
+        return iterations === Infinity && Math.abs(offset + label.offsetWidth / 2) < 1;
+    }""")
+    expect(page.locator(".mini-identity .track-title > span [data-repeat]")).to_have_count(0)
+    title.click()
     check_icon(full, "loader-circle")
     check_phone_transport(page, "Loading…")
     expect(full).to_have_css("opacity", "1")
@@ -744,6 +756,8 @@ def check_mobile_playback_icons(page):
     page.emulate_media(reduced_motion="reduce")
     page.go_back()
     check_icon(mini, "pause")
+    expect(label).to_have_count(0)
+    expect(title.locator(".scrolling-title")).to_have_css("text-overflow", "ellipsis")
     card = page.locator("#tracks .cover-card").first
     meter = card.locator(".track-meter")
     expect(meter).to_be_visible()

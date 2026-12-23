@@ -11,8 +11,7 @@ import {
 } from "@/components/ui/choice-group";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { useMobile } from "@/hooks/use-mobile";
-import { useMedia } from "@/hooks/use-media";
-import { milliseconds } from "@/components/card-entrance";
+import { ScrollingTitle } from "@/components/scrolling-title";
 import type { useDigVisit } from "@/hooks/use-dig-visit";
 import { DeckSets, SetsPanel } from "@/components/sets-panel";
 import { TrackListPanel } from "@/components/track-list-panel";
@@ -304,50 +303,7 @@ function DeckDetails({
   );
 }
 
-// Loop only visible labels, keeping each link's tap target fixed.
-function revealSetTitle(label: HTMLSpanElement | null) {
-  if (!label || typeof label.animate !== "function") return;
-  const link = label.parentElement!;
-  let pan: Animation | undefined;
-  const cancel = () => {
-    pan?.cancel();
-    delete label.dataset.repeat;
-  };
-  const resize = new ResizeObserver(() => {
-    cancel();
-    if (label.scrollWidth <= label.clientWidth) return;
-    const delay =
-      2 * milliseconds(getComputedStyle(label), "--motion-progress");
-    if (!(delay > 0)) return;
-
-    // The repeat starts exactly one label width (including the gap) away.
-    label.dataset.repeat = label.textContent ?? "";
-    pan = label.animate(
-      { transform: ["translateX(0)", "translateX(-100%)"] },
-      { delay, duration: label.offsetWidth * 32, iterations: Infinity },
-    );
-    pan.id = "deck-set-scroll";
-  });
-  const visibility = new IntersectionObserver(
-    ([entry]) => {
-      if (entry.intersectionRatio >= 0.75) resize.observe(link);
-      else {
-        resize.disconnect();
-        cancel();
-      }
-    },
-    { threshold: 0.75 },
-  );
-  visibility.observe(link);
-  return () => {
-    visibility.disconnect();
-    resize.disconnect();
-    cancel();
-  };
-}
-
 function DeckStatus({ person }: { person: DigSelector }) {
-  const reduced = useMedia("(prefers-reduced-motion: reduce)");
   const { sets, status } = person;
   if (status === "blocked") return <span>Waiting for access</span>;
   if (status === "failed")
@@ -365,13 +321,9 @@ function DeckStatus({ person }: { person: DigSelector }) {
       title={title}
       className="deck-set-link overflow-clip"
     >
-      <span
-        key={title}
-        ref={reduced ? undefined : revealSetTitle}
-        className="block truncate"
-      >
-        {title.startsWith(prefix) ? title.slice(prefix.length) : title}
-      </span>
+      <ScrollingTitle
+        text={title.startsWith(prefix) ? title.slice(prefix.length) : title}
+      />
     </ExternalLink>
   ));
 }
