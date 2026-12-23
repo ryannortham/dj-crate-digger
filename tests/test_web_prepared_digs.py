@@ -485,7 +485,9 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page):
     page.get_by_role("button", name="Start dig", exact=True).click()
     expect(page.get_by_text("Digging…", exact=True)).to_be_visible()
     expect(toggle).to_have_count(0)
-    expect(page.locator('[data-media-card=portrait] a[href^="https://"]')).to_have_count(0)
+    expect(page.get_by_role("link", name="Odd Mob @ Test Venue")).to_have_attribute(
+        "href", draft.rows[0]["sets"][0]["url"]
+    )
     expect(page.locator(".dig-selector .lucide-loader-circle")).to_have_count(0)
     page.clock.fast_forward(1300)
     expect(page.locator("#run")).to_contain_text("Assessing new tracks")
