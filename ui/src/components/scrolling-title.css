@@ -1,9 +1,13 @@
 .scrolling-title {
   &:has(> [data-repeat]) {
+    /* Fade into the gutter without dimming the first letter at rest. */
+    --title-fade: 6px;
+    margin-left: calc(-1 * var(--title-fade));
+    padding-left: var(--title-fade);
     mask-image: linear-gradient(
       to right,
       transparent,
-      black 6px,
+      black var(--title-fade),
       black calc(100% - 8px),
       transparent
     );

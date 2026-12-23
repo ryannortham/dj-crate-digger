@@ -5322,17 +5322,14 @@ button.profile-track-select::after {
   .mini-identity .track-title {
     flex: 1;
   }
-  .mini-identity .track-title > * {
-    display: block;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   .mini-identity .track-title strong {
     font-size: var(--text-sm);
     line-height: 1.25;
   }
   .mini-identity .track-title > span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--foreground);
     margin-top: 2px;
     font-weight: 400;

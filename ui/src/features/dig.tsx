@@ -319,7 +319,7 @@ function DeckStatus({ person }: { person: DigSelector }) {
       href={url}
       aria-label={title}
       title={title}
-      className="deck-set-link overflow-clip"
+      className="deck-set-link"
     >
       <ScrollingTitle
         waitForEntrance

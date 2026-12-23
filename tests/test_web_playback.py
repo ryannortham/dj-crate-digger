@@ -654,6 +654,12 @@ def check_mobile_playback_icons(page):
     assert label.evaluate("""label => {
         const pan = label.getAnimations().find(a => a.id === 'title-scroll');
         const {delay, duration, iterations} = pan.effect.getTiming();
+        pan.currentTime = 0;
+        const viewport = label.parentElement;
+        const title = label.closest('strong');
+        if (viewport.getBoundingClientRect().left >= label.getBoundingClientRect().left ||
+            label.getBoundingClientRect().left !== title.getBoundingClientRect().left ||
+            getComputedStyle(title).overflowX !== 'visible') return false;
         pan.currentTime = delay + duration * 1.5;
         const offset = new DOMMatrix(getComputedStyle(label).transform).m41;
         return iterations === Infinity && Math.abs(offset + label.offsetWidth / 2) < 1;

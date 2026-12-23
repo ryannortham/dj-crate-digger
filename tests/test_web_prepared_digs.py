@@ -316,6 +316,7 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
     page.emulate_media(reduced_motion="no-preference")
     resize_and_settle(page, width, 900)
     page.wait_for_function("""() => document.getAnimations().some(a => a.id === 'title-scroll')""")
+    settle(cards.first)
     assert cards.evaluate_all("""cards => {
         const links = cards.flatMap(card => [...card.querySelectorAll('.deck-set-link')]);
         return links.every(link => {
@@ -330,6 +331,11 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
             const {delay, duration, iterations} = pan.effect.getTiming();
             pan.currentTime = 1999;
             if (delay !== 2000 || label.getBoundingClientRect().left !== start.left) return false;
+            // The fade belongs in the gutter before the first letter during the hold.
+            const viewport = label.parentElement;
+            const fade = parseFloat(getComputedStyle(viewport).paddingLeft);
+            if (!fade || viewport.getBoundingClientRect().left + fade !== start.left ||
+                getComputedStyle(link).overflowX !== "visible") return false;
             const repeat = getComputedStyle(label, '::after');
             const stride = parseFloat(repeat.left);
             const gap = stride - width;
@@ -347,7 +353,6 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
                 Math.abs(restart - secondPass - stride / 2) < 1 && hit?.closest("a") === link;
         });
     }""")
-    settle(cards.first)
     # The title loops are already midway through their second pass.
     page.get_by_role("button", name="New Dig", exact=True).click()
     assert (
