@@ -49,6 +49,7 @@
     margin-block: -2px;
   }
   .deck-set-link {
+    --motion-title-hold: 2s;
     display: block;
     position: relative;
     z-index: 1;

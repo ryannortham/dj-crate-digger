@@ -322,6 +322,7 @@ function DeckStatus({ person }: { person: DigSelector }) {
       className="deck-set-link overflow-clip"
     >
       <ScrollingTitle
+        waitForEntrance
         text={title.startsWith(prefix) ? title.slice(prefix.length) : title}
       />
     </ExternalLink>

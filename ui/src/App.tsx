@@ -1,4 +1,5 @@
 import { MobilePanel, ScreenHeading, ScreenTabs } from "@/components/screen";
+import { restartScrollingTitles } from "@/components/scrolling-title";
 import { BrandMark, SettingsNavigation } from "@/components/brand-mark";
 import { filterControlsDisabled } from "@/lib/filters";
 import { SetupPrompt, useSetup } from "@/components/setup";
@@ -1048,6 +1049,8 @@ function Workspace({
                   event.currentTarget.focus({ preventScroll: true });
                 }
                 if (mobile && tab === view && !person) {
+                  if (tab === "dig" && mainRef.current)
+                    restartScrollingTitles(mainRef.current);
                   if (destination) openCurrentTab();
                   else mainRef.current?.scrollTo(0, 0);
                   return;

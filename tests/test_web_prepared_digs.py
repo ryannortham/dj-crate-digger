@@ -327,6 +327,8 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
             if (width <= start.width) return !pan && !label.dataset.repeat;
             if (!pan || label.dataset.repeat !== label.textContent) return false;
             const {delay, duration, iterations} = pan.effect.getTiming();
+            pan.currentTime = 1999;
+            if (delay !== 2000 || label.getBoundingClientRect().left !== start.left) return false;
             const repeat = getComputedStyle(label, '::after');
             const stride = parseFloat(repeat.left);
             const gap = stride - width;
@@ -345,6 +347,19 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
         });
     }""")
     settle(cards.first)
+    # The title loops are already midway through their second pass.
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    assert (
+        cards.nth(1)
+        .locator(".deck-set-link [data-repeat]")
+        .evaluate_all("""labels =>
+        labels.length === 2 && labels.every(label => {
+            const pan = label.getAnimations().find(a => a.id === "title-scroll");
+            const {delay, fill} = pan.effect.getTiming();
+            return pan.currentTime < delay && fill === "backwards" &&
+                new DOMMatrix(getComputedStyle(label).transform).m41 === 0;
+        })""")
+    )
     before = [card.bounding_box() for card in cards.all()]
     toggle = page.get_by_role("radio", name="Dig for Selector 1", exact=True)
     passed = page.get_by_role("radio", name="Pass on Selector 1", exact=True)
