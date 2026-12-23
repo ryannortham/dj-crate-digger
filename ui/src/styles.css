@@ -2038,10 +2038,13 @@ main:has(#workspace[data-view="dig"]) {
   overflow-wrap: anywhere;
   font-weight: 600;
 }
+.dig-selector-heading strong {
+  grid-row: 1 / -1;
+}
 .dig-selector-heading .review-actions {
   grid-column: 3;
-  grid-row: 1;
-  align-self: start;
+  grid-row: 2;
+  align-self: end;
   position: relative;
   z-index: 2;
 }
@@ -2053,7 +2056,6 @@ main:has(#workspace[data-view="dig"]) {
   color: var(--foreground);
   font-weight: 600;
 }
-.dig-selector-sets,
 .dig-history-results {
   grid-column: 2;
   grid-row: 1;
@@ -2065,7 +2067,9 @@ main:has(#workspace[data-view="dig"]) {
   --artist-card-height: 7rem;
   --media-card-inset: --spacing(3);
   height: var(--artist-card-height);
-  grid-template-rows: minmax(0, 1fr);
+  padding-block: --spacing(2.5);
+  grid-template-rows: minmax(0, 1fr) var(--touch-target);
+  row-gap: 0;
 }
 /* Keep a batch aligned and leave room for a second set above the tags. */
 .dig-selectors:has(.deck-set-preview :is(li + li, button))
@@ -2078,33 +2082,25 @@ main:has(#workspace[data-view="dig"]) {
   }
 }
 .dig-selector-sets {
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.dig-selector-sets > div {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-row: 1 / -1;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
   min-width: 0;
+}
+.dig-selector-sets > :first-child {
+  grid-column: 1 / -1;
+  min-width: 0;
+  align-self: center;
 }
 .dig-selector-error {
   font-size: var(--item-subtitle);
   color: var(--destructive);
 }
-@container dig-layout (max-width: 28rem) {
-  /* The genres can use the space below the controls on narrow desktop cards. */
-  .dig-selector-sets:has(.dig-selector-genres) {
-    display: grid;
-    grid-column: 2 / -1;
-    grid-template-columns: subgrid;
-    grid-template-rows: minmax(0, 1fr) auto;
-  }
-  .dig-selector-sets > .dig-selector-genres {
-    grid-column: 1 / -1;
-  }
-}
 .dig-selector-genres {
-  margin-top: auto;
-  min-height: --spacing(9);
+  grid-area: 2 / 1;
+  min-width: 0;
   display: grid;
   align-items: center;
 }

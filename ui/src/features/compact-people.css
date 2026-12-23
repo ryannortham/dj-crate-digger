@@ -1,52 +1,68 @@
-.dig-selector {
-  --deck-choice-width: clamp(5rem, 25vw, 6rem);
-}
 .setting-choices.deck-choice {
+  position: relative;
+  isolation: isolate;
+  z-index: 1;
   width: fit-content;
-  flex: none;
-  grid-template-columns: var(--deck-choice-width);
+  grid-template-columns: repeat(2, var(--deck-choice-width, 5rem));
   padding: 0;
-  background: var(--background);
-}
-.setting-choices.deck-choice .setting-choice {
-  width: 100%;
-  height: var(--touch-target);
-  min-height: var(--touch-target);
-  padding: 0;
-  border: 3px solid transparent;
-  background-clip: padding-box;
-  border-radius: var(--radius-lg);
-  gap: 6px;
-  font-size: var(--item-subtitle);
-  color: var(--foreground);
-  span {
-    min-width: 2.25rem;
-    text-align: start;
+  background: transparent;
+  /* Centre a compact segmented control inside full-height tap targets. */
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 8px 0;
+    border-radius: var(--radius-lg);
+    background: var(--background);
+    z-index: -1;
   }
-  svg {
-    width: 18px;
-    height: 18px;
+  &[aria-busy="true"] {
+    cursor: wait;
+    opacity: 0.65;
   }
-  &[data-state="checked"],
-  &:active {
-    background-color: var(--secondary);
-    color: var(--primary);
+  .setting-choice {
+    width: 100%;
+    height: var(--touch-target);
+    min-height: var(--touch-target);
+    padding: 0;
+    border: solid transparent;
+    border-width: 10px 2px;
+    background-clip: padding-box;
+    border-radius: 8px / 16px;
+    gap: 4px;
+    font-size: var(--item-subtitle);
+    color: var(--foreground);
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+    &[data-state="checked"],
+    &:active {
+      background-color: var(--secondary);
+      color: var(--primary);
+    }
   }
-}
-.deck-choice[aria-busy="true"] {
-  cursor: wait;
-  opacity: 0.65;
 }
 .dig-selector .portrait-card-details {
-  padding-inline-end: calc(var(--deck-choice-width) + var(--item-inset));
+  --deck-choice-width: clamp(4rem, 18cqw, 5rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(48px, 1fr) var(--touch-target);
+  column-gap: var(--item-inset);
+  padding-top: 0;
   .portrait-card-tools {
+    display: contents;
+  }
+  .portrait-card-summary {
+    grid-column: 1 / -1;
+    align-self: center;
+    min-width: 0;
     margin-right: 0;
   }
-  .portrait-card-summary:has(.deck-set-link) {
-    flex: 1;
-    min-width: 0;
-    /* Two 24px links fit the 44px summary row and its surrounding space. */
-    margin-block: -2px;
+  .deck-choice {
+    grid-area: 2 / 2;
+  }
+  .person-genre-overflow {
+    grid-area: 2 / 1;
   }
   .deck-set-link {
     --motion-title-hold: 2s;
@@ -60,18 +76,18 @@
     }
   }
 }
-/* Leave room for a genre and its overflow button on the narrowest phones. */
-@media (width < 360px) {
+/* Keep the labels and a genre visible when the deck itself is narrow. */
+@container dig-layout (width < 28rem) {
   .dig-selector {
-    .portrait-card-row {
-      grid-template-columns: min(30vw, 104px) minmax(0, 1fr);
+    --deck-choice-width: 4.125rem;
+    .deck-choice .setting-choice {
+      font-size: var(--caption);
     }
-    .person-genre-overflow {
-      margin-inline-end: calc(-1 * var(--portrait-button-inset));
-    }
-    .deck-choice .setting-choice,
+  }
+  .dig-selector .portrait-card-details {
+    column-gap: 4px;
     .profile-genre-tags {
-      gap: 4px;
+      gap: 3px;
     }
     [data-genre-tag] {
       padding-inline: 4px;
@@ -79,30 +95,21 @@
     }
   }
 }
-.portrait-card .deck-choice {
-  position: absolute;
-  inset-inline-end: var(--portrait-button-inset);
-  top: 50%;
-  translate: 0 -50%;
-  z-index: 1;
-  background: transparent;
-  /* Inset the visible control without shrinking either touch target. */
-  &::before {
-    content: "";
-    position: absolute;
-    inset: 6px 4px;
-    border-radius: var(--radius-lg);
-    background: var(--background);
-    z-index: -1;
+@container dig-layout (width < 22rem) {
+  .dig-selector .portrait-card-details {
+    --deck-choice-width: max(var(--touch-target), 15cqw);
   }
-  .setting-choice {
-    border-inline-width: 7px;
-    border-radius: 14px;
-    &:first-child {
-      border-top-width: 9px;
+  .dig-selector {
+    .portrait-card-row {
+      grid-template-columns: clamp(84px, 100% - 204px, 104px) minmax(0, 1fr);
     }
-    &:last-child {
-      border-bottom-width: 9px;
+    .portrait-card-name {
+      font-size: var(--caption);
+      /* Keep the smaller name on the genre label's baseline. */
+      padding-bottom: calc(var(--item-inset) + 5px);
+    }
+    .deck-choice svg {
+      display: none;
     }
   }
 }

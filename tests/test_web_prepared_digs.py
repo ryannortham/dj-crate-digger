@@ -173,16 +173,16 @@ def _assert_deck_artist_alignment(row, *, truncated):
                 '[aria-label="Genres"] [data-slot="badge-label"]'
             ), baseline)],
             insets: [
-                tile.top + parseFloat(track.top) - card.top,
+                card.right - summary.right,
                 card.bottom - tile.bottom + parseFloat(track.bottom),
                 card.right - tile.right + parseFloat(track.right),
                 pills[0].left - title.right,
                 ...pills.map(pill => card.bottom - pill.bottom),
             ],
-            choiceCentres: [dig.left + dig.width / 2, pass.left + pass.width / 2],
-            stacked: dig.bottom <= pass.top && tile.width === dig.width,
+            choiceCentres: [dig.top + dig.height / 2, pass.top + pass.height / 2],
+            horizontal: pass.right <= dig.left && dig.width === pass.width,
             gaps: [
-                summary.left - title.right, tile.left - summary.right,
+                summary.left - title.right, tile.top - summary.bottom + parseFloat(track.top),
                 pills[0].top - summary.bottom,
                 ...pills.flatMap(pill => [card.bottom - pill.bottom, tile.left - pill.right]),
             ],
@@ -192,7 +192,7 @@ def _assert_deck_artist_alignment(row, *, truncated):
     assert geometry["truncated"] == truncated
     assert geometry["overflow"] == "ellipsis"
     assert min(geometry["gaps"]) > 0, geometry
-    assert geometry["stacked"]
+    assert geometry["horizontal"]
     assert geometry["insets"][0] == 8
     for key in ("left", "baselines", "insets", "choiceCentres"):
         values = geometry[key]
@@ -207,7 +207,7 @@ def _check_phone_deck_layout(page, genres):
     expect(toggle).to_have_attribute("aria-checked", "true")
     expect(toggle.locator(".lucide-pickaxe")).to_be_visible()
     group = row.get_by_role("radiogroup", name="Selection for Selector 2")
-    expect(group).to_have_attribute("aria-orientation", "vertical")
+    expect(group).to_have_attribute("aria-orientation", "horizontal")
     expect(group.get_by_role("radio")).to_have_count(2)
     passed = group.get_by_role("radio", name="Pass on Selector 2")
     expect(passed.locator(".lucide-hand")).to_be_visible()
@@ -215,7 +215,7 @@ def _check_phone_deck_layout(page, genres):
     for width in (390, 320, 430):
         resize_and_settle(page, width, 844)
         expect(start).to_be_in_viewport(ratio=1)
-        _assert_labelled_deck_choice(row)
+        _assert_labelled_deck_choice(row, icons=width != 320)
         portrait = row.locator(".portrait").bounding_box()
         card = row.bounding_box()
         name = row.locator(".dig-person-name").bounding_box()
@@ -262,16 +262,16 @@ def _check_phone_deck_layout(page, genres):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-def _assert_labelled_deck_choice(card):
+def _assert_labelled_deck_choice(card, *, icons=True):
     choices = card.get_by_role("radio")
     expect(choices).to_have_count(2)
-    for choice, label in zip(choices.all(), ("Dig", "Pass"), strict=True):
+    for choice, label in zip(choices.all(), ("Pass", "Dig"), strict=True):
         expect(choice.get_by_text(label, exact=True)).to_be_visible()
-        expect(choice.locator("svg")).to_be_visible()
+        expect(choice.locator("svg")).to_be_visible(visible=icons)
         expect(choice).to_be_in_viewport(ratio=1)
-    dig, passed = [choice.bounding_box() for choice in choices.all()]
+    passed, dig = [choice.bounding_box() for choice in choices.all()]
     assert min(box[side] for box in (dig, passed) for side in ("width", "height")) >= 44
-    assert dig["x"] == passed["x"] and dig["y"] + dig["height"] <= passed["y"]
+    assert dig["y"] == passed["y"] and passed["x"] + passed["width"] <= dig["x"]
 
 
 def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
@@ -359,7 +359,7 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
         cards.nth(1)
         .locator(".deck-set-link [data-repeat]")
         .evaluate_all("""labels =>
-        labels.length === 2 && labels.every(label => {
+        labels.length === 1 && labels.every(label => {
             const pan = label.getAnimations().find(a => a.id === "title-scroll");
             const {delay, fill} = pan.effect.getTiming();
             return pan.currentTime < delay && fill === "backwards" &&
@@ -381,9 +381,9 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
         ["Test Venue 2026-10-18", long_event]
     )
     # Radix selects on focus while the arrow key is held.
-    page.keyboard.down("ArrowUp")
+    page.keyboard.down("ArrowRight")
     expect(toggle).to_be_focused()
-    page.keyboard.up("ArrowUp")
+    page.keyboard.up("ArrowRight")
     expect(toggle).to_be_checked()
     expect(counts).to_have_text(["2", "3"])
     assert draft.rows[0]["verdict"] is None

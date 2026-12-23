@@ -260,11 +260,12 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
         assert name["x"] + name["width"] < metadata["x"]
         assert metadata["x"] >= photo["x"] + photo["width"] * 0.7
         assert name["y"] > photo["y"] + photo["height"] / 2
-        if desktop_width == 860:
-            tags = card.locator(".dig-selector-genres").bounding_box()
-            controls = card.locator(".review-actions").bounding_box()
-            assert tags["y"] >= controls["y"] + controls["height"]
-            assert abs(tags["x"] + tags["width"] - controls["x"] - controls["width"]) < 1
+        tags = card.locator(".dig-selector-genres").bounding_box()
+        controls = card.locator(".review-actions").bounding_box()
+        assert tags["x"] + tags["width"] < controls["x"]
+        assert tags["y"] == controls["y"]
+        assert abs(metadata["x"] + metadata["width"] - controls["x"] - controls["width"]) < 1
+        assert link.bounding_box()["width"] == metadata["width"]
     page.set_viewport_size({"width": width, "height": 1000})
     expect(card.locator(".portrait-card-identity")).to_be_visible()
     expect(link).to_be_visible()

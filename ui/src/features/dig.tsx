@@ -342,7 +342,6 @@ function DeckChoice({
   return (
     <ChoiceGroup
       className="deck-choice"
-      orientation="vertical"
       aria-label={`Selection for ${person.name}`}
       value={passed ? "pass" : "dig"}
       aria-busy={pending}
@@ -352,20 +351,20 @@ function DeckChoice({
       }}
     >
       <DeckOption
-        value="dig"
-        aria-label={`Dig for ${person.name}`}
-        tooltip={passed ? "Undo pass and restore DJ preference" : "Dig"}
-      >
-        <Pickaxe />
-        <span>Dig</span>
-      </DeckOption>
-      <DeckOption
         value="pass"
         aria-label={`Pass on ${person.name}`}
         tooltip="Pass and lower DJ preference"
       >
         <ReviewIcon verdict="dismiss" />
         <span>Pass</span>
+      </DeckOption>
+      <DeckOption
+        value="dig"
+        aria-label={`Dig for ${person.name}`}
+        tooltip={passed ? "Undo pass and restore DJ preference" : "Dig"}
+      >
+        <Pickaxe />
+        <span>Dig</span>
       </DeckOption>
     </ChoiceGroup>
   );
