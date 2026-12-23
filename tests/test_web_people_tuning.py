@@ -1102,7 +1102,7 @@ def test_mobile_dig_search_replaces_the_deck_while_catalogues_load(app_page):
     field = app_page.get_by_role("combobox", name="Add an artist or DJ")
     expect(field).to_be_in_viewport(ratio=1)
     expect(field).not_to_be_focused()
-    expect(field).to_have_attribute("placeholder", "Search artists…")
+    expect(field).to_have_attribute("placeholder", "Add artist…")
     field.click()
     expect(tabs).to_be_visible()
     field_top = field.bounding_box()["y"]

@@ -61,7 +61,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useQueueRefresh } from "@/features/queue-refresh";
+import { usePullRefresh } from "@/features/queue-refresh";
 import { QueueDock } from "@/features/play-queue";
 import { PhoneListening } from "@/features/player-sheet";
 import {
@@ -643,7 +643,6 @@ function Workspace({
   );
   const detailsOpen = destination === "details";
   const library = useLibrary(view, detailTrack);
-  const pull = useQueueRefresh(mobile && view === "queue", library);
   const runs = useRuns();
   useEffect(() => {
     if (view === "dig") void prefetchDig().catch(() => {});
@@ -725,6 +724,11 @@ function Workspace({
   }
   const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
   const digVisit = useDigVisit(view === "dig");
+  const pull = usePullRefresh(
+    mobile ? view : undefined,
+    library,
+    digVisit.deck,
+  );
   const downloadVisit = useDownloadVisit(view === "downloads");
   const [artistFilters] = useArtistFilters();
   const {

@@ -243,11 +243,13 @@ def enqueue(
                     "WHERE source=? AND person_id=? AND status!='preparing'",
                     (refresh, plugin.name, row["person_id"]),
                 )
-        _fill_queue(services, conn, plugin)
+        _fill_queue(services, conn, plugin, clear_empty=fill_only)
     return show(services, plugin.name)
 
 
-def _fill_queue(services, conn, plugin, excluded: set[int] | None = None) -> None:
+def _fill_queue(
+    services, conn, plugin, excluded: set[int] | None = None, *, clear_empty=False
+) -> None:
     """Append eligible reserves for vacant automatic slots, keeping the saved draft intact."""
     rows = storage.selectors(conn, plugin.name)
     known = _known(services, conn, plugin)
@@ -255,19 +257,31 @@ def _fill_queue(services, conn, plugin, excluded: set[int] | None = None) -> Non
         r["url"]
         for r in conn.execute("SELECT url FROM dig_set_cache WHERE source=?", (plugin.name,))
     }
+    available = cached_urls - known
     slots = 0
+    empty = set()
     for row in rows:
         if excluded and row["person_id"] in excluded:
             continue
-        if row["manual"] or not row["included"] or row["removed"]:
+        if not row["included"] or row["removed"]:
             continue
-        if row["status"] in {"empty", "deferred"}:
-            continue
-        if row["status"] == "ready":
-            cache = storage.search(conn, plugin.name, row["person_id"])
-            if not cache or not (set(json.loads(cache["urls"])) & (cached_urls - known)):
-                continue
-        slots += 1
+        pid = row["person_id"]
+        status = row["status"]
+        if status == "ready":
+            cache = storage.search(conn, plugin.name, pid)
+            if not cache or available.isdisjoint(json.loads(cache["urls"])):
+                status = "empty"
+        if status == "empty" and clear_empty and not row["verdict"]:
+            empty.add(pid)
+        elif not row["manual"] and status not in {"empty", "deferred"}:
+            slots += 1
+    # Release just the draft positions. The recorded per-source check keeps these
+    # artists out of the plan until their cooldown expires, even across visits.
+    if empty:
+        conn.executemany(
+            "DELETE FROM dig_selectors WHERE source=? AND person_id=?",
+            [(plugin.name, pid) for pid in empty],
+        )
     missing = services.config.fetch.max_search_targets - slots
     if missing <= 0:
         return
@@ -290,7 +304,7 @@ def _fill_queue(services, conn, plugin, excluded: set[int] | None = None) -> Non
                 (plugin.name, row["person_id"]),
             )
             allowance -= 1
-    existing = {row["person_id"] for row in rows}
+    existing = {row["person_id"] for row in rows} - empty
     plan = choose_searches(
         [p for p in candidates if p["person_id"] not in existing],
         services.db.settings.taste(conn),

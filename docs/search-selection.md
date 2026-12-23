@@ -40,11 +40,13 @@ introduce learned selector affinity or claim improved discovery quality.
 
 `digs prepare` uses this same local ordering, then searches and downloads sets into a separate
 pending cache. It does not import tracks or call the judge. Automatic empty results are omitted
-from the screen; manually added selectors keep an empty/error row. `digs show` is cache-only.
-Opening On Deck or reloading it fills vacant automatic batch slots up to
+from the screen. A manual addition with no sets shows “No new sets” until the next visit or
+pull-to-refresh. Filling the draft releases empty cards but retains search history and the
+source's empty-result cooldown. `digs show` is cache-only.
+Opening On Deck, reloading it or pulling down at the top fills vacant automatic batch slots up to
 `fetch.max_search_targets` (14 by default). Existing cards stay in place: deferred reserves are
 reused first, then the next eligible people from the local plan are appended. Each visit makes
-at most one preparation request; polling does not keep retrying an exhausted plan. A full saved
+at most one automatic preparation request. Polling does not keep retrying an exhausted plan. A full saved
 batch needs no new preparation. History alone does not start searches.
 Queued work continues through the Runner. Failed and blocked rows stay unchanged until an
 explicit Retry or `digs prepare --refresh`; filling other slots does not requeue them. Removed

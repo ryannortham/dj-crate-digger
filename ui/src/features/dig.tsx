@@ -34,6 +34,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -189,7 +190,6 @@ function DigArtistSearch({
       <ArtistSearch
         {...props}
         inputVariant="plain"
-        placeholder="Search artists…"
         inputWrapper={(input, clear) => (
           <SearchField>
             {input}
@@ -1051,12 +1051,14 @@ export function Dig({
   const commitTab = useScreenTransition(tab, setActiveTab);
   const requestedTab = useRef(tab);
   const { passedHere, setPassedHere } = visit;
+  const [addedHere, setAddedHere] = useState<Set<number>>(new Set());
   useTabBack("dig", "next", (value) => setTab(value, true));
   useLayoutEffect(() => {
     // The outgoing tab can render again while React prepares an animated transition.
     // Only reset restoration once History has actually committed.
     if (tab !== "next") {
       deckRestored.current = false;
+      setAddedHere(new Set());
       setPassedHere(new Set());
     }
   }, [tab, setPassedHere]);
@@ -1201,7 +1203,11 @@ export function Dig({
     setActiveDraft,
     setSections,
   ]);
-  const selected = data?.selectors.filter(isOnDeck) ?? [];
+  // Only show an empty result as feedback for an artist added on this visit.
+  const visibleSelector = (person: DigSelector) =>
+    isOnDeck(person) &&
+    (person.status !== "empty" || addedHere.has(person.person_id));
+  const selected = data?.selectors.filter(visibleSelector) ?? [];
   const portraits = useQuery<Record<number, Person>>({
     queryKey: ["artwork-people"],
     enabled: false,
@@ -1216,7 +1222,7 @@ export function Dig({
       ? selected
       : (data?.selectors.filter(
           (person) =>
-            isOnDeck(person) ||
+            visibleSelector(person) ||
             (passedHere.has(person.person_id) &&
               !person.removed &&
               person.verdict === "down"),
@@ -1273,7 +1279,7 @@ export function Dig({
     return () => cancelAnimationFrame(frame);
   }, [tab, people]);
 
-  async function prepare(refresh = false) {
+  async function prepare() {
     if (data?.source || source) initialised.current.add(data?.source || source);
     setPreparing(true);
     setPrepareError(null);
@@ -1281,8 +1287,12 @@ export function Dig({
       await queryClient.cancelQueries({ queryKey: ["dig"] });
       const next = await api<PreparedDig>(
         "/api/digs/prepare",
-        json("POST", { source: data?.source || source || undefined, refresh }),
+        json("POST", {
+          source: data?.source || source || undefined,
+          refresh: false,
+        }),
       );
+      setAddedHere(new Set());
       cacheDig(next);
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) await restore();
@@ -1292,6 +1302,20 @@ export function Dig({
       void queryClient.invalidateQueries({ queryKey: ["dig"] });
     }
   }
+  useImperativeHandle(visit.deck, () => ({
+    refresh:
+      inlineControls &&
+      tab === "next" &&
+      data?.source &&
+      !frozen &&
+      !finished &&
+      !resetting &&
+      !preparing &&
+      !adding &&
+      !pending.size
+        ? prepare
+        : null,
+  }));
   useEffect(() => {
     if (tab !== "next") {
       initialised.current.clear();
@@ -1376,6 +1400,7 @@ export function Dig({
       if (!saved)
         throw new Error(`Couldn’t add ${person.name} to On Deck. Try again.`);
       addedPerson.current = saved.person_id;
+      setAddedHere((ids) => new Set(ids).add(saved.person_id));
       cacheDig(next);
       setTab("next");
       return true;
@@ -1652,6 +1677,7 @@ export function Dig({
           ) : inlineControls && (digging || activeDraft) ? null : (
             <DigArtistSearch
               mobile={inlineControls}
+              placeholder="Add artist…"
               optionLabel={(person) => `Add ${person.name} to this dig`}
               selected={selected}
               add={add}
@@ -1831,6 +1857,7 @@ export function Dig({
           options={data.sources.map((s) => [s.name, s.label])}
           onChange={(value) => {
             setPassedHere(new Set());
+            setAddedHere(new Set());
             setSource(value);
           }}
         />

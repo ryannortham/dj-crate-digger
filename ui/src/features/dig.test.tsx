@@ -314,13 +314,18 @@ it.each([200, 500])(
     const empty = selector(2, "Manual empty", "empty", true);
     const state = draft([
       selector(1, "Empty automatic", "empty"),
-      empty,
       {
         ...selector(3, "Manual failed", "failed", true),
         error: "Source unavailable",
       },
     ]);
     const { container, fetch } = mount(state, (url, options) => {
+      if (url.startsWith("/api/people/search"))
+        return Response.json({ items: [empty] });
+      if (url === "/api/digs/selectors") {
+        state.selectors.splice(1, 0, empty);
+        return Response.json(state);
+      }
       if (
         url === "/api/digs/selectors/2/review?source=test" &&
         options.method === "POST"
@@ -332,6 +337,15 @@ it.each([200, 500])(
       return undefined;
     });
     expect(await screen.findByText("Couldn’t check sets")).toBeVisible();
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: empty.name },
+    });
+    fireEvent.click(
+      await screen.findByRole("option", {
+        name: "Add Manual empty to this dig",
+      }),
+    );
+    expect(await screen.findByText("No new sets")).toBeVisible();
     const names = () =>
       Array.from(
         container.querySelectorAll(".dig-selector .dig-person-name"),
@@ -453,8 +467,8 @@ it("links to each set and keeps artist actions and scroll across tabs and Back",
     set_count: 2,
   });
   const main = screen.getByRole("main");
-  expect(await screen.findByText("No new sets")).toBeVisible();
-  const club = screen.getByRole("link", { name: "Odd Mob @ Club" });
+  const club = await screen.findByRole("link", { name: "Odd Mob @ Club" });
+  expect(screen.queryByText("No new sets")).toBeNull();
   expect(club).toHaveTextContent("Club");
   expect(club).toHaveAttribute("href", "https://example.test/1");
   const warehouse = screen.getByRole("link", { name: "Odd Mob @ Warehouse" });
@@ -618,7 +632,10 @@ it.each([false, true])(
         next.container.querySelectorAll(".dig-person-name"),
         (n) => n.textContent,
       ),
-    ).toEqual([...original.map((p) => p.name), "Next selector"]);
+    ).toEqual([
+      ...original.filter((p) => p.status !== "empty").map((p) => p.name),
+      "Next selector",
+    ]);
     expect(state.selectors.slice(0, -1)).toEqual(original);
     expect(posts).toEqual([
       ["/api/digs/prepare", { source: "test", refresh: false }],

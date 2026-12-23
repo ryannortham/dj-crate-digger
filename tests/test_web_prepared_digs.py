@@ -7,6 +7,7 @@ from auth_helpers import create_owner_app as create_app
 from playwright.sync_api import expect
 from test_prepared_digs import prepared as prepared
 from test_web_browser import open_app
+from test_web_review_controls import swipe
 from web_helpers import PreparedDigDouble, fulfil_web_response, resize_and_settle, settle
 
 
@@ -381,6 +382,22 @@ def test_passing_cards_preserves_position_and_can_be_undone(browser_page):
     expect(toggle).to_be_checked()
     expect(counts).to_have_text(["2", "3"])
     assert draft.rows[0]["verdict"] is None
+    # Pulling uses the same spinner as Listen and only requests a top-up.
+    pending = []
+    page.route("**/api/digs/prepare", lambda route: pending.append(route))
+    indicator = page.locator(".queue-refresh")
+    swipe(page, (160, 245), (160, 295))
+    assert not pending
+    swipe(page, (160, 245), (160, 385))
+    expect(indicator).to_have_attribute("data-refreshing", "true")
+    expect(indicator.locator("svg")).to_have_css("animation-name", "spin")
+    assert len(pending) == 1
+    assert pending[0].request.post_data_json == {"source": "test", "refresh": False}
+    draft.add({"name": "Next artist", "status": "preparing", "sets": []})
+    pending.pop().fallback()
+    expect(cards.last).to_contain_text("Finding sets…")
+    expect(indicator).to_be_hidden()
+    expect(toggle).to_be_checked()
     _click_card_body(page, cards.nth(2))
     expect(page.locator("#person-heading")).to_have_text(draft.rows[2]["name"])
 
@@ -448,7 +465,7 @@ def test_two_column_pass_keeps_cards_and_set_links_in_place(browser_page):
         for i in (2, 3)
     )
     draft.rows[1]["genre_tags"] = ["Dance", "Bass House", "Tech House", "Deep House", "Garage"]
-    draft.rows[3].update(status="empty", sets=[], manual=True)
+    draft.rows[3].update(status="preparing", sets=[], manual=True)
     page.get_by_role("button", name="New Dig", exact=True).click()
     page.wait_for_function("!document.activeViewTransition")
     cards = page.locator(".dig-selector")

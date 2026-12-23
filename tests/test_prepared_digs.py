@@ -447,7 +447,14 @@ def test_reopening_exhausted_partial_batch_appends_next_eligible_people(prepared
     assert len(original) == 6
     source.results.update({name: [] for name in original})
     assert services.digs_prepare(queued_only=True)["dig"]["selector_count"] == 0
-    services.digs_prepare(enqueue_only=True)
+    queued = services.digs_prepare(enqueue_only=True, fill_only=True)
+    remaining = sorted({f"Selector {i:02}" for i in range(10)} - set(original))
+    assert [row["name"] for row in queued["selectors"] if row["in_batch"]] == remaining[:2]
+    assert not set(original).intersection(row["name"] for row in queued["selectors"])
+    with services.db.read() as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM search_target_checks WHERE outcome='empty' AND source='test'"
+        ).fetchone()[0] == len(original)
     result = services.digs_prepare(queued_only=True)["dig"]
     assert result["selector_count"] == 2
     assert source.calls[:6] == original
@@ -468,7 +475,7 @@ def test_automatic_top_up_does_not_recheck_expired_ready_or_manual_empty_rows(pr
     own(services.db, "Next - Owned")
     state = services.digs_prepare(fill_only=True)["dig"]
     assert selector(state, "Saved")["status"] == "ready"
-    assert selector(state, "Manual empty")["status"] == "empty"
+    assert all(row["name"] != "Manual empty" for row in state["selectors"])
     assert selector(state, "Next")["status"] == "ready"
     assert source.calls == before + ["Next"]
 
